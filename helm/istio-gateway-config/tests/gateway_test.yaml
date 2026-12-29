@@ -1,0 +1,41 @@
+suite: gateway
+values:
+  - values-test.yaml
+tests:
+  - it: ends TLS at the gateway with the named Secret and at least TLS 1.2
+    template: templates/gateway-istio.yaml
+    asserts:
+      - equal:
+          path: spec.servers[1].tls.mode
+          value: SIMPLE
+      - equal:
+          path: spec.servers[1].tls.credentialName
+          value: demo-tls
+      - equal:
+          path: spec.servers[1].tls.minProtocolVersion
+          value: TLSV1_2
+  - it: redirects plain HTTP to HTTPS
+    template: templates/gateway-istio.yaml
+    asserts:
+      - equal:
+          path: spec.servers[0].tls.httpsRedirect
+          value: true
+  - it: refuses the catch-all host
+    template: templates/gateway-istio.yaml
+    set:
+      hosts: ["*"]
+    asserts:
+      - failedTemplate: {}
+  - it: can render a Kubernetes Gateway API Gateway instead
+    template: templates/gateway-api.yaml
+    set:
+      api: gateway-api
+    asserts:
+      - isKind:
+          of: Gateway
+      - equal:
+          path: spec.gatewayClassName
+          value: istio
+      - equal:
+          path: spec.listeners[1].tls.certificateRefs[0].name
+          value: demo-tls

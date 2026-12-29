@@ -1,0 +1,13 @@
+flowchart TB
+  I["Internet"] --> PIP["Azure public IP"]
+  PIP --> ALB["Azure Load Balancer"]
+  subgraph VNET["Virtual network"]
+    subgraph SUB["Node subnet"]
+      ALB --> GW["Istio ingress gateway pods"]
+      GW --> PODS["Application pods"]
+    end
+  end
+  PODS --> ACR["Azure Container Registry (image pull)"]
+  PODS --> KV["Azure Key Vault (optional)"]
+  AAD["Microsoft Entra ID"] -. "who may use kubectl" .-> API["AKS API server (managed)"]
+  API --> SUB

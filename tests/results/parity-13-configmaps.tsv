@@ -1,0 +1,7 @@
+get-configmaps	13-configmaps	read-only	0	0	OK	ok
+describe-configmap	13-configmaps	read-only	0	0	OK	ok
+create-configmap	13-configmaps	change	0	0	OK	ok
+create-configmap-from-file	13-configmaps	change	1	1	OK	ok
+update-configmap	13-configmaps	change	0	0	OK	ok
+export-configmap	13-configmaps	local	0	0	OK	ok
+delete-configmap	13-configmaps	destructive	0	0	OK	ok

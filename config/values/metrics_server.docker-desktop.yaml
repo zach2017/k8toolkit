@@ -1,0 +1,5 @@
+# Kind and Docker Desktop kubelets use self-signed serving certificates that
+# metrics-server cannot verify. This flag skips that check FOR LOCAL CLUSTERS
+# ONLY; do not copy it to a shared or production cluster.
+args:
+  - --kubelet-insecure-tls

@@ -1,0 +1,11 @@
+flowchart LR
+  APP["Java applications /actuator/prometheus"] --> PROM["Prometheus"]
+  ISTIO["Istio proxies"] --> PROM
+  KSM["kube-state-metrics"] --> PROM
+  NODE["node-exporter and kubelet"] --> PROM
+  KEDA["KEDA"] --> PROM
+  SM["ServiceMonitor and PodMonitor"] -. "what to scrape" .-> PROM
+  PROM --> GRAF["Grafana dashboards"]
+  PROM --> AL["Alert rules"]
+  PROM --> Q["query-prometheus"]
+  PROM --> KS["KEDA Prometheus scaler"]

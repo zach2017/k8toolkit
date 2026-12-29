@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Linux and macOS Guide - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="linux-and-macos-guide">Linux and macOS Guide</h1>
+<blockquote>
+<p>How to run the <code>.sh</code> scripts: which shell, which tools,
+and what is different on macOS.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>On Linux and macOS every task is a Bash script:
+<code>scripts/CATEGORY/task.sh</code>. The scripts work with the Bash
+that ships with macOS (version 3.2) and with any newer Bash.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>The same command should give the same result on a laptop, a build
+server and a jump host. The scripts avoid features that only one system
+has, so you do not have to care.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>A script finds its own folder, loads the shared library in
+<code>lib/bash</code> and runs. It does not care which folder you are in
+or whether the path has spaces.</p>
+<p>macOS has older and slightly different basic tools than Linux (for
+example <code>sed</code>, <code>date</code>, <code>base64</code>). The
+library hides those differences.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A toolkit is like the drawer of tools behind the customer service
+desk: each tool does one job.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A toolkit is like the supply cupboard in a school office: each item
+has one use.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>How a script of this toolkit works</strong></p>
+<figure><img src="img/toolkit-structure.png" alt="Diagram: How a script of this toolkit works"><figcaption>How a script of this toolkit works</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Bash 3.2 or newer (already there on Linux and macOS).</li>
+<li><code>kubectl</code>; <code>helm</code> for platform tasks.</li>
+<li>Optional helpers: <code>jq</code> for nicer JSON, <code>curl</code>,
+<code>openssl</code>.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Unpack the toolkit. If the scripts lost their execute bit, restore
+it: <code>chmod +x scripts/*/*.sh examples/*/*.sh</code>.</li>
+<li>Run <code>check-operating-system</code>, then
+<code>check-prerequisites</code>.</li>
+<li>Optional: add the toolkit to your PATH yourself - the toolkit never
+does that for you.</li>
+<li>Try <code>get-script-help</code> with
+<code>--name get-pods</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Show the operating system, CPU architecture and shell, and say
+whether the combination is supported</td>
+<td><code>./scripts/00-prerequisites/check-operating-system.sh</code></td>
+<td><code>scripts\00-prerequisites\check-operating-system.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check the required tools, their versions and (optionally) access to
+the cluster</td>
+<td><code>./scripts/00-prerequisites/check-prerequisites.sh</code></td>
+<td><code>scripts\00-prerequisites\check-prerequisites.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check that jq is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-jq.sh</code></td>
+<td><code>scripts\00-prerequisites\check-jq.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that curl is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-curl.sh</code></td>
+<td><code>scripts\00-prerequisites\check-curl.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check that OpenSSL is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-openssl.sh</code></td>
+<td><code>scripts\00-prerequisites\check-openssl.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the help of any script without knowing its folder</td>
+<td><code>./scripts/42-testing/get-script-help.sh --name get-pods</code></td>
+<td><code>scripts\42-testing\get-script-help.bat --name get-pods</code></td>
+</tr>
+<tr class="odd">
+<td>Check the toolkit's own files - syntax, ShellCheck,
+PSScriptAnalyzer, library tests with mocked kubectl, helm, docker and az
+- without a cluster</td>
+<td><code>./scripts/42-testing/run-unit-tests.sh</code></td>
+<td><code>scripts\42-testing\run-unit-tests.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-operating-system"><code>check-operating-system</code></h3>
+<p>Show the operating system, CPU architecture and shell, and say
+whether the combination is supported.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-operating-system.sh --output json</code></li>
+</ul>
+<h3 id="check-prerequisites"><code>check-prerequisites</code></h3>
+<p>Check the required tools, their versions and (optionally) access to
+the cluster.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/readyz</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-prerequisites.sh --output json</code></li>
+</ul>
+<h3 id="check-jq"><code>check-jq</code></h3>
+<p>Check that jq is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: jq is the JSON processor used by the Bash
+scripts for Keycloak, Prometheus and report output (PowerShell does not
+need it). It tells you whether the tool is installed, which version you
+have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-jq.sh --output json</code></li>
+</ul>
+<h3 id="check-curl"><code>check-curl</code></h3>
+<p>Check that curl is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: curl is used for HTTP checks and for the
+Keycloak and Prometheus APIs. It tells you whether the tool is
+installed, which version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-curl.sh --output json</code></li>
+</ul>
+<h3 id="check-openssl"><code>check-openssl</code></h3>
+<p>Check that OpenSSL is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: OpenSSL is used to create and inspect
+certificates for the TLS and mTLS demonstrations. It tells you whether
+the tool is installed, which version you have and which version is the
+minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-openssl.sh --output json</code></li>
+</ul>
+<h3 id="get-script-help"><code>get-script-help</code></h3>
+<p>Show the help of any script without knowing its folder.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script reads the current tests and shows
+them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/get-script-help.sh --name install-keycloak --examples</code></li>
+</ul>
+<h3 id="run-unit-tests"><code>run-unit-tests</code></h3>
+<p>Check the toolkit's own files - syntax, ShellCheck, PSScriptAnalyzer,
+library tests with mocked kubectl, helm, docker and az - without a
+cluster.</p>
+<p>Before a school play the teacher checks the costumes, the lights and
+the script - without an audience. Unit tests check the toolkit's own
+parts the same way: no cluster needed, nothing can break.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-operating-system</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-prerequisites</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-jq</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-curl</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-openssl</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-script-help</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>run-unit-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/00-prerequisites/check-operating-system.sh</code> -
+Show the operating system, CPU architecture and shell, and say whether
+the combination is supported.</li>
+<li><code>./scripts/00-prerequisites/check-prerequisites.sh</code> -
+Check the required tools, their versions and (optionally) access to the
+cluster.</li>
+<li><code>./scripts/42-testing/run-unit-tests.sh</code> - Check the
+toolkit's own files - syntax, ShellCheck, PSScriptAnalyzer, library
+tests with mocked kubectl, helm, docker and az - without a cluster.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Starting a script with <code>sh script.sh</code>.</td>
+<td>Use <code>./script.sh</code> or <code>bash script.sh</code>: the
+scripts need Bash, not a plain <code>sh</code>.</td>
+</tr>
+<tr class="even">
+<td>Files with Windows line endings after a copy from Windows.</td>
+<td>Unpack the archive on the target system, or let git handle it:
+<code>.gitattributes</code> keeps <code>.sh</code> files with Unix line
+endings.</td>
+</tr>
+<tr class="odd">
+<td>Putting a password in an option.</td>
+<td>Options are visible in the process list. Use the secret scripts,
+which read from a prompt or a protected file.</td>
+</tr>
+<tr class="even">
+<td>Running everything as root.</td>
+<td>Not needed. Only your cluster permissions matter.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>"Permission denied" when starting a script.</td>
+<td><code>check-operating-system</code></td>
+</tr>
+<tr class="even">
+<td>"command not found: kubectl".</td>
+<td><code>check-kubectl</code></td>
+</tr>
+<tr class="odd">
+<td>JSON output is not pretty.</td>
+<td><code>check-jq</code></td>
+</tr>
+<tr class="even">
+<td>A proxy blocks downloads.</td>
+<td><code>check-internet-connectivity</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Scripts quote every argument and never evaluate input as shell
+code.</li>
+<li>Temporary files are private (mode 600) and removed when the script
+ends, also after Ctrl+C.</li>
+<li>Nothing is written outside the toolkit folder unless you name a
+path.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>The toolkit leaves nothing on your system outside its own folder and
+the paths you named.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://www.gnu.org/software/bash/manual/bash.html">https://www.gnu.org/software/bash/manual/bash.html</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+<li><a
+href="https://www.shellcheck.net/wiki/Home">https://www.shellcheck.net/wiki/Home</a></li>
+<li><a
+href="https://bats-core.readthedocs.io/en/stable/">https://bats-core.readthedocs.io/en/stable/</a></li>
+<li><a
+href="https://pester.dev/docs/quick-start">https://pester.dev/docs/quick-start</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_lint/">https://helm.sh/docs/helm/helm_lint/</a></li>
+<li><a
+href="https://playwright.dev/docs/intro">https://playwright.dev/docs/intro</a></li>
+</ul>
+<hr />
+<p>Next: <a href="06-Windows-Guide.html">Windows Guide</a> - Back to the
+<a href="README.html">list of guides</a>.</p>
+</body>
+</html>

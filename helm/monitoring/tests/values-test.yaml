@@ -1,0 +1,5 @@
+directPodMonitors:
+  - name: postgres-exporter
+    namespaces: [database]
+    labels: {app.kubernetes.io/name: prometheus-postgres-exporter}
+    port: http

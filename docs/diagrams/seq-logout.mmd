@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant B as Browser
+  participant W as java-web-client
+  participant K as Keycloak
+  B->>W: POST /logout
+  Note over W: ends the local session
+  W-->>B: redirect to Keycloak end_session with id_token_hint
+  B->>K: end session
+  Note over K: ends the single sign-on session
+  K-->>B: redirect to the home page
+  B->>W: GET /profile
+  W-->>B: redirect to Keycloak login again

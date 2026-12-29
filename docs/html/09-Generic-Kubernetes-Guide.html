@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Generic Kubernetes Guide - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="generic-kubernetes-guide">Generic Kubernetes Guide</h1>
+<blockquote>
+<p>Use the toolkit with any conforming cluster - on premises, another
+cloud, or a lab - by telling it what your cluster offers.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>"Generic" means: no assumptions. The toolkit talks to the Kubernetes
+API and asks the cluster what it has - a load balancer, a default
+storage class, a metrics server - instead of guessing from the name of a
+product.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Clusters differ in the things around Kubernetes: how traffic gets in,
+where volumes come from, which registry is allowed. Knowing those four
+or five facts up front saves hours of confusion later.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The <code>generic</code> and <code>onprem</code> profiles start with
+safe choices: a ClusterIP gateway reached by port-forward, the default
+storage class, images from the registry you name. You then change single
+settings to match your cluster.</p>
+<p>Managed control planes often hide etcd and the scheduler. The health
+scripts report such parts as "not accessible", not as failed.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A cluster is like the whole school: many buildings and classrooms run
+as one place.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Namespace organization</strong></p>
+<figure><img src="img/namespace-organization.png" alt="Diagram: Namespace organization"><figcaption>Namespace organization</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> and <code>helm</code>.</li>
+<li>A kubeconfig for the cluster and the right to create namespaces - or
+namespaces prepared for you.</li>
+<li>A registry the cluster can pull from.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Create the profile: <code>initialize-config</code> with
+<code>--name generic</code> (or <code>onprem</code>).</li>
+<li>Find out what the cluster offers: <code>get-cluster-info</code>,
+<code>get-cluster-storage-info</code>, <code>get-ingress-classes</code>,
+<code>check-metrics-server</code>.</li>
+<li>Check your own rights: <code>check-cluster-permissions</code>.</li>
+<li>Set REGISTRY_HOST and the host names in the profile.</li>
+<li>Preview an installation: <code>run-complete-demo</code> with
+<code>--dry-run</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CLUSTER_DNS_DOMAIN</code></td>
+<td><code>cluster.local</code></td>
+<td>Internal DNS domain, almost always <code>cluster.local</code>.</td>
+</tr>
+<tr class="even">
+<td><code>REGISTRY_HOST</code></td>
+<td><code>(empty)</code></td>
+<td>Registry the cluster pulls from.</td>
+</tr>
+<tr class="odd">
+<td><code>IMAGE_PULL_POLICY</code></td>
+<td><code>IfNotPresent</code></td>
+<td>When nodes download images.</td>
+</tr>
+<tr class="even">
+<td><code>ISTIO_GATEWAY_NAMESPACE</code></td>
+<td><code>istio-ingress</code></td>
+<td>Namespace of the ingress gateway.</td>
+</tr>
+<tr class="odd">
+<td><code>PROTECTED_NAMESPACES</code></td>
+<td><code>default,kube-system,kube-public,kube-node-lease,istio-system,aks-istio-system,gatekeeper-system,calico-system,tigera-operator</code></td>
+<td>Namespaces the toolkit refuses to delete or clean.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Show the addresses of the control plane and core services</td>
+<td><code>./scripts/02-cluster/get-cluster-info.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-info.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the kubectl client version and the cluster (server)
+version</td>
+<td><code>./scripts/02-cluster/get-cluster-version.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-version.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List CPU, memory and pod capacity of every node, and what is left
+for workloads</td>
+<td><code>./scripts/02-cluster/get-cluster-capacity.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-capacity.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show storage classes, CSI drivers and the state of persistent
+volumes</td>
+<td><code>./scripts/02-cluster/get-cluster-storage-info.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-storage-info.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Show what can be read about the cluster network (DNS, pod ranges,
+network plugin)</td>
+<td><code>./scripts/02-cluster/get-cluster-network-info.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-network-info.bat</code></td>
+</tr>
+<tr class="even">
+<td>List the system add-ons running in kube-system and say which
+platform components are present</td>
+<td><code>./scripts/02-cluster/get-cluster-addons.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-addons.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check which cluster-wide reads your account may perform</td>
+<td><code>./scripts/02-cluster/check-cluster-permissions.sh</code></td>
+<td><code>scripts\02-cluster\check-cluster-permissions.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that the resource metrics API (Metrics Server) is installed
+and answering</td>
+<td><code>./scripts/02-cluster/check-metrics-server.sh</code></td>
+<td><code>scripts\02-cluster\check-metrics-server.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List IngressClasses and which one is the default</td>
+<td><code>./scripts/11-networking/get-ingress-classes.sh</code></td>
+<td><code>scripts\11-networking\get-ingress-classes.bat</code></td>
+</tr>
+<tr class="even">
+<td>List StorageClasses with provisioner, reclaim policy and which one
+is the default</td>
+<td><code>./scripts/12-storage/get-storage-classes.sh</code></td>
+<td><code>scripts\12-storage\get-storage-classes.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="get-cluster-info"><code>get-cluster-info</code></h3>
+<p>Show the addresses of the control plane and core services.</p>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof. This script reads the current cluster parts and
+shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl cluster-info</code></li>
+</ul></li>
+</ul>
+<h3 id="get-cluster-version"><code>get-cluster-version</code></h3>
+<p>Show the kubectl client version and the cluster (server) version.</p>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof. This script reads the current cluster parts and
+shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-version.sh --output json</code></li>
+</ul>
+<h3 id="get-cluster-capacity"><code>get-cluster-capacity</code></h3>
+<p>List CPU, memory and pod capacity of every node, and what is left for
+workloads.</p>
+<p>A node is like one work area of the store with its own counters and
+power outlets; employees (pods) are placed on it. This script reads the
+current nodes and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get nodes [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-capacity.sh --output json</code></li>
+</ul>
+<h3
+id="get-cluster-storage-info"><code>get-cluster-storage-info</code></h3>
+<p>Show storage classes, CSI drivers and the state of persistent
+volumes.</p>
+<p>Persistent storage is like the stock room: what is put there is still
+there tomorrow, even when the staff changes. This script reads the
+current volumes and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get storageclasses -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get csidrivers -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get persistentvolumes -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-storage-info.sh --output json</code></li>
+</ul>
+<h3
+id="get-cluster-network-info"><code>get-cluster-network-info</code></h3>
+<p>Show what can be read about the cluster network (DNS, pod ranges,
+network plugin).</p>
+<p>Networking is like the aisles, doors and phone lines of the store:
+the paths people and messages travel. This script reads the current
+network paths and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get service kube-dns --namespace=kube-system -o jsonpath={.spec.clusterIP}</code></li>
+<li><code>kubectl get service kubernetes --namespace=default -o jsonpath={.spec.clusterIP}</code></li>
+<li><code>kubectl get nodes -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get ingressclasses -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-network-info.sh --output json</code></li>
+</ul>
+<h3 id="get-cluster-addons"><code>get-cluster-addons</code></h3>
+<p>List the system add-ons running in kube-system and say which platform
+components are present.</p>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof. This script reads the current cluster parts and
+shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-addons.sh --output json</code></li>
+</ul>
+<h3
+id="check-cluster-permissions"><code>check-cluster-permissions</code></h3>
+<p>Check which cluster-wide reads your account may perform.</p>
+<p>RBAC is like the job descriptions of the store: a cashier may open
+the till, only the manager may open the safe. This script inspects the
+permission rules and tells you PASS or FAIL for each thing it looked at.
+It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl auth whoami -o jsonpath={.status.userInfo.username}</code></li>
+<li><code>kubectl auth whoami -o jsonpath={.status.userInfo.groups}</code></li>
+<li><code>kubectl auth can-i list nodes</code></li>
+<li><code>kubectl auth can-i list namespaces</code></li>
+<li><code>kubectl auth can-i list pods --all-namespaces</code></li>
+<li><code>kubectl auth can-i list events --all-namespaces</code></li>
+<li>... and 4 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/check-cluster-permissions.sh --output json</code></li>
+</ul>
+<h3 id="check-metrics-server"><code>check-metrics-server</code></h3>
+<p>Check that the resource metrics API (Metrics Server) is installed and
+answering.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+inspects the Prometheus metrics and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get apiservice v1beta1.metrics.k8s.io -o name</code></li>
+<li><code>kubectl get apiservice v1beta1.metrics.k8s.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl top nodes</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/check-metrics-server.sh --output json</code></li>
+</ul>
+<h3 id="get-ingress-classes"><code>get-ingress-classes</code></h3>
+<p>List IngressClasses and which one is the default.</p>
+<p>An Ingress or Gateway is like the main entrance of the store with a
+greeter who sends each customer to the right department. This script
+reads the current ingress rules and shows them, so you can see what
+exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get ingressclasses [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/get-ingress-classes.sh --output json</code></li>
+</ul>
+<h3 id="get-storage-classes"><code>get-storage-classes</code></h3>
+<p>List StorageClasses with provisioner, reclaim policy and which one is
+the default.</p>
+<p>A StorageClass is a kind of shelf you can order from the warehouse:
+fast and expensive, slow and cheap, shared or private. A claim names the
+class it wants; the class decides how the disk is made and what happens
+to it when the claim is deleted.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get storageclasses [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/12-storage/get-storage-classes.sh --output json</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-cluster-info</code></td>
+<td>The URL of the Kubernetes control plane and of core add-ons such as
+CoreDNS.</td>
+</tr>
+<tr class="even">
+<td><code>get-cluster-version</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-cluster-capacity</code></td>
+<td>A table with one row per item. Columns: NODE, CPU, CPU-ALLOCATABLE,
+MEMORY, MEMORY-ALLOCATABLE, PODS, EPHEMERAL-STORAGE. With --output json,
+yaml, csv, markdown or html the same rows are printed in that
+format.</td>
+</tr>
+<tr class="even">
+<td><code>get-cluster-storage-info</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-cluster-network-info</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-cluster-addons</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-cluster-permissions</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-metrics-server</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-ingress-classes</code></td>
+<td>A table with one row per item. Columns: NAME, CONTROLLER, DEFAULT,
+PARAMETERS, AGE. With --output json, yaml, csv, markdown or html the
+same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>get-storage-classes</code></td>
+<td>A table with one row per item. Columns: NAME, PROVISIONER, DEFAULT,
+RECLAIM-POLICY, BINDING-MODE, EXPANSION, AGE. With --output json, yaml,
+csv, markdown or html the same rows are printed in that format.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/02-cluster/get-cluster-health.sh</code> - Check the
+health endpoints of the API server, the nodes and the core add-ons.</li>
+<li><code>./scripts/02-cluster/check-cluster-permissions.sh</code> -
+Check which cluster-wide reads your account may perform.</li>
+<li><code>./scripts/02-cluster/check-core-dns.sh</code> - Check that
+CoreDNS is running and that its Service has endpoints.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Assuming a LoadBalancer Service gets an address.</td>
+<td>Only where a load balancer exists. Check with
+<code>check-loadbalancer-status</code>; otherwise use NodePort or
+port-forward.</td>
+</tr>
+<tr class="even">
+<td>Assuming a default storage class.</td>
+<td>Look at <code>get-storage-classes</code>. Without one, volumes stay
+Pending.</td>
+</tr>
+<tr class="odd">
+<td>Reading "scheduler not accessible" as an error.</td>
+<td>On managed clusters that is normal. The report says "not
+accessible", which is different from "failed".</td>
+</tr>
+<tr class="even">
+<td>Installing cluster-wide parts without asking.</td>
+<td>Istio, KEDA and cert-manager add custom resource definitions for
+everyone. Agree with the cluster owner first.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>You are not sure what you may do.</td>
+<td><code>check-cluster-permissions</code></td>
+</tr>
+<tr class="even">
+<td>Volumes stay Pending.</td>
+<td><code>diagnose-pvc</code></td>
+</tr>
+<tr class="odd">
+<td>No address for the gateway.</td>
+<td><code>diagnose-loadbalancer</code></td>
+</tr>
+<tr class="even">
+<td>The cluster looks unhealthy.</td>
+<td><code>diagnose-cluster</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Ask for the smallest role that does the job;
+<code>manifests/rbac/</code> has ready-made roles.</li>
+<li>Do not disable admission policies to make an installation pass; fix
+the workload instead.</li>
+<li>In a shared cluster, name your namespace on every command.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo --dry-run</code>
+- Remove what the complete demonstration installed - by default only in
+the demonstration namespace.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">https://kubernetes.io/docs/reference/access-authn-authz/rbac/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/cluster-administration/">https://kubernetes.io/docs/concepts/cluster-administration/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/components/">https://kubernetes.io/docs/concepts/overview/components/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-cluster/">https://kubernetes.io/docs/tasks/debug/debug-cluster/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/using-api/health-checks/">https://kubernetes.io/docs/reference/using-api/health-checks/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/">https://kubernetes.io/docs/concepts/services-networking/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/network-policies/">https://kubernetes.io/docs/concepts/services-networking/network-policies/</a></li>
+<li><a
+href="https://gateway-api.sigs.k8s.io/">https://gateway-api.sigs.k8s.io/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/">https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/storage/persistent-volumes/">https://kubernetes.io/docs/concepts/storage/persistent-volumes/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="10-Script-Reference.html">Script Reference</a> - Back
+to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

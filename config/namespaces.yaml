@@ -1,0 +1,45 @@
+# =============================================================================
+# namespaces.yaml - namespaces used by the demonstrations, with their purpose,
+# sidecar injection and Pod Security level. create-demo-namespaces applies it.
+# The names can be changed per profile (the *_NAMESPACE keys in the .env files).
+# =============================================================================
+demo:
+  key: "DEFAULT_NAMESPACE"
+  purpose: "Java demonstration applications"
+  istio_injection: "enabled"
+  pod_security: "restricted"
+identity:
+  key: "KEYCLOAK_NAMESPACE"
+  purpose: "Keycloak and OAuth2 Proxy"
+  istio_injection: "enabled"
+  pod_security: "restricted"
+database:
+  key: "POSTGRES_NAMESPACE"
+  purpose: "PostgreSQL for Keycloak"
+  istio_injection: "disabled"
+  pod_security: "baseline"
+istio-system:
+  key: "ISTIO_NAMESPACE"
+  purpose: "Istio control plane"
+  istio_injection: "disabled"
+  pod_security: "privileged"
+istio-ingress:
+  key: "ISTIO_GATEWAY_NAMESPACE"
+  purpose: "Shared Istio ingress gateway"
+  istio_injection: "enabled"
+  pod_security: "restricted"
+keda:
+  key: "KEDA_NAMESPACE"
+  purpose: "KEDA operator and metrics server"
+  istio_injection: "disabled"
+  pod_security: "restricted"
+monitoring:
+  key: "MONITORING_NAMESPACE"
+  purpose: "Prometheus, Grafana, tracing"
+  istio_injection: "disabled"
+  pod_security: "privileged"
+messaging:
+  key: "MESSAGING_NAMESPACE"
+  purpose: "RabbitMQ for the KEDA demonstration"
+  istio_injection: "disabled"
+  pod_security: "baseline"

@@ -1,0 +1,155 @@
+category: 36-kiali
+title: Kiali (service mesh console)
+concept: kiali
+doc: docs/29-Kiali-and-Tracing.md
+nskey: ISTIO_NAMESPACE
+about: |
+  Install and use Kiali, the console that draws the service mesh: which
+  service calls which, how much traffic flows, where errors happen, and
+  whether connections use mutual TLS.
+
+  Kiali reads from Prometheus (traffic numbers), the Kubernetes API
+  (configuration) and, optionally, Jaeger (traces). Without Prometheus its
+  graph stays empty.
+
+  The toolkit installs Kiali read-only (view_only_mode), signs you in with a
+  Kubernetes token (never anonymously) and does not expose it outside the
+  cluster. Open it with port-forward-kiali.
+docs:
+  - https://kiali.io/docs/installation/installation-guide/install-with-helm/
+  - https://kiali.io/docs/configuration/authentication/token/
+  - https://kiali.io/docs/configuration/p8s-jaeger-grafana/
+
+tpl:
+  not-ready: '{{if not .items}}no Kiali Deployment found{{"\n"}}{{end}}{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}'
+
+tasks:
+  install-kiali:
+    p: Install the Kiali server with its official Helm chart (read-only, token sign-in, not exposed).
+    op: change
+    traits: [kube, nons, change, timeout]
+    b: |
+      if !ok fn tk_component_installed istio
+        fail 6 "Istio is not installed in this cluster. Kiali shows the Istio mesh: install Istio first (install-istiod)."
+      end
+      if !ok k get services --namespace=${CFG.MONITORING_NAMESPACE} prometheus-operated -o name
+        warn "Service prometheus-operated was not found in namespace ${CFG.MONITORING_NAMESPACE}. Kiali starts, but its graph stays empty until it can read Prometheus (install-prometheus, or configure-kiali --prometheus-address)."
+      end
+      helm-component kiali
+      if !dry-run
+        note "Next: get-kiali-status, get-kiali-login-token, port-forward-kiali."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    x: "Kiali is the store's security monitor wall: one screen that shows every aisle, who walks where, where a queue builds up and which doors are locked."
+    notes: ["Settings: config/values/kiali.yaml - auth.strategy token, view_only_mode true (nobody can change mesh configuration from the console), Service type ClusterIP.", "Installed into the Istio namespace (istio-system), where Kiali expects the control plane.", "On AKS with the Istio add-on the control plane runs in aks-istio-system; set ISTIO_NAMESPACE in your profile accordingly."]
+    rel: [get-kiali-status, get-kiali-login-token, port-forward-kiali, configure-kiali, uninstall-kiali]
+
+  uninstall-kiali:
+    p: Remove the Kiali server (nothing in the mesh depends on it).
+    op: destroy
+    traits: [kube, nons, confirm]
+    b: |
+      helm-uninstall ${VER.kiali.release} ${CFG.ISTIO_NAMESPACE}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    rel: [install-kiali, get-kiali-status]
+
+  get-kiali-status:
+    p: Show the state of Kiali - pods, Service, sign-in method and the services it reads from.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      let? cfg = tpl '{{range .items}}{{with .data}}{{index . "config.yaml"}}{{end}}{{end}}' configmaps --selector=app.kubernetes.io/name=kiali
+      let? svc = kn get services --selector=app.kubernetes.io/name=kiali -o name
+      report "Kiali status"
+      field "Namespace" "${NS}"
+      check "Kiali is installed and every replica is ready" empty "" 15 "Kiali is missing or not ready." "install-kiali get-kiali-logs describe-pod" tpl @not-ready deployments --selector=app.kubernetes.io/name=kiali
+      show "Image" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{.image}} {{end}}{{end}}' deployments --selector=app.kubernetes.io/name=kiali
+      show "Service (name type ports)" tpl '{{range .items}}{{.metadata.name}} {{.spec.type}} {{range .spec.ports}}{{.port}} {{end}}{{end}}' services --selector=app.kubernetes.io/name=kiali
+      if svc
+        check "Kiali is not exposed outside the cluster by its Service" empty "" 8 "The Kiali Service is of type NodePort or LoadBalancer: the console of your whole mesh is reachable from outside the cluster." "get-service-status" tpl '{{range .items}}{{if ne .spec.type "ClusterIP"}}{{.metadata.name}} ({{.spec.type}}){{"\n"}}{{end}}{{end}}' services --selector=app.kubernetes.io/name=kiali
+      else
+        skip "Kiali is not exposed outside the cluster by its Service" "No Kiali Service was found (label app.kubernetes.io/name=kiali), so there is nothing to judge."
+      end
+      if cfg
+        check "Sign-in is not anonymous" nomatch 'strategy: *"?anonymous' 8 "Kiali lets everybody in without signing in (auth.strategy anonymous)." "configure-kiali" tpl '{{range .items}}{{with .data}}{{index . "config.yaml"}}{{end}}{{end}}' configmaps --selector=app.kubernetes.io/name=kiali
+        evidence "Sign-in and data sources (from Kiali's configuration)" grep '(strategy:|view_only_mode:|url:|internal_url:)' tpl '{{range .items}}{{with .data}}{{index . "config.yaml"}}{{end}}{{end}}' configmaps --selector=app.kubernetes.io/name=kiali
+      else
+        skip "Sign-in is not anonymous" "Kiali's configuration (ConfigMap with the label app.kubernetes.io/name=kiali, key config.yaml) was not found, so the sign-in method could not be read."
+      end
+      wcheck "Prometheus is reachable for Kiali (its Service exists)" ok "" 20 "Service prometheus-operated was not found: Kiali's graph stays empty." "install-prometheus configure-kiali" k get services --namespace=${CFG.MONITORING_NAMESPACE} prometheus-operated -o name
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["The evidence lines come from Kiali's ConfigMap and contain addresses only, no credentials."]
+    rel: [install-kiali, configure-kiali, get-kiali-logs, port-forward-kiali, get-kiali-login-token]
+
+  configure-kiali:
+    p: Point Kiali at Prometheus, Grafana and Jaeger (re-applies the Helm release with the new addresses).
+    a: ["prometheus-address|url|Address of Prometheus inside the cluster", "grafana-address|url|Address of Grafana inside the cluster", "tracing-address|url|Address of the Jaeger query service inside the cluster; switches tracing on", "no-tracing!|Switch the tracing integration off"]
+    op: change
+    traits: [kube, nons, change, timeout]
+    b: |
+      if !ok h status ${VER.kiali.release} --namespace=${CFG.ISTIO_NAMESPACE}
+        fail 6 "Kiali is not installed (no release '${VER.kiali.release}' in namespace ${CFG.ISTIO_NAMESPACE}). Run install-kiali first."
+      end
+      if tracing-address and no-tracing
+        fail 2 "Use --tracing-address or --no-tracing, not both."
+      end
+      set ton = ""
+      set toff = ""
+      if tracing-address
+        set ton = --set=external_services.tracing.enabled=true
+      end
+      if no-tracing
+        set toff = --set=external_services.tracing.enabled=false
+      end
+      helm-component kiali --reuse-values [--set=external_services.prometheus.url=${prometheus-address}] [--set=external_services.grafana.internal_url=${grafana-address}] [--set=external_services.tracing.internal_url=${tracing-address}] ?tracing-address:--set=external_services.tracing.use_grpc=false ?tracing-address:${ton} ?no-tracing:${toff}
+      if !dry-run
+        note "Kiali restarts with the new settings: get-kiali-status"
+      end
+    ex: ["--tracing-address http://jaeger.monitoring.svc.cluster.local:16686 --dry-run", "--prometheus-address http://prometheus-operated.monitoring.svc.cluster.local:9090 --grafana-address http://monitoring-grafana.monitoring.svc.cluster.local:80"]
+    noauto_ex: true
+    notes: ["Only the addresses you pass are changed; everything else keeps its value (--reuse-values).", "These are addresses for Kiali's own pod, so use cluster-internal names (SERVICE.NAMESPACE.svc.cluster.local).", "Permanent settings belong in config/values/kiali.yaml, so that the next installation has them too."]
+    rel: [get-kiali-status, install-kiali, install-jaeger, get-jaeger-status]
+
+  get-kiali-login-token:
+    p: Create a short-lived Kubernetes token for signing in to Kiali and save it to a private file (it is not shown).
+    a: ["token-file+|path|File to write the token to (created with owner-only permissions)", "duration=1h|duration|How long the token is valid", "service-account=kiali|k8sname|Service account whose token is created", "force!|Overwrite the file if it exists"]
+    op: change
+    dryrun: false
+    fmt: text
+    b: |
+      if !ok kn get serviceaccount ${service-account} -o name
+        fail 6 "Service account ${service-account} was not found in namespace ${NS}. Is Kiali installed (get-kiali-status)?"
+      end
+      let secs = fn tk_duration_seconds ${duration}
+      save-to ${token-file} kn create token ${service-account} --duration=${secs}s
+      note "Token saved to ${token-file} (valid for ${duration}). Paste its content into Kiali's sign-in page, then delete the file."
+      note "Kiali shows what this service account may see. The token is a credential: do not share or commit it."
+    ex: ["--token-file ./secrets/kiali-token.txt", "--token-file ./secrets/kiali-token.txt --duration 30m --force"]
+    noauto_ex: true
+    notes: ["The token is requested from the Kubernetes API (TokenRequest) and expires by itself; nothing is stored in the cluster.", "The file is written with owner-only permissions and the token never appears on the screen or in a log.", "Needs the permission to create tokens for the service account ('create serviceaccounts/token').", "For a team, give each person a personal, read-only account instead of sharing this one (docs/29-Kiali-and-Tracing.md)."]
+    rel: [port-forward-kiali, get-kiali-status, get-service-accounts]
+
+  port-forward-kiali:
+    p: Forward a local port to the Kiali console (for your eyes only).
+    a: ["local-port=20001|port|Port on this computer", "address=127.0.0.1|str|Local address to listen on"]
+    op: local
+    stream: true
+    fmt: text
+    b: |
+      let? svc = first 1 kn get services --selector=app.kubernetes.io/name=kiali -o name
+      if !svc
+        fail 6 "No Kiali Service (label app.kubernetes.io/name=kiali) in namespace ${NS}. Is Kiali installed? See get-kiali-status."
+      end
+      if address == 0.0.0.0
+        warn "Listening on 0.0.0.0 opens the console of your whole mesh to every computer on your network, without TLS."
+      end
+      note "Forwarding http://localhost:${local-port}/kiali to ${svc} in namespace ${NS}. Stop with Ctrl+C."
+      note "Sign in with a token: get-kiali-login-token --token-file ./secrets/kiali-token.txt"
+      kstream port-forward --namespace=${NS} --address=${address} ${svc} ${local-port}:20001
+    ex: ["", "--local-port 30001"]
+    noauto_ex: true
+    notes: ["Kiali listens on port 20001 and serves the console under /kiali.", "To publish Kiali for a team, route it through the Istio gateway with TLS and sign-in; never with a public LoadBalancer."]
+    rel: [get-kiali-login-token, get-kiali-status, port-forward-grafana, port-forward-jaeger]

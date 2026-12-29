@@ -1,0 +1,14 @@
+KEDA scaling in namespace {{ .Release.Namespace }}:
+{{- range .Values.scaledObjects }}
+  {{ default "Deployment" .target.kind }}/{{ .target.name }}: {{ default 0 .minReplicas }}-{{ .maxReplicas }} replicas, {{ len .triggers }} trigger(s)
+{{- end }}
+
+Check it:
+  scripts/32-keda/get-scaled-objects.sh --namespace {{ .Release.Namespace }}
+  scripts/32-keda/check-keda-scaler.sh --namespace {{ .Release.Namespace }} --name {{ (index .Values.scaledObjects 0).name }}
+  scripts/33-autoscaling/watch-replica-count.sh --namespace {{ .Release.Namespace }}
+
+KEDA creates a HorizontalPodAutoscaler named keda-hpa-<name> for each
+ScaledObject. Do not create another autoscaler for the same workload, and do
+not set a fixed replica count in the application's Helm values
+(replicaCount: null lets KEDA decide).

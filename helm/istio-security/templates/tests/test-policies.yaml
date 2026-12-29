@@ -1,0 +1,34 @@
+# "helm test" pod: a caller WITHOUT a sidecar must not get an answer from a
+# workload in a STRICT namespace. The test passes when the request FAILS.
+{{- if and .Values.stages.mtls (eq .Values.mtls.mode "STRICT") }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-test-strict-mtls
+  labels:
+    {{- include "istio-security.labels" . | nindent 4 }}
+    tk.toolkit/test-pod: "true"
+    sidecar.istio.io/inject: "false"
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: curl
+      image: curlimages/curl:8.24.0
+      command: ["sh", "-c", "if curl --silent --max-time 5 --output /dev/null http://java-api-server:8080/api/hello; then echo 'FAIL: a plain-text call was answered'; exit 1; else echo 'ok: plain-text call was refused'; fi"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}
+{{- end }}

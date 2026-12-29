@@ -1,0 +1,32 @@
+# "helm test" pod: nothing to call here; the check scripts read the
+# ScaledObject status. This pod only confirms that tests can run in the namespace.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-test-noop
+  labels:
+    {{- include "keda-scaling.labels" . | nindent 4 }}
+    tk.toolkit/test-pod: "true"
+    sidecar.istio.io/inject: "false"
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: ok
+      image: busybox:1.37.0
+      command: ["sh", "-c", "echo 'Run check-keda-scaler to verify the triggers.'"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: 10m, memory: 8Mi}
+        limits: {memory: 32Mi}

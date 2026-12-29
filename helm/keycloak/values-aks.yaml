@@ -1,0 +1,13 @@
+# Azure AKS: two pods that share their cache, spread over nodes, with metrics.
+replicaCount: 2
+cache:
+  mode: ispn
+resources:
+  requests: {cpu: 500m, memory: 1Gi}
+  limits: {memory: 2Gi}
+networkPolicy:
+  enabled: true
+# For Azure Database for PostgreSQL set, in your own values file:
+# database:
+#   host: <server>.postgres.database.azure.com
+#   parameters: "sslmode=verify-full"

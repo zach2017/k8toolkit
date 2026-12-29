@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Hands-On Labs - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="hands-on-labs">Hands-On Labs</h1>
+<blockquote>
+<p>Twenty-two exercises, from looking at a cluster to the complete
+security demonstration - each with a goal, steps and a question.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>A lab is a guided exercise. You run a few commands, look at the
+result, and answer one question that shows whether the idea has landed.
+Each lab is one folder in <code>examples/</code>.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Reading is quick to forget. Doing it yourself - and breaking it, and
+fixing it - is how the ideas stick.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Every lab has the same five steps: check what you need, set up,
+verify, test, clean up. A step is a short list of toolkit scripts, so
+nothing in a lab is magic: you can run each line by itself and read its
+help.</p>
+<p>The labs build on each other. Labs 01 to 04 need only a cluster; 05
+to 07 add Istio; 08 to 10 add the database and Keycloak; 11 to 15 add
+the applications and their security; 16 and 17 add scaling and
+monitoring; 18 to 21 stand alone; 22 does everything.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A demonstration is like a guided tour of the school for new students:
+the same steps, in order, with someone explaining.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Complete platform architecture</strong></p>
+<figure><img src="img/complete-platform.png" alt="Diagram: Complete platform architecture"><figcaption>Complete platform architecture</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>A <strong>test</strong> cluster: Kind or Docker Desktop is
+ideal.</li>
+<li><code>kubectl</code>, <code>helm</code>, Docker; for some labs
+<code>openssl</code> or the Azure CLI.</li>
+<li>About 8 GB of free memory for the later labs.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Create your profile: <code>initialize-config</code>.</li>
+<li>Open the folder of lab 01 in <code>examples/</code> and run its five
+steps in order.</li>
+<li>Add <code>--dry-run</code> to a setup step to see what it would do
+first.</li>
+<li>After each lab, answer its question below before you clean up.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Run the smallest demonstration - check the cluster, create the
+namespace and deploy the public home page</td>
+<td><code>./scripts/46-demos/run-basic-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-basic-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Install the service mesh with a gateway and an HTTPS route to the
+home page (or reuse an existing Istio)</td>
+<td><code>./scripts/46-demos/run-istio-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-istio-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Install PostgreSQL and Keycloak and configure the demonstration
+realm with its roles, groups, clients and users (or reuse what is
+there)</td>
+<td><code>./scripts/46-demos/run-keycloak-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-keycloak-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Build and deploy the Java applications with single sign-on and test
+the sign-in (needs Keycloak; run-keycloak-demo provides it)</td>
+<td><code>./scripts/46-demos/run-sso-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-sso-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Switch on mutual TLS in the mesh step by step and deploy the two
+Java applications that do mutual TLS themselves</td>
+<td><code>./scripts/46-demos/run-mtls-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-mtls-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Install KEDA (or reuse it) and set up two autoscaling demonstrations
+- an event-driven one with a RabbitMQ queue that scales from zero, and
+one for java-api-server</td>
+<td><code>./scripts/46-demos/run-keda-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-keda-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Install Prometheus and Grafana with the demonstration dashboards and
+alerts (or reuse an existing Prometheus)</td>
+<td><code>./scripts/46-demos/run-monitoring-demo.sh --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-monitoring-demo.bat --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Run the complete demonstration in 36 steps - cluster checks,
+PostgreSQL, Istio, Keycloak, the Java applications, security, and
+optionally mutual TLS, KEDA and monitoring</td>
+<td><code>./scripts/46-demos/run-complete-demo.sh --profile kind --namespace demo --dry-run</code></td>
+<td><code>scripts\46-demos\run-complete-demo.bat --profile kind --namespace demo --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Check the complete demonstration again without changing anything -
+applications, sign-in, roles, mesh security and scaling</td>
+<td><code>./scripts/46-demos/verify-complete-demo.sh --namespace demo</code></td>
+<td><code>scripts\46-demos\verify-complete-demo.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Remove what the complete demonstration installed - by default only
+in the demonstration namespace</td>
+<td><code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\46-demos\cleanup-complete-demo.bat --namespace demo --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-labs">The labs</h3>
+<p>Each lab is one folder in <code>examples/</code>. Do them in order;
+every lab says what it needs from earlier ones.</p>
+<h4 id="lab-01-cluster-health">Lab 01: Cluster health</h4>
+<p><strong>Goal:</strong> How to look at a cluster before you touch it:
+who you are connected to, whether the control plane answers, what is
+failing right now.</p>
+<p><strong>Picture it:</strong> Before the store opens, the manager
+walks through it: are the lights on, do the tills work, is a freezer
+beeping? Nothing is moved - the manager only looks.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/01-cluster-health/README.md"><code>examples/01-cluster-health</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo</code></li>
+</ol>
+<p><strong>You should see:</strong> Every step prints a report. Nothing
+in the cluster is created or changed; "cleanup" only shows that the
+example left nothing behind.</p>
+<p><strong>Check yourself:</strong> Which context were you connected to,
+and how did you find out without changing anything?</p>
+<p><strong>If it fails:</strong> <code>diagnose-cluster</code>,
+<code>check-cluster-connectivity</code>,
+<code>check-cluster-permissions</code></p>
+<h4 id="lab-02-a-first-deployment-and-service">Lab 02: A first
+Deployment and Service</h4>
+<p><strong>Goal:</strong> How a Deployment keeps pods running, how a
+Service gives them one stable address, and how scaling and restarting
+work.</p>
+<p><strong>Picture it:</strong> You open a new till: the store manager
+(Deployment) makes sure the right number of cashiers (pods) are at work,
+and the sign "Tills" (Service) points customers to whichever cashier is
+free.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/02-simple-deployment/README.md"><code>examples/02-simple-deployment</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> A Deployment "hello-web" with ready
+pods and a Service of the same name. The test scales it to two pods and
+restarts it without downtime.</p>
+<p><strong>Check yourself:</strong> You deleted one pod by hand. Why is
+there a new one a few seconds later, and who started it?</p>
+<p><strong>If it fails:</strong> <code>diagnose-deployment</code>,
+<code>diagnose-pod</code>, <code>diagnose-image-pull</code></p>
+<h4 id="lab-03-services-dns-and-network-policies">Lab 03: Services, DNS
+and network policies</h4>
+<p><strong>Goal:</strong> How pods find each other by name, how to test
+a connection from inside the cluster, and how a network policy closes
+doors.</p>
+<p><strong>Picture it:</strong> Departments call each other by their
+internal extension, not by the name of the person on shift. A locked
+staff door (network policy) only opens for the departments on its
+list.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/03-service-networking/README.md"><code>examples/03-service-networking</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> The test pod resolves "hello-web"
+and gets an answer from it. The network policy is listed and selects
+existing pods.</p>
+<p><strong>Check yourself:</strong> Why do callers use the Service name
+and not the address of a pod?</p>
+<p><strong>If it fails:</strong> <code>diagnose-dns</code>,
+<code>diagnose-service</code>, <code>diagnose-network</code></p>
+<h4 id="lab-04-a-java-25-spring-boot-application-with-helm">Lab 04: A
+Java 25 Spring Boot application with Helm</h4>
+<p><strong>Goal:</strong> How the toolkit builds a container image,
+installs it with the Helm chart, and checks health, readiness and
+logs.</p>
+<p><strong>Picture it:</strong> A new department arrives as a ready-made
+kit (the chart): shelves, signs and opening hours are all in the box.
+You only say which goods (the image) go on the shelves.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/04-java-application/README.md"><code>examples/04-java-application</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> The Helm release "java-home" is
+deployed, its pod is ready, health is UP and the log shows no
+errors.</p>
+<p><strong>Check yourself:</strong> The pod is Running but not Ready.
+Which two scripts show you why?</p>
+<p><strong>If it fails:</strong> <code>diagnose-java-startup</code>,
+<code>diagnose-helm</code>, <code>diagnose-image-pull</code></p>
+<h4 id="lab-05-install-istio">Lab 05: Install Istio</h4>
+<p><strong>Goal:</strong> How to install the service mesh in three parts
+- base, control plane, ingress gateway - and how to check each part.</p>
+<p><strong>Picture it:</strong> The store hires a security and logistics
+team (Istio): a head office (istiod), a guard for every department
+(sidecars) and one staffed front entrance (the gateway).</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/05-istio-installation/README.md"><code>examples/05-istio-installation</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> Three Helm releases (istio-base,
+istiod, istio-ingressgateway) are deployed and their pods are ready.</p>
+<p><strong>Check yourself:</strong> Why are there three installation
+steps, and what would break if you skipped the first?</p>
+<p><strong>If it fails:</strong> <code>diagnose-istio</code>,
+<code>diagnose-istio-gateway</code>, <code>get-istio-errors</code></p>
+<h4 id="lab-06-route-traffic-through-the-istio-gateway">Lab 06: Route
+traffic through the Istio gateway</h4>
+<p><strong>Goal:</strong> How a request from outside reaches the right
+application: Gateway, host names, paths and routes.</p>
+<p><strong>Picture it:</strong> At the entrance a greeter reads your
+shopping list and sends you to the right aisle: bread to the bakery,
+"/api" to the service desk.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/06-istio-routing/README.md"><code>examples/06-istio-routing</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> One Gateway and the VirtualServices
+of the demonstration exist; every route points at an existing Service,
+and no two routes claim the same host and path.</p>
+<p><strong>Check yourself:</strong> Two routes claim the same host and
+path. Which script finds that, and why is it a problem?</p>
+<p><strong>If it fails:</strong> <code>diagnose-ingress-gateway</code>,
+<code>diagnose-404</code>, <code>diagnose-503</code></p>
+<h4 id="lab-07-mutual-tls-in-the-mesh">Lab 07: Mutual TLS in the
+mesh</h4>
+<p><strong>Goal:</strong> How sidecars prove who they are to each other,
+how to switch from PERMISSIVE to STRICT safely, and how to prove that
+plain text is refused.</p>
+<p><strong>Picture it:</strong> Staff show their badge to each other at
+every stockroom door - both sides. A visitor without a badge does not
+get in, however polite.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/07-istio-mtls/README.md"><code>examples/07-istio-mtls</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> A call from a pod with a sidecar
+succeeds; the same call from a pod outside the mesh is refused. An HTTP
+200 alone would prove nothing - the pair of results does.</p>
+<p><strong>Check yourself:</strong> Why does one successful request not
+prove that mutual TLS is on?</p>
+<p><strong>If it fails:</strong> <code>diagnose-mtls</code>,
+<code>diagnose-sidecar</code>, <code>get-proxy-certificates</code></p>
+<h4 id="lab-08-postgresql-for-keycloak">Lab 08: PostgreSQL for
+Keycloak</h4>
+<p><strong>Goal:</strong> How to install a database whose password you
+never type on a command line, how to check it, and how to back it
+up.</p>
+<p><strong>Picture it:</strong> The store gets a safe for its ledgers.
+The combination is set once, kept in a sealed envelope (a Secret), and
+nobody shouts it across the shop.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/08-postgresql/README.md"><code>examples/08-postgresql</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> A StatefulSet "postgresql" with a
+bound volume; the database answers and lists the keycloak database.</p>
+<p><strong>Check yourself:</strong> Where is the database password
+stored, and why was it never typed on a command line?</p>
+<p><strong>If it fails:</strong> <code>diagnose-postgresql</code>,
+<code>diagnose-pvc</code>, <code>get-postgresql-errors</code></p>
+<h4 id="lab-09-install-keycloak">Lab 09: Install Keycloak</h4>
+<p><strong>Goal:</strong> How to install the identity provider on top of
+PostgreSQL and check its health, host name and discovery document.</p>
+<p><strong>Picture it:</strong> The customer service desk where
+membership cards are issued: one desk for the whole store, so no
+department keeps its own list of customers.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/09-keycloak/README.md"><code>examples/09-keycloak</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> Keycloak is ready, connected to
+PostgreSQL, and answers on its internal address. The administrator
+password exists only in a Secret.</p>
+<p><strong>Check yourself:</strong> What is the difference between the
+internal address of Keycloak and the issuer in a token?</p>
+<p><strong>If it fails:</strong> <code>diagnose-keycloak</code>,
+<code>get-keycloak-errors</code>, <code>check-keycloak-https</code></p>
+<h4 id="lab-10-the-demonstration-realm">Lab 10: The demonstration
+realm</h4>
+<p><strong>Goal:</strong> How realm, roles, groups, clients and users
+are created from a chart - repeatable, without resetting passwords or
+client secrets on every run.</p>
+<p><strong>Picture it:</strong> The membership rule book: which cards
+exist (roles), which clubs (groups), which tills accept cards (clients)
+- written down once and applied the same way every time.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/10-keycloak-realm/README.md"><code>examples/10-keycloak-realm</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> Realm "demorealm" with the roles
+admin, developer, user, viewer, service-reader and service-writer, four
+groups, four clients and four demonstration users.</p>
+<p><strong>Check yourself:</strong> You run the realm installation a
+second time. Why do the user passwords and client secrets stay the
+same?</p>
+<p><strong>If it fails:</strong> <code>diagnose-keycloak</code>,
+<code>get-keycloak-events</code>, <code>diagnose-oidc</code></p>
+<h4 id="lab-11-a-java-api-that-checks-tokens">Lab 11: A Java API that
+checks tokens</h4>
+<p><strong>Goal:</strong> How a Spring Boot resource server validates a
+JWT - signature, issuer, audience, expiry - and answers 401 or 403
+instead of redirecting.</p>
+<p><strong>Picture it:</strong> The pharmacy counter checks every
+prescription: is it signed by a real doctor (signature), written for
+this pharmacy (audience), and still valid (expiry)?</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/11-java-oidc/README.md"><code>examples/11-java-oidc</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> /api/hello answers without a token;
+/api/profile answers 401 without one, and 401 again for a forged, an
+expired and a wrong-audience token.</p>
+<p><strong>Check yourself:</strong> The API answers 401 for a token with
+the wrong audience. What does "audience" protect against?</p>
+<p><strong>If it fails:</strong> <code>diagnose-jwt</code>,
+<code>diagnose-401</code>, <code>diagnose-oidc</code></p>
+<h4 id="lab-12-single-sign-on-for-the-browser-applications">Lab 12:
+Single sign-on for the browser applications</h4>
+<p><strong>Goal:</strong> The whole browser journey: public home page,
+redirect to Keycloak, sign-in with PKCE, a second application without a
+second password, logout everywhere.</p>
+<p><strong>Picture it:</strong> You show your membership card once at
+the entrance desk and get a wristband. Every department accepts the
+wristband; when you leave, it is cut off - for all departments at
+once.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/12-single-sign-on/README.md"><code>examples/12-single-sign-on</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> The home page is public; a protected
+page sends a browser to Keycloak; one sign-in opens both applications;
+logout ends the session in Keycloak and in both applications.</p>
+<p><strong>Check yourself:</strong> Why does the second application not
+ask for the password again?</p>
+<p><strong>If it fails:</strong> <code>diagnose-sso</code>,
+<code>diagnose-oidc</code>, <code>check-oidc-redirect</code></p>
+<h4 id="lab-13-roles-decide-what-you-may-do">Lab 13: Roles decide what
+you may do</h4>
+<p><strong>Goal:</strong> How roles from Keycloak become permissions in
+the API, and how to prove the whole role table - not just one happy
+case.</p>
+<p><strong>Picture it:</strong> Every employee has a badge, but only
+pharmacists open the medicine cabinet and only managers open the safe.
+The till tests every badge against every door.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/13-role-based-access/README.md"><code>examples/13-role-based-access</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> viewer may read products but not
+inventory; user may read both; developer may also create and update;
+only admin may delete and read the admin status.</p>
+<p><strong>Check yourself:</strong> Which role may delete a product, and
+where in the code is that written down?</p>
+<p><strong>If it fails:</strong> <code>diagnose-403</code>,
+<code>diagnose-jwt</code>, <code>describe-keycloak-client</code></p>
+<h4 id="lab-14-a-program-signs-in-client-credentials">Lab 14: A program
+signs in (Client Credentials)</h4>
+<p><strong>Goal:</strong> How a service without a user gets its own
+token from Keycloak, calls the API with it, and is limited to exactly
+what its service roles allow.</p>
+<p><strong>Picture it:</strong> The delivery driver has no customer
+card. The driver has a supplier pass: it opens the loading bay and
+nothing else.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/14-service-to-service/README.md"><code>examples/14-service-to-service</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> The service gets a token with the
+role service-reader, reads products through the API, and is refused
+(403) when it tries to write.</p>
+<p><strong>Check yourself:</strong> The service has no user. Whose roles
+are in its token?</p>
+<p><strong>If it fails:</strong> <code>diagnose-jwt</code>,
+<code>diagnose-403</code>, <code>diagnose-oidc</code></p>
+<h4 id="lab-15-mutual-tls-between-two-java-applications">Lab 15: Mutual
+TLS between two Java applications</h4>
+<p><strong>Goal:</strong> How two Spring Boot applications prove their
+identity to each other with their own certificates - and how wrong
+certificates are refused.</p>
+<p><strong>Picture it:</strong> Two branch managers exchange the cash
+box. Each checks the other's company ID against the head-office list
+before letting go of the box.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/15-java-mtls/README.md"><code>examples/15-java-mtls</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> The trusted client is accepted and
+named by the server; a call without a client certificate, with an
+untrusted server and with a wrong host name each fail in the expected
+way.</p>
+<p><strong>Check yourself:</strong> What is the difference between
+mutual TLS from the mesh and mutual TLS in the Java application
+itself?</p>
+<p><strong>If it fails:</strong> <code>diagnose-mtls</code>,
+<code>diagnose-certificate</code>,
+<code>validate-certificate-chain</code></p>
+<h4 id="lab-16-event-driven-autoscaling-with-keda">Lab 16: Event-driven
+autoscaling with KEDA</h4>
+<p><strong>Goal:</strong> How KEDA scales a Deployment from a signal
+(CPU, a queue, a Prometheus query), down to zero and back, and how to
+watch it happen.</p>
+<p><strong>Picture it:</strong> When the queue at the tills grows, the
+manager opens more tills; when the store is empty, all but one close.
+KEDA is the manager watching the queue.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/16-keda-autoscaling/README.md"><code>examples/16-keda-autoscaling</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> KEDA is installed, a small RabbitMQ
+and the demonstration worker run, and the ScaledObject queue-worker is
+Ready with 0 to 5 pods. With an empty queue the worker has no pod at
+all. Messages are never sent by the example: put them into the queue
+yourself with generate-queue-messages and watch with
+watch-keda-scaling.</p>
+<p><strong>Check yourself:</strong> Why must a Deployment never have a
+ScaledObject and a separate HorizontalPodAutoscaler at the same
+time?</p>
+<p><strong>If it fails:</strong> <code>diagnose-keda</code>,
+<code>diagnose-hpa</code>, <code>get-keda-errors</code></p>
+<h4 id="lab-17-monitoring-with-prometheus-and-grafana">Lab 17:
+Monitoring with Prometheus and Grafana</h4>
+<p><strong>Goal:</strong> How metrics are collected from the
+applications, how to ask Prometheus a question, and how dashboards are
+loaded.</p>
+<p><strong>Picture it:</strong> The store counts customers at the door,
+items per till and the temperature of every freezer - and draws them on
+a board in the office.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/17-prometheus-monitoring/README.md"><code>examples/17-prometheus-monitoring</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> Prometheus scrapes the applications,
+the query "up" returns their targets, and the toolkit's dashboards are
+listed in Grafana.</p>
+<p><strong>Check yourself:</strong> A query returns nothing. Why is that
+not proof that everything is healthy?</p>
+<p><strong>If it fails:</strong> <code>diagnose-prometheus</code>,
+<code>check-prometheus-scraping</code>,
+<code>get-prometheus-targets</code></p>
+<h4 id="lab-18-find-out-what-is-wrong">Lab 18: Find out what is
+wrong</h4>
+<p><strong>Goal:</strong> How to go from "it does not work" to a cause:
+the error catalog, the diagnose scripts, and a support bundle without
+secrets.</p>
+<p><strong>Picture it:</strong> A freezer is warm. You do not replace
+the store: you check the plug, the door, the thermostat - in that order
+- and write down what you saw.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/18-troubleshooting/README.md"><code>examples/18-troubleshooting</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo</code></li>
+</ol>
+<p><strong>You should see:</strong> Each diagnosis lists what it
+confirmed, what are only possible causes, and which script to run next.
+The support bundle contains no Secret values.</p>
+<p><strong>Check yourself:</strong> What is the difference between a
+confirmed error and a possible cause?</p>
+<p><strong>If it fails:</strong> <code>diagnose-pod</code>,
+<code>diagnose-deployment</code>, <code>diagnose-service</code></p>
+<h4 id="lab-19-backup-and-restore">Lab 19: Backup and restore</h4>
+<p><strong>Goal:</strong> How to save the configuration of a namespace
+without its secrets, check the backup, and restore from it.</p>
+<p><strong>Picture it:</strong> Every evening the day's ledgers are
+copied and the copy leaves the building. The keys to the safe are NOT in
+that copy.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/19-backup-restore/README.md"><code>examples/19-backup-restore</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo</code></li>
+</ol>
+<p><strong>You should see:</strong> A backup folder with manifests and
+checksums, without Secret values. The restore is only previewed here
+(--dry-run); the README shows the real restore.</p>
+<p><strong>Check yourself:</strong> Why are Secret values left out of a
+backup unless you ask for them?</p>
+<p><strong>If it fails:</strong> <code>validate-backup</code>,
+<code>diagnose-namespace</code>, <code>verify-restore</code></p>
+<h4 id="lab-20-the-same-platform-on-azure-aks">Lab 20: The same platform
+on Azure AKS</h4>
+<p><strong>Goal:</strong> How to sign in, get credentials, check what
+AKS already manages (Istio, KEDA), and use Azure Container Registry -
+without creating paid resources.</p>
+<p><strong>Picture it:</strong> A branch in a shopping centre: the
+centre provides the building, guards and electricity (managed services).
+You check what is already there before you bring your own.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/20-azure-aks/README.md"><code>examples/20-azure-aks</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo</code></li>
+</ol>
+<p><strong>You should see:</strong> You see the cluster, its node pools
+and add-ons. Nothing in Azure is created, changed or deleted by this
+example; get-aks-credentials writes one context into your
+kubeconfig.</p>
+<p><strong>Check yourself:</strong> AKS already manages Istio in your
+cluster. What must you not do, and which script tells you?</p>
+<p><strong>If it fails:</strong> <code>diagnose-aks</code>,
+<code>check-aks-private-cluster</code>,
+<code>get-aks-diagnostics</code></p>
+<h4 id="lab-21-prepare-an-air-gapped-installation">Lab 21: Prepare an
+air-gapped installation</h4>
+<p><strong>Goal:</strong> How to list, download, checksum and verify
+everything an installation needs, so that it can be carried into a
+network without internet access.</p>
+<p><strong>Picture it:</strong> Stocking a store on an island: you write
+the list on the mainland, pack every box, seal it, and check every seal
+on arrival before a single box is opened.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/21-airgap/README.md"><code>examples/21-airgap</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo</code></li>
+</ol>
+<p><strong>You should see:</strong> A folder ./offline-bundle with
+charts, image archives and checksums that validates. The last three
+checks tell you which internal settings are still missing.</p>
+<p><strong>Check yourself:</strong> What do the checksums prove, and
+what do they not prove?</p>
+<p><strong>If it fails:</strong> <code>validate-offline-bundle</code>,
+<code>check-internal-registry</code>,
+<code>check-internal-repositories</code></p>
+<h4 id="lab-22-the-complete-security-demonstration">Lab 22: The complete
+security demonstration</h4>
+<p><strong>Goal:</strong> Everything together in 36 steps: PostgreSQL,
+Istio, Keycloak, the realm, five Java applications, single sign-on,
+roles, service accounts, and optionally mutual TLS, KEDA and
+monitoring.</p>
+<p><strong>Picture it:</strong> Opening day of the whole shopping
+centre: the building is checked, the guards are hired, the membership
+desk opens, every shop is stocked, and inspectors walk through with a
+checklist.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/22-complete-security-demo/README.md"><code>examples/22-complete-security-demo</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> verify-complete-demo reports every
+part as present and ready; the three test suites end with RESULT:
+PASS.</p>
+<p><strong>Check yourself:</strong> Step 23 failed. How do you continue
+without starting again from step 1?</p>
+<p><strong>If it fails:</strong> <code>diagnose-sso</code>,
+<code>diagnose-istio</code>, <code>diagnose-keycloak</code>,
+<code>get-deployment-inventory</code></p>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="run-basic-demo"><code>run-basic-demo</code></h3>
+<p>Run the smallest demonstration - check the cluster, create the
+namespace and deploy the public home page.</p>
+<p>The smallest possible shop: one counter, one sign above the door. If
+this works, the building (the cluster), the delivery of goods (images)
+and the shop window (the Service) are all in order. Everything else
+builds on it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>step prerequisites: check-prerequisites --for core</code></li>
+<li><code>step context: check-cluster-connectivity</code></li>
+<li><code>step cluster: get-cluster-info</code></li>
+<li><code>step namespace: create-namespace --namespace &lt;ns&gt;</code></li>
+<li><code>step build-home: build-java-docker-image --name java-home --tag &lt;tag&gt; --build-mode &lt;build-mode&gt;</code></li>
+<li><code>step push-home: push-java-docker-image --name java-home --tag &lt;tag&gt;</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-basic-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="run-istio-demo"><code>run-istio-demo</code></h3>
+<p>Install the service mesh with a gateway and an HTTPS route to the
+home page (or reuse an existing Istio).</p>
+<p>Istio gives the building a reception desk (the gateway) and a guard
+in front of every room (the sidecar). Visitors enter through the
+reception only; the guards make sure rooms talk to each other on
+protected lines.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>step context: check-cluster-connectivity</code></li>
+<li><code>step detect: detect-istio-installation</code></li>
+<li><code>kubectl get namespace aks-istio-system -o name</code></li>
+<li><code>kubectl get deployment istiod --namespace=&lt;istio_namespace&gt; -o name</code></li>
+<li><code>step istio-base: install-istio-base</code></li>
+<li><code>step istiod: install-istiod</code></li>
+<li>... and 10 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-istio-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="run-keycloak-demo"><code>run-keycloak-demo</code></h3>
+<p>Install PostgreSQL and Keycloak and configure the demonstration realm
+with its roles, groups, clients and users (or reuse what is there).</p>
+<p>Keycloak is the front office of the school: it keeps the list of
+students, their classes (groups) and what each may do (roles), and it
+issues the hall passes. PostgreSQL is its filing cabinet.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>step context: check-cluster-connectivity</code></li>
+<li><code>step ns-database: create-namespace --namespace &lt;postgres_namespace&gt;</code></li>
+<li><code>step ns-identity: create-namespace --namespace &lt;keycloak_namespace&gt;</code></li>
+<li><code>step ns-apps: create-namespace --namespace &lt;ns&gt;</code></li>
+<li><code>step db-secret: create-postgresql-secret</code></li>
+<li><code>kubectl get statefulset postgresql --namespace=&lt;postgres_namespace&gt; -o name</code></li>
+<li>... and 6 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-keycloak-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="run-sso-demo"><code>run-sso-demo</code></h3>
+<p>Build and deploy the Java applications with single sign-on and test
+the sign-in (needs Keycloak; run-keycloak-demo provides it).</p>
+<p>Now the school opens: every classroom (application) accepts the hall
+passes of the front office. One pass is enough for all rooms - that is
+single sign-on.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get statefulset keycloak --namespace=&lt;keycloak_namespace&gt; -o name</code></li>
+<li><code>step sso: configure-sso --namespace &lt;ns&gt;</code></li>
+<li><code>step build-&lt;_&gt;: build-java-docker-image --name &lt;_&gt; --tag &lt;tag&gt; --build-mode &lt;build-mode&gt;</code></li>
+<li><code>step push-&lt;_&gt;: push-java-docker-image --name &lt;_&gt; --tag &lt;tag&gt;</code></li>
+<li><code>step load-&lt;_&gt;: load-java-image-kind --name &lt;_&gt; --tag &lt;tag&gt;</code></li>
+<li><code>step deploy-java-home: deploy-java-home --namespace &lt;ns&gt; --tag &lt;tag&gt;</code></li>
+<li>... and 9 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-sso-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="run-mtls-demo"><code>run-mtls-demo</code></h3>
+<p>Switch on mutual TLS in the mesh step by step and deploy the two Java
+applications that do mutual TLS themselves.</p>
+<p>Mutual TLS means both sides show an ID card before they talk. In the
+mesh the guards in front of the rooms do that for the applications. The
+two Java applications show how it works when an application checks the
+ID cards itself.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition peerauthentications.security.istio.io -o name</code></li>
+<li><code>step mesh-permissive: enable-mtls-permissive --namespace &lt;ns&gt;</code></li>
+<li><code>step mesh-status: get-mtls-status --namespace &lt;ns&gt;</code></li>
+<li><code>step mesh-strict: install-istio-security --namespace &lt;ns&gt; --stage mtls</code></li>
+<li><code>step mesh-pod: deploy-mesh-test-pod --namespace &lt;ns&gt;</code></li>
+<li><code>step mesh-verify: verify-mtls --namespace &lt;ns&gt;</code></li>
+<li>... and 12 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-mtls-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="run-keda-demo"><code>run-keda-demo</code></h3>
+<p>Install KEDA (or reuse it) and set up two autoscaling demonstrations
+- an event-driven one with a RabbitMQ queue that scales from zero, and
+one for java-api-server.</p>
+<p>A grocery store opens more checkouts when the queue grows and closes
+them when it is quiet. KEDA is the store manager who watches the queue
+(messages waiting, requests per second) and decides how many checkouts
+(pods) are open. In the queue demonstration the store even closes every
+checkout when nobody waits, and opens the first one when a customer
+arrives.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>step detect: detect-keda-installation</code></li>
+<li><code>kubectl get customresourcedefinition scaledobjects.keda.sh -o name</code></li>
+<li><code>step keda: install-keda</code></li>
+<li><code>step namespace: create-namespace --namespace &lt;ns&gt;</code></li>
+<li><code>kubectl get deployment rabbitmq --namespace=&lt;messaging_namespace&gt; -o name</code></li>
+<li><code>step queue-secret: install-rabbitmq --app-namespace &lt;ns&gt;</code></li>
+<li>... and 13 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-keda-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="run-monitoring-demo"><code>run-monitoring-demo</code></h3>
+<p>Install Prometheus and Grafana with the demonstration dashboards and
+alerts (or reuse an existing Prometheus).</p>
+<p>Monitoring is the dashboard of a car: speed, fuel, warning lights.
+Prometheus collects the numbers every few seconds, Grafana draws the
+dials. Without it you only notice a problem when the car stops.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition prometheuses.monitoring.coreos.com -o name</code></li>
+<li><code>step prometheus: install-prometheus</code></li>
+<li><code>step config: install-monitoring-config</code></li>
+<li><code>step targets: get-prometheus-targets</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-monitoring-demo.sh --profile kind</code></li>
+</ul>
+<h3 id="run-complete-demo"><code>run-complete-demo</code></h3>
+<p>Run the complete demonstration in 36 steps - cluster checks,
+PostgreSQL, Istio, Keycloak, the Java applications, security, and
+optionally mutual TLS, KEDA and monitoring.</p>
+<p>Opening a whole shopping centre in one day: check the building, lay
+the cables, hire the guards, open the front office, stock the shops,
+switch on the cameras - in the right order, with a checklist. If
+something goes wrong at step 23, you fix it and continue at step 23, not
+at the beginning.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>step 01-prerequisites: check-prerequisites --for core</code></li>
+<li><code>step 02-context: check-cluster-connectivity</code></li>
+<li><code>step 03-cluster: get-cluster-info</code></li>
+<li><code>step 03-aks: get-aks-cluster-status --resource-group &lt;resource-group&gt; --cluster &lt;cluster&gt;</code></li>
+<li><code>step 04-resources: get-cluster-capacity</code></li>
+<li><code>step 05-detect: get-optional-components</code></li>
+<li>... and 51 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-complete-demo.sh --profile kind --namespace demo --with-monitoring --with-keda --with-mtls</code></li>
+</ul>
+<h3 id="verify-complete-demo"><code>verify-complete-demo</code></h3>
+<p>Check the complete demonstration again without changing anything -
+applications, sign-in, roles, mesh security and scaling.</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script proves
+that the demonstration steps really work as intended, using evidence
+instead of assumptions.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: check-java-readiness --namespace &lt;ns&gt; --name &lt;_&gt;</code></li>
+<li><code>toolkit script: test-java-api --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt;</code></li>
+<li><code>toolkit script: test-client-credentials --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt;</code></li>
+<li><code>toolkit script: test-sso-login --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt;</code></li>
+<li><code>toolkit script: test-role-access --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt;</code></li>
+<li><code>kubectl get customresourcedefinition peerauthentications.security.istio.io -o name</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/verify-complete-demo.sh --namespace demo --from-pod tk-curl-test</code></li>
+</ul>
+<h3 id="cleanup-complete-demo"><code>cleanup-complete-demo</code></h3>
+<p>Remove what the complete demonstration installed - by default only in
+the demonstration namespace.</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script removes
+only what a demonstration created.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: cleanup-demo --namespace &lt;ns&gt; --demo complete [--include-platform] [--delete-namespace] [--yes] [--dry-run]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>run-basic-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>run-istio-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>run-keycloak-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>run-sso-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>run-mtls-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>run-keda-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>run-monitoring-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>run-complete-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>verify-complete-demo</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>cleanup-complete-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/46-demos/verify-complete-demo.sh --namespace demo</code>
+- Check the complete demonstration again without changing anything -
+applications, sign-in, roles, mesh security and scaling.</li>
+<li><code>./scripts/45-cleanup/get-deployment-inventory.sh</code> - Show
+what this toolkit has installed in the current cluster, and for which
+demonstration.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Skipping the verify step.</td>
+<td>It is how you know that the next lab can build on this one.</td>
+</tr>
+<tr class="even">
+<td>Doing the labs in a cluster that others use.</td>
+<td>Use your own Kind cluster. Then nothing you break matters.</td>
+</tr>
+<tr class="odd">
+<td>Cleaning up before answering the question.</td>
+<td>Look at the running system while you think about it.</td>
+</tr>
+<tr class="even">
+<td>Copying commands without reading <code>--help</code>.</td>
+<td>The help of each script explains what it runs and why.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A step stops.</td>
+<td>Read the message; fix the cause; continue with
+<code>--from NUMBER</code>.</td>
+</tr>
+<tr class="even">
+<td>You do not know what a script does.</td>
+<td><code>get-script-help</code></td>
+</tr>
+<tr class="odd">
+<td>The cluster is out of memory.</td>
+<td><code>get-cluster-capacity</code></td>
+</tr>
+<tr class="even">
+<td>You want to start over.</td>
+<td><code>cleanup-complete-demo</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The labs create demonstration users and a demonstration CA. Never
+use them outside a test cluster.</li>
+<li>Every lab cleans up only what it created.</li>
+<li>Cleanup asks for <code>--yes</code>.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo --dry-run</code>
+- Remove what the complete demonstration installed - by default only in
+the demonstration namespace.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://www.keycloak.org/guides">https://www.keycloak.org/guides</a></li>
+<li><a
+href="https://istio.io/latest/docs/examples/">https://istio.io/latest/docs/examples/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tutorials/">https://kubernetes.io/docs/tutorials/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/">https://kubernetes.io/docs/concepts/overview/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/getting-started/">https://istio.io/latest/docs/setup/getting-started/</a></li>
+<li><a
+href="https://www.keycloak.org/getting-started/getting-started-kube">https://www.keycloak.org/getting-started/getting-started-kube</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_uninstall/">https://helm.sh/docs/helm/helm_uninstall/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/architecture/garbage-collection/">https://kubernetes.io/docs/concepts/architecture/garbage-collection/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="01-Getting-Started.html">Getting Started</a> - Back to
+the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

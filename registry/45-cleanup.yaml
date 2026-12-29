@@ -1,0 +1,167 @@
+category: 45-cleanup
+title: Cleanup
+concept: demo
+doc: docs/38-Cleanup-Guide.md
+about: |
+  Remove what demonstrations and tests left behind - and only that.
+
+  How the toolkit knows what it created:
+    - Every Helm release it installs is noted in a small file on this
+      computer (output/inventory/CONTEXT.tsv) together with the demonstration
+      that installed it.
+    - Every object it creates directly carries the label
+      app.kubernetes.io/managed-by=k8s-platform-toolkit; test pods and load
+      tests carry their own labels as well.
+  The cleanup scripts work from these two facts. Anything that was already in
+  the cluster before a demonstration, or that you created yourself, is not
+  touched.
+
+  Shared parts of the platform (Istio, KEDA, Keycloak, PostgreSQL, monitoring)
+  are never removed by accident: cleanup-demo leaves releases outside the
+  demonstration's own namespace alone unless you add --include-platform, and
+  every removal asks for confirmation.
+
+  Data: volumes that belonged to removed workloads (PersistentVolumeClaims)
+  are kept. Delete them yourself, on purpose, when you no longer need the
+  data.
+docs:
+  - https://helm.sh/docs/helm/helm_uninstall/
+  - https://kubernetes.io/docs/concepts/architecture/garbage-collection/
+
+tasks:
+  get-deployment-inventory:
+    p: Show what this toolkit has installed in the current cluster, and for which demonstration.
+    a: ["demo|name|Only entries of this demonstration"]
+    op: read
+    traits: [kube, nons]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "TIME,DEMONSTRATION,KIND,NAMESPACE,NAME" fn tk_inventory_table ${demo}
+    ex: ["", "--demo complete", "--output json"]
+    noauto_ex: true
+    notes: ["The inventory is a file on THIS computer (output/inventory/CONTEXT.tsv, one per kubeconfig context). Installations made from another computer are not in it.", "'manual' means a script was run directly, not as part of a run-*-demo script.", "It records Helm releases. Objects created directly are found by their label app.kubernetes.io/managed-by=k8s-platform-toolkit instead."]
+    rel: [cleanup-demo, list-helm-releases, cleanup-complete-demo]
+
+  cleanup-test-pods:
+    p: Delete the test pods that the toolkit's network, mesh and token tests created.
+    op: destroy
+    b: |
+      let? pods = tpl @names pods --selector=tk.toolkit/test-pod=true
+      if !pods
+        note "No test pods in namespace ${NS}. Nothing to delete."
+      else
+        destroy "Delete the toolkit's test pods in namespace ${NS}" delete pods --selector=tk.toolkit/test-pod=true --wait=false
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo --yes"]
+    noauto_ex: true
+    notes: ["Only pods with the label tk.toolkit/test-pod=true are deleted.", "Test pods also end by themselves after their time-to-live (one hour by default)."]
+    rel: [deploy-curl-test-pod, deploy-mesh-test-pod, delete-test-pod, cleanup-demo]
+
+  cleanup-load-tests:
+    p: Delete every load test Job that start-load-test created in a namespace.
+    op: destroy
+    b: |
+      let? jobs = tpl @names jobs --selector=tk.toolkit/load-test=true
+      if !jobs
+        note "No load test Jobs in namespace ${NS}. Nothing to delete."
+      else
+        destroy "Delete the load test Jobs in namespace ${NS}" delete jobs --selector=tk.toolkit/load-test=true --cascade=foreground --wait=false
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo --yes"]
+    noauto_ex: true
+    notes: ["Only Jobs with the label tk.toolkit/load-test=true are deleted. They also remove themselves ten minutes after they finish."]
+    rel: [stop-load-test, start-load-test, cleanup-demo]
+
+  cleanup-demo-hosts:
+    p: Show the hosts-file lines of the demonstration, so that you can remove them yourself (nothing is changed).
+    op: read
+    nokubectl: true
+    fmt: text
+    b: |
+      note "Remove the lines that contain these names from your hosts file (administrator rights needed):"
+      say "${CFG.HOME_HOST} ${CFG.APPLICATION_HOST} ${CFG.API_HOST} ${CFG.ADMIN_HOST} ${CFG.KEYCLOAK_HOST} ${CFG.GRAFANA_HOST} ${CFG.KIALI_HOST}"
+      note ""
+      note "  Linux and macOS : /etc/hosts"
+      note "  Windows         : C:\\Windows\\System32\\drivers\\etc\\hosts   (edit with Notepad started as administrator)"
+      note "They usually sit under the comment line '# Kubernetes Platform Toolkit demonstration hosts'."
+      note "This script does not edit the file: the toolkit never changes your operating system."
+    ex: [""]
+    noauto_ex: true
+    notes: ["If you imported the demonstration CA into a browser or the operating system's trust store, remove it there as well."]
+    rel: [configure-demo-hosts, cleanup-demo, cleanup-complete-demo]
+
+  cleanup-demo:
+    p: Remove what one demonstration created - its Helm releases, the objects the toolkit made in its namespace, test pods and load tests.
+    a: ["demo+|name|Name of the demonstration as shown by get-deployment-inventory (basic, istio, keycloak, sso, mtls, keda, monitoring, complete ...)", "include-platform!|Also remove the demonstration's releases OUTSIDE its namespace (Istio, KEDA, Keycloak, PostgreSQL, monitoring) - only those this demonstration installed", "delete-namespace!|Also delete the namespace, if it carries the toolkit's label"]
+    op: destroy
+    b: |
+      guard-namespace ${NS}
+      let? own = fn tk_inventory_rows ${demo} ${NS}
+      let? all = fn tk_inventory_rows ${demo}
+      note "Demonstration '${demo}', namespace ${NS}. Only resources this toolkit created are removed."
+      if !all
+        note "The inventory on this computer lists no Helm release for demonstration '${demo}' in this cluster (get-deployment-inventory)."
+      end
+      set wasyes = ${yes}
+      confirm "Remove the resources of demonstration '${demo}' from namespace ${NS}."
+      set yes = true
+      trycall stop-load-test --namespace ${NS} [--context=${CTX}] ?dry-run:--dry-run
+      trycall cleanup-load-tests --namespace ${NS} --yes [--context=${CTX}] ?dry-run:--dry-run
+      trycall cleanup-test-pods --namespace ${NS} --yes [--context=${CTX}] ?dry-run:--dry-run
+      each own
+        if ok h status ${_v} --namespace=${_k}
+          helm-uninstall ${_v} ${_k}
+        else
+          note "Release ${_v} is already gone from namespace ${_k}."
+        end
+        inventory-forget ${demo} ${_k} ${_v}
+      end
+      mutate "Delete the objects the toolkit created directly in namespace ${NS} (label app.kubernetes.io/managed-by=k8s-platform-toolkit)" delete deployments,statefulsets,jobs,cronjobs,services,configmaps,serviceaccounts,roles,rolebindings,horizontalpodautoscalers,poddisruptionbudgets,networkpolicies --selector=app.kubernetes.io/managed-by=k8s-platform-toolkit --ignore-not-found --wait=false
+      if ok k get customresourcedefinition virtualservices.networking.istio.io -o name
+        mutate "Delete the Istio objects the toolkit created directly in namespace ${NS}" delete virtualservices.networking.istio.io,destinationrules.networking.istio.io,serviceentries.networking.istio.io,peerauthentications.security.istio.io,requestauthentications.security.istio.io,authorizationpolicies.security.istio.io,telemetries.telemetry.istio.io --selector=app.kubernetes.io/managed-by=k8s-platform-toolkit --ignore-not-found
+      end
+      if ok k get customresourcedefinition scaledobjects.keda.sh -o name
+        mutate "Delete the KEDA objects the toolkit created directly in namespace ${NS}" delete scaledobjects.keda.sh,scaledjobs.keda.sh,triggerauthentications.keda.sh --selector=app.kubernetes.io/managed-by=k8s-platform-toolkit --ignore-not-found
+      end
+      if include-platform
+        each all
+          if _k != ${NS}
+            if ok h status ${_v} --namespace=${_k}
+              set yes = ${wasyes}
+              helm-uninstall ${_v} ${_k}
+              set yes = true
+            else
+              note "Release ${_v} is already gone from namespace ${_k}."
+            end
+            inventory-forget ${demo} ${_k} ${_v}
+          end
+        end
+      else
+        each all
+          if _k != ${NS}
+            note "Kept (shared platform, installed by this demonstration): release ${_v} in namespace ${_k}. Remove it with --include-platform or its own uninstall script."
+          end
+        end
+      end
+      if delete-namespace
+        let? nsown = ctpl '{{with .metadata.labels}}{{index . "app.kubernetes.io/managed-by"}}{{end}}' namespace ${NS}
+        if nsown == k8s-platform-toolkit
+          cmutate "Delete namespace ${NS}" delete namespace ${NS} --wait=false
+        else
+          warn "Namespace ${NS} does not carry the toolkit's label, so it is NOT deleted. Delete it yourself if you are sure (delete-namespace)."
+        end
+      end
+      if !dry-run
+        note "Kept on purpose: Secrets and PersistentVolumeClaims in namespace ${NS} (your data). List them with get-secrets and get-persistent-volume-claims."
+        note "Local files: hosts entries (cleanup-demo-hosts), ./certificates, ./secrets and ./backups are yours to remove."
+      end
+    ex: ["--namespace demo --demo complete --dry-run", "--namespace demo --demo keda", "--namespace demo --demo complete --include-platform --delete-namespace"]
+    noauto_ex: true
+    downtime: "Everything the demonstration installed stops. With --include-platform the service mesh, the identity provider and monitoring installed by the demonstration are removed too."
+    notes:
+      - "Releases in the demonstration's namespace are removed after ONE confirmation. With --include-platform every shared component asks again, one by one, unless you passed --yes."
+      - "Releases and objects that existed before the demonstration, or were created by something else, are not touched: only inventory entries of this demonstration and objects with the toolkit's label count."
+      - "System namespaces are refused."
+      - "--dry-run asks the API server what would be deleted and changes nothing."
+      - "Secrets are kept so that passwords you may still need are not lost; delete them with delete-secret."
+    rel: [get-deployment-inventory, cleanup-test-pods, cleanup-load-tests, cleanup-demo-hosts, cleanup-complete-demo, uninstall-helm-release]

@@ -1,0 +1,13 @@
+# example: 13-role-based-access
+# step: 02-setup
+# title: Set up
+# about: Creates what the example "roles decide what you may do" is about.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+deploy-curl-test-pod {NS}
+list-keycloak-roles --realm demorealm
+list-keycloak-users --realm demorealm

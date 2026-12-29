@@ -1,0 +1,46 @@
+suite: routes
+values:
+  - values-test.yaml
+tests:
+  - it: creates one VirtualService per host plus the advanced ones
+    template: templates/virtualservices.yaml
+    asserts:
+      - hasDocuments:
+          count: 6
+  - it: attaches public routes to the shared gateway
+    template: templates/virtualservices.yaml
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.hosts[0]
+          value: api.demo.local
+      - equal:
+          path: spec.gateways[0]
+          value: istio-ingress/demo-gateway
+      - equal:
+          path: spec.http[0].route[0].destination.port.number
+          value: 8080
+  - it: keeps the Keycloak administration paths off the public route
+    template: templates/virtualservices.yaml
+    documentIndex: 4
+    asserts:
+      - equal:
+          path: spec.http[0].match[0].uri.prefix
+          value: /admin
+      - equal:
+          path: spec.http[0].directResponse.status
+          value: 403
+  - it: refuses two routes for the same host
+    template: templates/virtualservices.yaml
+    set:
+      routes:
+        - {name: a, host: app.demo.local, service: a, port: 8080}
+        - {name: b, host: app.demo.local, service: b, port: 8080}
+    asserts:
+      - failedTemplate: {}
+  - it: passes DestinationRule subsets through
+    template: templates/destinationrules.yaml
+    asserts:
+      - equal:
+          path: spec.subsets[1].name
+          value: v2

@@ -1,0 +1,286 @@
+category: 12-storage
+title: Storage
+concept: storage
+doc: docs/02-Kubernetes-Basics.md
+about: |
+  Inspect storage classes, PersistentVolumes and PersistentVolumeClaims, create
+  and expand claims, check mounts and capacity, and work with volume snapshots
+  where the cluster supports them. Deleting a claim can destroy data, so it
+  always asks for an explicit confirmation.
+docs:
+  - https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+  - https://kubernetes.io/docs/concepts/storage/storage-classes/
+  - https://kubernetes.io/docs/concepts/storage/volume-snapshots/
+
+tpl:
+  pvc-manifest: |
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        %{k}: %{v|q}                              #*label
+    spec:
+      accessModes:
+        - %{access-mode}
+      storageClassName: %{storage-class}          #?storage-class
+      resources:
+        requests:
+          storage: %{size}
+      dataSource:                                 #?snapshot
+        name: %{snapshot}                         #?snapshot
+        kind: VolumeSnapshot                      #?snapshot
+        apiGroup: snapshot.storage.k8s.io         #?snapshot
+  snapshot-manifest: |
+    apiVersion: snapshot.storage.k8s.io/v1
+    kind: VolumeSnapshot
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      volumeSnapshotClassName: %{snapshot-class}  #?snapshot-class
+      source:
+        persistentVolumeClaimName: %{claim}
+  expand-patch: '{"spec":{"resources":{"requests":{"storage":%{size|q}}}}}'
+  unbound-rows: '{{range .items}}{{if ne .status.phase "Bound"}}{{.kind}}{{"\t"}}{{or .metadata.namespace "-"}}{{"\t"}}{{.metadata.name}}{{"\t"}}{{.status.phase}}{{"\t"}}{{if eq .kind "PersistentVolume"}}{{.spec.capacity.storage}}{{else}}{{.spec.resources.requests.storage}}{{end}}{{"\t"}}{{or .spec.storageClassName ""}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}{{end}}'
+  claim-problems: '{{$all := .items}}{{range $pod := .items}}{{if eq $pod.kind "Pod"}}{{range $pod.spec.volumes}}{{with .persistentVolumeClaim}}{{$claim := .claimName}}{{$state := "missing"}}{{range $all}}{{if and (eq .kind "PersistentVolumeClaim") (eq .metadata.name $claim) (eq .metadata.namespace $pod.metadata.namespace)}}{{$state = .status.phase}}{{end}}{{end}}{{if ne $state "Bound"}}pod {{$pod.metadata.name}}: claim {{$claim}} is {{$state}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}{{end}}'
+  claim-uses: '{{range .items}}{{$n := .metadata.name}}{{range .spec.volumes}}{{with .persistentVolumeClaim}}{{$n}} -> {{.claimName}}{{"\n"}}{{end}}{{end}}{{end}}'
+  mount-events: '{{range .items}}{{if or (eq .reason "FailedMount") (eq .reason "FailedAttachVolume") (eq .reason "FailedMapVolume") (eq .reason "ProvisioningFailed")}}{{.involvedObject.kind}}/{{.involvedObject.name}} {{.reason}}: {{printf "%.200s" .message}}{{"\n"}}{{end}}{{end}}'
+  pending-claims: '{{range .items}}{{if ne .status.phase "Bound"}}{{.metadata.name}}: {{.status.phase}} (class {{or .spec.storageClassName "default"}}, {{.spec.resources.requests.storage}}){{"\n"}}{{end}}{{end}}'
+  claim-sizes: '{{range .items}}{{.metadata.name}}: requested {{.spec.resources.requests.storage}}, provisioned {{or .status.capacity.storage "-"}}, class {{or .spec.storageClassName "-"}}, {{.status.phase}}{{"\n"}}{{end}}'
+  default-class: '{{range .items}}{{with .metadata.annotations}}{{if eq (printf "%v" (index . "storageclass.kubernetes.io/is-default-class")) "true"}}x{{end}}{{end}}{{end}}'
+  default-class-names: '{{range .items}}{{$n := .metadata.name}}{{with .metadata.annotations}}{{if eq (printf "%v" (index . "storageclass.kubernetes.io/is-default-class")) "true"}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}'
+  node-storage: '{{range .items}}{{.metadata.name}}: ephemeral storage allocatable {{index .status.allocatable "ephemeral-storage"}}{{range .status.conditions}}{{if eq .type "DiskPressure"}}, DiskPressure={{.status}}{{end}}{{end}}{{"\n"}}{{end}}'
+
+tasks:
+  get-storage-classes:
+    p: List StorageClasses with provisioner, reclaim policy and which one is the default.
+    clist: storageclasses
+    cols:
+      NAME: .metadata.name
+      PROVISIONER: .provisioner
+      DEFAULT: '={{with .metadata.annotations}}{{index . "storageclass.kubernetes.io/is-default-class"}}{{end}}'
+      RECLAIM-POLICY: .reclaimPolicy
+      BINDING-MODE: .volumeBindingMode
+      EXPANSION: .allowVolumeExpansion
+      "AGE:age": .metadata.creationTimestamp
+    x: "A StorageClass is a kind of shelf you can order from the warehouse: fast and expensive, slow and cheap, shared or private. A claim names the class it wants; the class decides how the disk is made and what happens to it when the claim is deleted."
+    notes: ["RECLAIM-POLICY Delete means the disk and its data are destroyed when the claim is deleted. Retain keeps the disk.", "BINDING-MODE WaitForFirstConsumer creates the disk only when a pod needs it, in that pod's zone."]
+    rel: [get-persistent-volume-claims, get-persistent-volumes, get-cluster-storage-info, get-aks-storage-classes]
+
+  get-persistent-volumes:
+    p: List PersistentVolumes with capacity, reclaim policy, status and the claim that uses them.
+    clist: persistentvolumes
+    cols:
+      NAME: .metadata.name
+      CAPACITY: .spec.capacity.storage
+      ACCESS-MODES: .spec.accessModes[]
+      RECLAIM-POLICY: .spec.persistentVolumeReclaimPolicy
+      STATUS: .status.phase
+      CLAIM: '={{with .spec.claimRef}}{{.namespace}}/{{.name}}{{end}}'
+      STORAGECLASS: .spec.storageClassName
+      "AGE:age": .metadata.creationTimestamp
+    notes: ["STATUS Released means the claim was deleted but the volume (and its data) was kept; an administrator must decide what to do with it."]
+    rel: [describe-persistent-volume, get-persistent-volume-claims, get-unbound-volumes]
+
+  get-persistent-volume-claims:
+    p: List PersistentVolumeClaims with status, bound volume, size and storage class.
+    list: persistentvolumeclaims
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      STATUS: .status.phase
+      VOLUME: .spec.volumeName
+      REQUESTED: .spec.resources.requests.storage
+      CAPACITY: .status.capacity.storage
+      ACCESS-MODES: .spec.accessModes[]
+      STORAGECLASS: .spec.storageClassName
+      "AGE:age": .metadata.creationTimestamp
+    rel: [describe-persistent-volume-claim, get-unbound-volumes, check-volume-mounts, check-storage-capacity]
+
+  describe-persistent-volume:
+    p: Print the full kubectl description of one PersistentVolume.
+    a: ["name+|k8sname|PersistentVolume name"]
+    b: k describe persistentvolume ${name}
+    ex: ["--name demo-pv"]
+    noauto_ex: true
+    rel: [get-persistent-volumes, describe-persistent-volume-claim]
+
+  describe-persistent-volume-claim:
+    p: Print the full kubectl description of one PersistentVolumeClaim, including events and the pods that use it.
+    a: ["name+|k8sname|Claim name"]
+    b: kn describe persistentvolumeclaim ${name}
+    ex: ["--namespace demo --name demo-data"]
+    noauto_ex: true
+    rel: [get-persistent-volume-claims, check-volume-mounts, diagnose-storage]
+
+  create-persistent-volume-claim:
+    p: Create or update a PersistentVolumeClaim (a request for a disk).
+    a:
+      - "name+|k8sname|Claim name"
+      - size+
+      - "storage-class|k8sname|StorageClass to use (default: the cluster default class)"
+      - "access-mode=ReadWriteOnce|enum:ReadWriteOnce,ReadWriteOncePod,ReadWriteMany,ReadOnlyMany|How the volume may be mounted"
+      - label
+    b: |
+      apply @pvc-manifest
+      note "A claim with a WaitForFirstConsumer storage class stays Pending until a pod uses it. That is normal."
+    ex: ["--namespace demo --name demo-data --size 1Gi", "--namespace demo --name demo-data --size 5Gi --storage-class standard --dry-run"]
+    noauto_ex: true
+    x: "A claim is an order form: 'I need 1 Gi of storage that one pod can write to.' The cluster's storage system fills the order with a real disk. The pod then mounts the claim by name and never needs to know where the disk physically lives."
+    notes: ["On cloud clusters a claim creates a real, billable disk.", "Most fields of a claim cannot be changed later. The size can be increased with expand-persistent-volume-claim when the storage class allows it."]
+    rel: [get-persistent-volume-claims, get-storage-classes, expand-persistent-volume-claim, delete-persistent-volume-claim]
+
+  expand-persistent-volume-claim:
+    p: Increase the size of a PersistentVolumeClaim (shrinking is not possible).
+    a: ["name+|k8sname|Claim name", size+]
+    b: |
+      let sc = tpl '{{or .spec.storageClassName ""}}' persistentvolumeclaim ${name}
+      let current = tpl '{{.spec.resources.requests.storage}}' persistentvolumeclaim ${name}
+      if sc
+        let? exp = ctpl '{{printf "%v" .allowVolumeExpansion}}' storageclass ${sc}
+        if exp != true
+          fail 16 "StorageClass '${sc}' does not allow volume expansion (allowVolumeExpansion is not true). The claim cannot be resized in place."
+        end
+      end
+      note "Current size request: ${current}. New size request: ${size}. A volume can only grow."
+      render-to ${TMP}/expand.json @expand-patch
+      mutate "Expand persistentvolumeclaim/${name} from ${current} to ${size}" patch persistentvolumeclaim ${name} --type=merge --patch-file=${TMP}/expand.json
+      note "Some storage drivers finish the resize only after the pod using the volume is restarted. Check with describe-persistent-volume-claim."
+    ex: ["--namespace demo --name demo-data --size 2Gi --dry-run", "--namespace demo --name demo-data --size 2Gi"]
+    noauto_ex: true
+    notes: ["On cloud clusters a larger disk costs more.", "A request smaller than the current size is rejected by Kubernetes."]
+    rel: [get-persistent-volume-claims, get-storage-classes, describe-persistent-volume-claim]
+
+  delete-persistent-volume-claim:
+    p: Delete a PersistentVolumeClaim after an explicit confirmation; this can destroy the stored data.
+    a: ["name+|k8sname|Claim name"]
+    b: |
+      explicit name
+      let phase = tpl '{{.status.phase}}' persistentvolumeclaim ${name}
+      let? pv = tpl '{{or .spec.volumeName ""}}' persistentvolumeclaim ${name}
+      if pv
+        let? reclaim = ctpl '{{.spec.persistentVolumeReclaimPolicy}}' persistentvolume ${pv}
+        if reclaim == Delete
+          warn "The volume's reclaim policy is Delete: the disk AND ITS DATA will be destroyed. There is no undo. Back up first (backup-postgresql, create-volume-snapshot)."
+        else
+          note "The volume's reclaim policy is '${reclaim}': the disk is kept after the claim is deleted, but a new claim will not reuse it automatically."
+        end
+      end
+      let? users = grep . tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.volumes}}{{with .persistentVolumeClaim}}{{if eq .claimName "${name}"}}{{$n}} {{end}}{{end}}{{end}}{{end}}' pods
+      if users
+        warn "Pods still use this claim: ${users}. Kubernetes will keep the claim in 'Terminating' until those pods are gone."
+      end
+      confirm-name ${name} "Delete persistentvolumeclaim/${name} (status ${phase}) in namespace ${NS}."
+      set yes = true
+      destroy "Delete persistentvolumeclaim/${name}" delete persistentvolumeclaim ${name} --wait=false
+    ex: ["--namespace demo --name demo-data --dry-run", "--namespace demo --name demo-data"]
+    noauto_ex: true
+    downtime: likely
+    risk: high
+    notes: ["Without --yes you must type the claim name to confirm.", "Deleting the claim of a database deletes the database unless the reclaim policy is Retain or you have a backup."]
+    rel: [get-persistent-volume-claims, create-volume-snapshot, backup-postgresql, get-storage-classes]
+
+  get-unbound-volumes:
+    p: List PersistentVolumeClaims and PersistentVolumes that are not Bound (Pending, Lost, Available, Released, Failed).
+    traits: [nons]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "KIND,NAMESPACE,NAME,STATUS,SIZE,STORAGECLASS,AGE:age" ctpl @unbound-rows persistentvolumeclaims,persistentvolumes --all-namespaces
+    ex: ["", "--output json"]
+    noauto_ex: true
+    expect: ["One row per claim or volume that is not Bound. An empty table means every claim has its volume."]
+    notes: ["A Pending claim usually means: no default StorageClass, a misspelled class, no capacity, or a WaitForFirstConsumer class that is waiting for a pod.", "A Released volume holds the data of a deleted claim."]
+    rel: [get-persistent-volume-claims, get-storage-classes, diagnose-storage, diagnose-pending-pod]
+
+  check-volume-mounts:
+    p: Check that the claims pods want to mount exist and are bound, and show mount errors from recent events.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Volume mount check"
+      field "Namespace" "${NS}"
+      evidence "Pods and the claims they mount" tpl @claim-uses pods
+      check "Every claim that a pod mounts exists and is Bound" empty "" 15 "A pod cannot start while a claim it mounts is missing or not Bound." "get-unbound-volumes describe-persistent-volume-claim get-storage-classes" tpl @claim-problems pods,persistentvolumeclaims
+      wcheck "No mount, attach or provisioning errors in recent events" empty "" 15 "The storage system reported errors. The newest messages are shown." "get-pod-events diagnose-storage check-aks-disk-csi" last 10 tpl @mount-events events --sort-by=.lastTimestamp
+      endreport
+    notes: ["Secret and ConfigMap volumes are not listed here; a missing Secret or ConfigMap shows up as a FailedMount event."]
+    rel: [get-pod-volume-mounts, get-unbound-volumes, diagnose-storage, check-storage-capacity]
+
+  check-storage-capacity:
+    p: Check that a default StorageClass exists, that claims are provisioned and that nodes are not short of disk.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Storage capacity check"
+      field "Namespace" "${NS}"
+      wcheck "Exactly one default StorageClass exists" eq "x" 8 "Claims without a storage class name need exactly one default class. None: such claims stay Pending. Several: the result depends on the Kubernetes version." "get-storage-classes" ctpl @default-class storageclasses
+      show "Default StorageClass" ctpl @default-class-names storageclasses
+      evidence "Claims in the namespace (requested and provisioned size)" tpl @claim-sizes persistentvolumeclaims
+      wcheck "No claim is waiting for a volume" empty "" 15 "These claims have no volume yet." "get-unbound-volumes describe-persistent-volume-claim" tpl @pending-claims persistentvolumeclaims
+      evidence "Node disk (ephemeral storage and DiskPressure)" ctpl @node-storage nodes
+      wcheck "No node reports DiskPressure" nomatch "DiskPressure=True" 15 "A node is short of disk space and may evict pods." "get-node-pressure check-node-storage" ctpl @node-storage nodes
+      infoline "How full a volume is cannot be read from the Kubernetes API. With Prometheus use: query-prometheus --query kubelet_volume_stats_used_bytes"
+      endreport
+    rel: [get-persistent-volume-claims, get-node-pressure, check-node-storage, query-prometheus]
+
+  get-volume-snapshots:
+    p: List VolumeSnapshots, after checking that the cluster supports snapshots.
+    b: |
+      if !ok fn tk_snapshot_support
+        fail 16 "This cluster does not support volume snapshots: the VolumeSnapshot CRDs (snapshot.storage.k8s.io) are not installed. Snapshots need a CSI driver with snapshot support and the external-snapshotter."
+      end
+      list "NAMESPACE,NAME,READY,SOURCE-CLAIM,RESTORE-SIZE,SNAPSHOT-CLASS,AGE:age" @rows volumesnapshots.snapshot.storage.k8s.io [--selector=${selector}]
+    a: ["selector|selector|Label selector"]
+    tpl:
+      rows: '{{range .items}}{{.metadata.namespace}}{{"\t"}}{{.metadata.name}}{{"\t"}}{{.status.readyToUse}}{{"\t"}}{{.spec.source.persistentVolumeClaimName}}{{"\t"}}{{.status.restoreSize}}{{"\t"}}{{.spec.volumeSnapshotClassName}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}'
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["Kind's default storage (local-path) and Docker Desktop do not support snapshots. AKS disk CSI does."]
+    rel: [create-volume-snapshot, restore-volume-snapshot, get-storage-classes]
+
+  create-volume-snapshot:
+    p: Create a VolumeSnapshot of a PersistentVolumeClaim, after checking that the cluster supports snapshots.
+    a: ["name+|k8sname|Name for the snapshot", "claim+|k8sname|Claim to snapshot", "snapshot-class|k8sname|VolumeSnapshotClass (default: the cluster default)", "wait!|Wait until the snapshot is ready to use"]
+    b: |
+      if !ok fn tk_snapshot_support
+        fail 16 "This cluster does not support volume snapshots: the VolumeSnapshot CRDs (snapshot.storage.k8s.io) are not installed. Nothing was attempted."
+      end
+      if !ok kn get persistentvolumeclaim ${claim} -o name
+        fail 6 "Claim '${claim}' was not found in namespace '${NS}'."
+      end
+      apply @snapshot-manifest
+      if wait and !dry-run
+        wait --for=jsonpath={.status.readyToUse}=true volumesnapshot.snapshot.storage.k8s.io/${name}
+      end
+      note "For a consistent database snapshot, stop writes first or use the database's own backup (backup-postgresql)."
+    ex: ["--namespace demo --name demo-data-snap --claim demo-data --dry-run", "--namespace demo --name demo-data-snap --claim demo-data --wait"]
+    noauto_ex: true
+    notes: ["On cloud clusters a snapshot is stored and billed by the cloud provider.", "A snapshot is taken while the application may be writing. It is crash-consistent, not application-consistent."]
+    rel: [get-volume-snapshots, restore-volume-snapshot, backup-postgresql]
+
+  restore-volume-snapshot:
+    p: Create a NEW PersistentVolumeClaim from a VolumeSnapshot (the original claim is not touched).
+    a:
+      - "name+|k8sname|Name of the new claim to create"
+      - "snapshot+|k8sname|Snapshot to restore from"
+      - size+
+      - "storage-class|k8sname|StorageClass for the new claim (must use the same CSI driver)"
+      - "access-mode=ReadWriteOnce|enum:ReadWriteOnce,ReadWriteOncePod,ReadWriteMany,ReadOnlyMany|How the volume may be mounted"
+      - label
+    b: |
+      if !ok fn tk_snapshot_support
+        fail 16 "This cluster does not support volume snapshots: the VolumeSnapshot CRDs (snapshot.storage.k8s.io) are not installed. Nothing was attempted."
+      end
+      if !ok kn get volumesnapshot.snapshot.storage.k8s.io ${snapshot} -o name
+        fail 6 "Snapshot '${snapshot}' was not found in namespace '${NS}'."
+      end
+      if ok kn get persistentvolumeclaim ${name} -o name
+        fail 17 "A claim named '${name}' already exists. This script never overwrites an existing claim; choose a new name."
+      end
+      apply @pvc-manifest
+      note "The new claim '${name}' holds a copy of the snapshot. Point the application at it (for example with a Helm value) when you are ready."
+    ex: ["--namespace demo --name demo-data-restored --snapshot demo-data-snap --size 1Gi --dry-run"]
+    noauto_ex: true
+    notes: ["The size must be at least the snapshot's restore size.", "Restoring never replaces data in place; switching the application to the new claim is a separate, deliberate step."]
+    rel: [get-volume-snapshots, create-volume-snapshot, restore-postgresql]

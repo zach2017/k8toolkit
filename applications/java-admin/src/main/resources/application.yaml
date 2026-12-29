@@ -1,0 +1,170 @@
+# =============================================================================
+# java-admin - settings.
+# Every value written as ${NAME:default} can be changed with the environment
+# variable NAME. In Kubernetes the Helm chart "java-application" sets them.
+# Passwords and client secrets are never written in this file.
+#
+# Profiles (SPRING_PROFILES_ACTIVE):
+#   local       your own computer (the default when nothing is set)
+#   kind        a local Kind or Docker Desktop cluster
+#   aks         Azure Kubernetes Service
+#   generic     any other Kubernetes cluster
+#   production  stricter error pages and cookies; combine it: "aks,production"
+#   test        used by the automated tests
+#   kubernetes  shared by kind, aks, generic and production (switched on by them)
+# =============================================================================
+spring:
+  application:
+    name: java-admin
+  profiles:
+    default: local
+    group:
+      kind: kubernetes
+      aks: kubernetes
+      generic: kubernetes
+      production: kubernetes
+  threads:
+    virtual:
+      enabled: true          # one cheap virtual thread per request (Java 21+)
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  http:
+    clients:
+      connect-timeout: 2s
+      read-timeout: 5s
+server:
+  port: 8080
+  shutdown: graceful         # finish running requests before the pod stops
+  servlet:
+    session:
+      timeout: ${APP_SESSION_TIMEOUT:15m}    # shorter than the web application: this is the staff room
+      cookie:
+        http-only: true
+        same-site: lax
+management:
+  server:
+    port: 8081               # health probes and metrics, never exposed through the gateway
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true        # /actuator/health/liveness and /actuator/health/readiness
+      show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}   # label "application" on every metric
+app:
+  oidc:
+    issuer-uri: ${APP_OIDC_ISSUER_URI:https://keycloak.demo.local/realms/demorealm}
+    internal-issuer-uri: ${APP_OIDC_INTERNAL_ISSUER_URI:}
+    client-id: ${APP_OIDC_CLIENT_ID:java-admin}
+    # The secret comes from the environment (Kubernetes Secret java-admin-oidc) or from a file.
+    client-secret: ${APP_OIDC_CLIENT_SECRET:}
+    client-secret-file: ${APP_OIDC_CLIENT_SECRET_FILE:}
+    scopes: ${APP_OIDC_SCOPES:openid,profile,email}
+    redirect-uri: ${APP_OIDC_REDIRECT_URI:}
+  api:
+    base-url: ${APP_API_BASE_URL:http://localhost:9084}
+  links:
+    home-url: ${APP_LINK_HOME:https://home.demo.local}
+    web-client-url: ${APP_LINK_WEB_CLIENT:https://app.demo.local}
+  admin:
+    # name=address pairs, separated by commas. Set by the operator, never by a user of the page.
+    health-targets: ${APP_HEALTH_TARGETS:java-home=http://java-home:8081/actuator/health,java-web-client=http://java-web-client:8081/actuator/health,java-api-server=http://java-api-server:8081/actuator/health,java-service-client=http://java-service-client:8081/actuator/health}
+---
+# ---- local: your own computer --------------------------------------------------
+spring:
+  config:
+    activate:
+      on-profile: local
+server:
+  port: 9088
+management:
+  server:
+    port: 9089
+  endpoint:
+    health:
+      show-details: always
+logging:
+  level:
+    com.example.toolkit: DEBUG
+
+---
+# ---- kubernetes: shared by every cluster profile ------------------------------
+spring:
+  config:
+    activate:
+      on-profile: kubernetes
+server:
+  # Trust the X-Forwarded-* headers written by the Istio gateway and sidecar, so
+  # that links and redirects use https and the public host name.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      cookie:
+        secure: true
+
+---
+# ---- kind: small local cluster ---------------------------------------------------
+spring:
+  config:
+    activate:
+      on-profile: kind
+logging:
+  level:
+    com.example.toolkit: DEBUG
+---
+# ---- aks: Azure Kubernetes Service -----------------------------------------------
+spring:
+  config:
+    activate:
+      on-profile: aks
+logging:
+  level:
+    root: INFO
+---
+# ---- generic: any other Kubernetes cluster -----------------------------------------
+spring:
+  config:
+    activate:
+      on-profile: generic
+logging:
+  level:
+    root: INFO
+---
+# ---- production: say as little as possible in error answers -----------------------
+spring:
+  config:
+    activate:
+      on-profile: production
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+logging:
+  level:
+    root: INFO
+    com.example.toolkit: INFO
+
+---
+# ---- test: automated tests -----------------------------------------------------------
+spring:
+  config:
+    activate:
+      on-profile: test
+app:
+  oidc:
+    issuer-uri: https://keycloak.test/realms/demorealm
+    client-id: java-admin
+    client-secret: test-only-not-a-real-secret
+  api:
+    base-url: http://localhost:1
+  admin:
+    health-targets: ""
+logging:
+  level:
+    root: WARN

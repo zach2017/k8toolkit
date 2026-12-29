@@ -1,0 +1,200 @@
+category: 40-restore
+title: Restore
+concept: backup
+doc: docs/31-Backup-and-Restore.md
+about: |
+  Put a backup made by the backup scripts back into a cluster - into the
+  namespace it came from, another namespace, or another cluster.
+
+  Every restore follows the same safe steps:
+    1. Check the backup's checksums. A changed or incomplete backup is refused.
+    2. Look for objects that ALREADY EXIST in the target namespace. If there
+       are any, stop and list them - nothing is changed - unless you said
+       what to do: --if-exists skip (keep what is there) or
+       --if-exists overwrite (replace it with the backup).
+    3. Check that the target cluster knows every kind in the backup (the CRDs
+       of Istio, KEDA, cert-manager ... must be installed first).
+    4. Apply the files in a safe order: service accounts and RBAC, then
+       ConfigMaps (and Secrets), volume claims, Services, workloads,
+       autoscalers, network and mesh rules.
+  --dry-run sends everything to the API server for checking and changes
+  nothing.
+
+  Restoring into ANOTHER namespace works for the objects themselves. Text
+  inside objects that names the old namespace - a host such as
+  shop.demo.svc.cluster.local, a mesh principal cluster.local/ns/demo/sa/shop
+  - is not rewritten; the script lists the files to review. Service accounts
+  named in RoleBindings are adjusted.
+
+  Data is not restored by these scripts. Restore databases with
+  restore-keycloak-database or restore-postgresql.
+docs:
+  - https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/
+  - https://kubernetes.io/docs/concepts/storage/volume-snapshots/
+
+x-args:
+  bdir: &bdir "backup-dir+|path|Backup folder to restore from"
+  ifex: &ifex "if-exists=fail|enum:fail,skip,overwrite|What to do with objects that already exist: fail (stop, change nothing), skip (keep them) or overwrite (replace them)"
+  incl: &incl "include-secrets!|Also restore the Secrets from the encrypted file in the backup"
+  pwfile: &pwfile "passphrase-file|file|File that holds the passphrase of the encrypted Secrets (default: ask without showing it)"
+  n:
+    target: &target "The target namespace must exist (create-namespace) and carry the labels it needs, for example for sidecar injection - a restore does not create or label namespaces."
+    order: &order "Stops before changing anything when objects already exist (unless --if-exists says otherwise), when a checksum does not match, or when the cluster lacks a needed CRD."
+    jq: &jq "Needs jq on this computer; openssl as well for --include-secrets."
+    other: &other "Restoring into another namespace: references to the old namespace inside objects are listed for review, not rewritten."
+
+tasks:
+  restore-namespace:
+    p: Restore everything in a backup folder into a namespace, in a safe order, after checking for conflicts.
+    a: [*bdir, *ifex, *incl, *pwfile]
+    op: change
+    traits: [kube, ns, change, confirm]
+    b: |
+      restore-run ${backup-dir} all
+    ex: ["--namespace demo --backup-dir ./backups/namespace-demo-20261228T180000Z --dry-run", "--namespace demo-copy --backup-dir ./backups/namespace-demo-20261228T180000Z --yes", "--namespace demo --backup-dir ./backups/namespace-demo-20261228T180000Z --if-exists skip --include-secrets --passphrase-file ./secrets/backup-passphrase.txt --yes"]
+    noauto_ex: true
+    x: "Restoring is rebuilding the shop from the floor-plan photo: first the walls and the staff list, then the shelves, then the signs. If a shelf already stands where the photo shows one, the builder stops and asks before touching it."
+    notes: [*target, *order, *other, "Without --include-secrets the Secrets are not restored; the script lists their names so that you can create them again.", "Workloads start as soon as they are applied. If their Secrets or data are missing they will fail until you provide them (dependencies.tsv in the backup tells you what they need).", *jq]
+    rel: [validate-backup, verify-restore, backup-namespace, restore-secrets, restore-keycloak-database]
+
+  restore-application:
+    p: Restore one application from a backup made by backup-application.
+    a: [*bdir, *ifex, *incl, *pwfile]
+    op: change
+    traits: [kube, ns, change, confirm]
+    b: |
+      restore-run ${backup-dir} all
+    ex: ["--namespace demo --backup-dir ./backups/application-java-api-server-demo-20261228T180000Z --dry-run", "--namespace demo --backup-dir ./backups/application-java-api-server-demo-20261228T180000Z --if-exists overwrite --yes"]
+    noauto_ex: true
+    notes: [*target, *order, *other, "If the application was installed with Helm, the restored objects keep Helm's labels, so a later 'helm upgrade --install' of the same release adopts them. To reinstall with Helm from the start, use restore-helm-release instead.", *jq]
+    rel: [backup-application, verify-restore, restore-helm-release, restore-namespace]
+
+  restore-secrets:
+    p: Restore the Secrets of a backup from its encrypted file (asks for the passphrase without showing it).
+    a: [*bdir, *ifex, *pwfile]
+    op: change
+    traits: [kube, ns, change, confirm]
+    b: |
+      set include-secrets = true
+      restore-run ${backup-dir} "^secrets-only$"
+    ex: ["--namespace demo --backup-dir ./backups/secrets-demo-20261228T180000Z --dry-run", "--namespace demo --backup-dir ./backups/secrets-demo-20261228T180000Z --passphrase-file ./secrets/backup-passphrase.txt --yes"]
+    noauto_ex: true
+    notes: ["Works only for backups taken with --include-secrets. A backup that holds names only cannot give the values back: create those Secrets again.", "The decrypted values exist in memory only and go to the API server over its encrypted connection. They are never written to disk or shown.", "With --if-exists skip (or the default fail, after listing them) existing Secrets keep their current values; overwrite replaces them.", "A wrong passphrase is detected before anything is changed.", *jq]
+    rel: [backup-secrets, restore-namespace, get-secrets, sync-keycloak-client-secret]
+
+  restore-helm-release:
+    p: Reinstall a Helm release from a backup - the saved chart version and values, with a chart you name.
+    a: ["backup-dir+|path|Backup folder made by backup-helm-release", "chart+|str|The chart: a folder, an archive, or REPOSITORY/CHART", "release|k8sname|Release name (default: the name in the backup)", "values*|file|Extra values file, applied after the saved values (repeatable)", "include-secrets!|Use the encrypted, unmasked values from the backup", *pwfile]
+    op: change
+    traits: [kube, ns, change, timeout]
+    b: |
+      let orig = fn tk_backup_field ${backup-dir} .selection.name
+      if !orig
+        fail 8 "${backup-dir} is not a Helm release backup (made by backup-helm-release)."
+      end
+      let problems = fn tk_backup_validate ${backup-dir}
+      if problems
+        note "${problems}"
+        fail 8 "The backup failed its integrity check. Nothing was installed."
+      end
+      default release = ${orig}
+      let version = x jq -r .chartVersion ${backup-dir}/helm/${orig}/release.json
+      set vfile = ${backup-dir}/helm/${orig}/values.yaml
+      if !ok fn tk_path_exists ${vfile}
+        if include-secrets
+          if dry-run
+            note "PREVIEW: the encrypted values would be decrypted into a private temporary file (the passphrase is not asked in a dry run); checking with the masked copy instead."
+            set vfile = ${backup-dir}/helm/${orig}/values.masked.yaml
+          else
+            backup-decrypt-values ${backup-dir} ${orig} ${TMP}/values.yaml
+            set vfile = ${TMP}/values.yaml
+          end
+        else
+          if !values
+            fail 8 "The saved values of this release were masked (they contained passwords or keys) and cannot be used as they are. Run again with --include-secrets (if the backup has values.yaml.enc), or pass your own --values file."
+          end
+          set vfile = ""
+          warn "The saved values were masked and are NOT used. Only your --values file(s) apply."
+        end
+      end
+      helm-install ${release} ${chart} ${NS} ${version} [--values=${vfile}] *values:--values=${_}
+    ex: ["--namespace demo --backup-dir ./backups/helm-java-api-server-demo-20261228T180000Z --chart ./helm/java-application --dry-run", "--namespace identity --backup-dir ./backups/helm-keycloak-identity-20261228T180000Z --chart ./helm/keycloak --include-secrets --passphrase-file ./secrets/backup-passphrase.txt"]
+    noauto_ex: true
+    deps: [helm, jq]
+    notes: ["The chart version from the backup is requested with --version; for a chart FOLDER Helm uses whatever version the folder holds, so check it out at the right version first.", "Helm does not record where a chart came from, which is why you name the chart.", "Running it again upgrades the existing release (helm upgrade --install).", "Decrypted values are kept in a private temporary file for the duration of the Helm call and deleted when the script ends."]
+    rel: [backup-helm-release, install-helm-chart, get-helm-release-history, verify-restore]
+
+  restore-keycloak-realm:
+    p: Bring realm objects (clients, roles, groups, optionally users) from an export file back into an existing realm.
+    a: ["file+|file|Export file made by backup-keycloak-realm or export-keycloak-realm", "realm=@CFG:KEYCLOAK_REALM|str|Realm to import into", "if-exists=SKIP|enum:SKIP,OVERWRITE,FAIL|What to do with objects that already exist"]
+    op: change
+    nskey: KEYCLOAK_NAMESPACE
+    traits: [kube, ns, change, confirm]
+    b: |
+      call import-keycloak-realm --namespace ${NS} --realm ${realm} --file ${file} --if-exists ${if-exists} ?dry-run:--dry-run ?yes:--yes [--context=${CTX}]
+      if !dry-run
+        note "Client secrets are not part of an export. Set them from the Kubernetes Secrets: sync-keycloak-client-secret."
+        note "Users from an export have no passwords: reset-keycloak-password, or restore the database instead."
+      end
+    ex: ["--file ./backups/keycloak/realm-demorealm-20261228T180000Z/demorealm-realm.json --dry-run", "--file ./backups/keycloak/realm-demorealm-20261228T180000Z/demorealm-realm.json --if-exists OVERWRITE --yes"]
+    noauto_ex: true
+    notes: ["This is Keycloak's 'partial import' into a realm that exists. For an identical copy of Keycloak - with users, passwords and sessions - restore its database (restore-keycloak-database).", "The toolkit's own realm is better recreated from code: install-keycloak-realm."]
+    rel: [backup-keycloak-realm, import-keycloak-realm, restore-keycloak-database, sync-keycloak-client-secret, install-keycloak-realm]
+
+  restore-keycloak-database:
+    p: Replace Keycloak's database with a dump made by backup-keycloak-database, then restart Keycloak.
+    a: ["backup-file+|file|Database dump to restore (.dump)"]
+    op: destroy
+    nskey: KEYCLOAK_NAMESPACE
+    traits: [kube, ns, confirm]
+    dryrun: false
+    b: |
+      call restore-keycloak --namespace ${NS} --backup-file ${backup-file} ?yes:--yes [--context=${CTX}]
+    ex: ["--backup-file ./backups/keycloak/keycloak-20261228T180000Z.dump", "--backup-file ./backups/keycloak/keycloak-20261228T180000Z.dump --yes"]
+    noauto_ex: true
+    downtime: "Keycloak is unavailable while the database is replaced and Keycloak restarts (minutes). Everyone is signed out; changes made since the dump are lost."
+    notes: ["Everything in the current database is REPLACED: users, sessions, clients, realm settings.", "The dump must come from the same or an older Keycloak version; Keycloak upgrades the schema when it starts, never downgrades it.", "Client secrets in the database may differ from the Kubernetes Secrets afterwards: sync-keycloak-client-secret."]
+    rel: [backup-keycloak-database, restore-keycloak, restore-postgresql, get-keycloak-status, sync-keycloak-client-secret]
+
+  verify-restore:
+    p: Compare a namespace with a backup after a restore - is every object there, and are the workloads ready?
+    a: [*bdir]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Restore verification"
+      field "Backup folder" "${backup-dir}"
+      field "Namespace" "${NS}"
+      check "The backup is complete and unchanged" empty "" 8 "The backup failed its integrity check." "validate-backup" fn tk_backup_validate ${backup-dir}
+      evidence "Backup" fn tk_backup_summary ${backup-dir}
+      check "Every object of the backup exists in the namespace" empty "" 6 "These objects of the backup are missing from the namespace." "restore-namespace" fn tk_restore_missing ${backup-dir} ${NS}
+      check "Every Deployment in the namespace is ready" empty "" 15 "Deployments that are not ready. After a restore the usual reasons are missing Secrets, missing data or missing images." "get-deployment-errors get-pods describe-pod" tpl '{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments
+      wcheck "Every StatefulSet in the namespace is ready" empty "" 15 "StatefulSets that are not ready." "get-pods describe-pod" tpl '{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' statefulsets
+      evidence "Secrets the backup knew (name, type, keys) - check that they exist again" fn tk_file_text ${backup-dir}/secrets/secrets-inventory.tsv
+      endreport
+    ex: ["--namespace demo --backup-dir ./backups/namespace-demo-20261228T180000Z", "--namespace demo-copy --backup-dir ./backups/namespace-demo-20261228T180000Z --output json"]
+    noauto_ex: true
+    deps: [jq]
+    notes: ["'Exists' means an object with the same kind and name is there; its content is not compared (kubectl diff -f FILE does that).", "Objects that scale to zero on purpose show as ready with 0 of 0."]
+    rel: [restore-namespace, validate-backup, get-deployment-status, get-namespace-errors]
+
+families:
+  - rows:
+      - {what: deployment, filter: "^40-deployments", title: "the Deployments of a backup"}
+      - {what: service, filter: "^30-services", title: "the Services of a backup"}
+      - {what: configmaps, filter: "^20-configmaps", title: "the ConfigMaps of a backup"}
+      - {what: rbac, filter: "^(05|06|10|12|13)-", title: "the access rules of a backup (ServiceAccounts, Roles, RoleBindings, saved ClusterRoles)"}
+      - {what: istio-configuration, filter: "^7[0-9]-", title: "the Istio configuration of a backup (gateways, routes, destination rules, security policies)"}
+      - {what: keda-configuration, filter: "^8[0-2]-", title: "the KEDA configuration of a backup (ScaledObjects, ScaledJobs, TriggerAuthentications)"}
+    tasks:
+      "restore-<<what>>":
+        p: "Restore only <<title>>."
+        a: [*bdir, *ifex]
+        op: change
+        traits: [kube, ns, change, confirm]
+        b: |
+          restore-run ${backup-dir} "<<filter>>"
+        ex: ["--namespace demo --backup-dir ./backups/namespace-demo-20261228T180000Z --dry-run", "--namespace demo --backup-dir ./backups/namespace-demo-20261228T180000Z --if-exists overwrite --yes"]
+        noauto_ex: true
+        notes: ["Works with any backup folder that contains this kind - a whole-namespace backup included.", *target, *order, *other, *jq]
+        rel: [restore-namespace, verify-restore, validate-backup, "backup-<<what>>"]

@@ -1,0 +1,6 @@
+# Docker Desktop Kubernetes: STRICT mutual TLS; the other stages are switched on by
+# the demonstration scripts one after another.
+stages:
+  mtls: true
+mtls:
+  mode: STRICT

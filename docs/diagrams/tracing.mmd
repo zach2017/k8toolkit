@@ -1,0 +1,8 @@
+flowchart LR
+  P["Sidecar proxies"] -->|"spans"| OT["OpenTelemetry collector"]
+  J["Java agent"] -->|"spans"| OT
+  OT --> JA["Jaeger"]
+  PROM["Prometheus"] --> KI["Kiali"]
+  ISTIOD["istiod"] --> KI
+  JA --> KI
+  KI --> U["You: a map of who calls whom"]

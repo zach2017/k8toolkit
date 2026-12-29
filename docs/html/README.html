@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Guides - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="guides">Guides</h1>
+<p>Forty-five guides, written in plain language. Every guide has the
+same 18 parts: what, why, how, two pictures (a grocery store and a
+school), a diagram, prerequisites, installation, configuration,
+commands, what every command does, expected output, verification, common
+mistakes, troubleshooting, security, cleanup and official links.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Guide</th>
+<th>In one sentence</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="01-Getting-Started.html">Getting Started</a></td>
+<td>Check your tools, choose a profile, look at your cluster and run the
+first demonstration.</td>
+</tr>
+<tr class="even">
+<td><a href="02-Kubernetes-Basics.html">Kubernetes Basics</a></td>
+<td>The few ideas you need: cluster, node, pod, Deployment, Service,
+namespace - and how to look at each.</td>
+</tr>
+<tr class="odd">
+<td><a href="03-Tool-Installation.html">Tool Installation</a></td>
+<td>Which programs the toolkit needs, which versions, and how to check
+them without installing anything by accident.</td>
+</tr>
+<tr class="even">
+<td><a href="04-Configuration-Profiles.html">Configuration
+Profiles</a></td>
+<td>One file per environment holds your settings; the command line
+always wins over the file.</td>
+</tr>
+<tr class="odd">
+<td><a href="05-Linux-and-macOS-Guide.html">Linux and macOS
+Guide</a></td>
+<td>How to run the <code>.sh</code> scripts: which shell, which tools,
+and what is different on macOS.</td>
+</tr>
+<tr class="even">
+<td><a href="06-Windows-Guide.html">Windows Guide</a></td>
+<td>How to run the <code>.bat</code> scripts in Command Prompt or
+PowerShell - without WSL or Git Bash.</td>
+</tr>
+<tr class="odd">
+<td><a href="07-Kind-Guide.html">Kind Guide</a></td>
+<td>A small Kubernetes cluster inside Docker on your own computer - the
+easiest place to try everything.</td>
+</tr>
+<tr class="even">
+<td><a href="08-Azure-AKS-Guide.html">Azure AKS Guide</a></td>
+<td>Use the toolkit with Azure Kubernetes Service: sign in, get
+credentials, respect what Azure already manages, and know what costs
+money.</td>
+</tr>
+<tr class="odd">
+<td><a href="09-Generic-Kubernetes-Guide.html">Generic Kubernetes
+Guide</a></td>
+<td>Use the toolkit with any conforming cluster - on premises, another
+cloud, or a lab - by telling it what your cluster offers.</td>
+</tr>
+<tr class="even">
+<td><a href="10-Script-Reference.html">Script Reference</a></td>
+<td>Every script of the toolkit, by category, with its purpose - and how
+to find the one you need.</td>
+</tr>
+<tr class="odd">
+<td><a href="11-Kubectl-Command-Reference.html">Kubectl Command
+Reference</a></td>
+<td>Which <code>kubectl</code> commands the scripts run for you, and
+what each of them means.</td>
+</tr>
+<tr class="even">
+<td><a href="12-Helm-Command-Reference.html">Helm Command
+Reference</a></td>
+<td>Which <code>helm</code> commands the scripts run, what a chart, a
+release and a revision are, and how to roll back.</td>
+</tr>
+<tr class="odd">
+<td><a href="13-Docker-Guide.html">Docker Guide</a></td>
+<td>Build, tag, inspect and push the container images of the Java
+applications - with pinned base images and without
+<code>latest</code>.</td>
+</tr>
+<tr class="even">
+<td><a href="14-Kubernetes-Networking.html">Kubernetes
+Networking</a></td>
+<td>How pods find and reach each other: Services, DNS, endpoints,
+network policies - and how to test a connection from the inside.</td>
+</tr>
+<tr class="odd">
+<td><a href="15-Istio-Installation.html">Istio Installation</a></td>
+<td>Install the service mesh in three checked steps - base, control
+plane, gateway - and add your applications to it.</td>
+</tr>
+<tr class="even">
+<td><a href="16-Istio-Routing.html">Istio Routing</a></td>
+<td>Bring requests from outside to the right application: Gateway,
+hosts, paths, and safe ways to shift traffic.</td>
+</tr>
+<tr class="odd">
+<td><a href="17-Istio-Security.html">Istio Security</a></td>
+<td>Let the mesh check who is calling: token checks at the sidecar and
+rules about who may call what.</td>
+</tr>
+<tr class="even">
+<td><a href="18-mTLS-Explained.html">mTLS Explained</a></td>
+<td>Both sides of a connection show a certificate. How the mesh does it
+for you, and how to prove that it is really on.</td>
+</tr>
+<tr class="odd">
+<td><a href="19-Keycloak-Installation.html">Keycloak
+Installation</a></td>
+<td>Install the identity provider with its PostgreSQL database - with
+passwords that are generated, stored as Secrets and never typed.</td>
+</tr>
+<tr class="even">
+<td><a href="20-Keycloak-Realm-Configuration.html">Keycloak Realm
+Configuration</a></td>
+<td>Create the realm, roles, groups, clients and demonstration users
+from a chart - the same way every time.</td>
+</tr>
+<tr class="odd">
+<td><a href="21-OAuth2-and-OIDC.html">OAuth2 and OIDC</a></td>
+<td>Tokens in plain words: who issues them, what is inside, how an API
+checks them, and what 401 and 403 mean.</td>
+</tr>
+<tr class="even">
+<td><a href="22-Single-Sign-On.html">Single Sign-On</a></td>
+<td>Sign in once, use several applications, sign out everywhere - the
+whole browser journey, step by step.</td>
+</tr>
+<tr class="odd">
+<td><a href="23-Java25-Spring-Boot.html">Java 25 Spring Boot</a></td>
+<td>The seven demonstration applications: what each one shows, how to
+build, run, deploy and check them.</td>
+</tr>
+<tr class="even">
+<td><a href="24-Java-Service-to-Service.html">Java
+Service-to-Service</a></td>
+<td>A program without a user gets its own token (Client Credentials) and
+may do exactly what its service role allows.</td>
+</tr>
+<tr class="odd">
+<td><a href="25-Java-mTLS.html">Java mTLS</a></td>
+<td>Two Java applications prove their identity to each other with their
+own certificates - without the mesh doing it for them.</td>
+</tr>
+<tr class="even">
+<td><a href="26-KEDA-Autoscaling.html">KEDA Autoscaling</a></td>
+<td>Scale on events - a queue, a schedule, a Prometheus query - down to
+zero and back, and watch it happen.</td>
+</tr>
+<tr class="odd">
+<td><a href="27-Prometheus-Queries.html">Prometheus Queries</a></td>
+<td>Collect numbers from every part of the platform and ask questions
+about them - starting with the simplest: is it up?</td>
+</tr>
+<tr class="even">
+<td><a href="28-Grafana-Dashboards.html">Grafana Dashboards</a></td>
+<td>Turn the numbers into pictures: install Grafana, connect it to
+Prometheus and load the toolkit's dashboards.</td>
+</tr>
+<tr class="odd">
+<td><a href="29-Kiali-and-Tracing.html">Kiali and Tracing</a></td>
+<td>See who calls whom (Kiali) and follow one request through every
+service it touches (tracing).</td>
+</tr>
+<tr class="even">
+<td><a href="30-Certificate-Management.html">Certificate
+Management</a></td>
+<td>Create, check, renew and rotate certificates - by hand for learning,
+with cert-manager for real work.</td>
+</tr>
+<tr class="odd">
+<td><a href="31-Backup-and-Restore.html">Backup and Restore</a></td>
+<td>Save the configuration of a namespace, a release, a realm or a
+database - check the backup - and restore with a preview first.</td>
+</tr>
+<tr class="even">
+<td><a href="32-Security-Best-Practices.html">Security Best
+Practices</a></td>
+<td>The rules the toolkit follows, and the checks that tell you how your
+namespace is doing.</td>
+</tr>
+<tr class="odd">
+<td><a href="33-Troubleshooting.html">Troubleshooting</a></td>
+<td>From "it does not work" to a cause: start broad, follow the request,
+and keep facts apart from guesses.</td>
+</tr>
+<tr class="even">
+<td><a href="34-Common-Errors.html">Common Errors</a></td>
+<td>The error messages you will meet most often, in plain words: what
+they mean, what may cause them, how to confirm it.</td>
+</tr>
+<tr class="odd">
+<td><a href="35-Air-Gapped-Installation.html">Air-Gapped
+Installation</a></td>
+<td>Install the platform where there is no internet: list, download,
+seal, carry in, verify, mirror, install.</td>
+</tr>
+<tr class="even">
+<td><a href="36-Production-Readiness.html">Production Readiness</a></td>
+<td>What must be true before real users arrive - a checklist with the
+script that checks each line.</td>
+</tr>
+<tr class="odd">
+<td><a href="37-Testing-Guide.html">Testing Guide</a></td>
+<td>How the toolkit tests itself and a platform installed with it - and
+how to read PASS, WARNING, FAIL and NOT RUN.</td>
+</tr>
+<tr class="even">
+<td><a href="38-Cleanup-Guide.html">Cleanup Guide</a></td>
+<td>Remove what a demonstration created - and only that - with a preview
+and a clear yes.</td>
+</tr>
+<tr class="odd">
+<td><a href="39-Architecture-Diagrams.html">Architecture
+Diagrams</a></td>
+<td>Every diagram of the toolkit in one place: architecture, flows and
+step-by-step sequences.</td>
+</tr>
+<tr class="even">
+<td><a href="40-Glossary.html">Glossary</a></td>
+<td>The words of this toolkit in plain language, each with a picture
+from a grocery store.</td>
+</tr>
+<tr class="odd">
+<td><a href="41-Compatibility-Matrix.html">Compatibility Matrix</a></td>
+<td>Which versions the toolkit installs and uses, and how to change one
+safely.</td>
+</tr>
+<tr class="even">
+<td><a href="42-Azure-Cost-Considerations.html">Azure Cost
+Considerations</a></td>
+<td>What costs money on Azure when you run the demonstration, how to see
+it, and how not to leave it running.</td>
+</tr>
+<tr class="odd">
+<td><a href="43-Disaster-Recovery.html">Disaster Recovery</a></td>
+<td>What to do when a namespace, a database or a whole cluster is lost -
+and how to be ready before it happens.</td>
+</tr>
+<tr class="even">
+<td><a href="44-Operational-Runbook.html">Operational Runbook</a></td>
+<td>The routine work of running the platform: daily checks, weekly
+checks, and what to do for the usual requests.</td>
+</tr>
+<tr class="odd">
+<td><a href="45-Hands-On-Labs.html">Hands-On Labs</a></td>
+<td>Twenty-two exercises, from looking at a cluster to the complete
+security demonstration - each with a goal, steps and a question.</td>
+</tr>
+</tbody>
+</table>
+<p>Also here: <a
+href="prometheus/Prometheus-Queries-and-Troubleshooting.html">prometheus/Prometheus-Queries-and-Troubleshooting.md</a>
+(every query explained) and <code>diagrams/</code> (the Mermaid source
+of every diagram).</p>
+<p>The guides are generated by <code>tools/build-docs.py</code> from
+<code>tools/docs_content.py</code> and the script registry. Change
+those, not the files here.</p>
+</body>
+</html>

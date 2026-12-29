@@ -1,0 +1,12 @@
+Monitoring configuration installed in namespace {{ .Release.Namespace }}:
+
+  scrape  Istio sidecars and gateways  {{ if .Values.istio.sidecars.enabled }}yes (PodMonitor envoy-stats-monitor){{ else }}no{{ end }}
+  scrape  istiod                       {{ if .Values.istio.controlPlane.enabled }}yes (ServiceMonitor istio-component-monitor){{ else }}no{{ end }}
+  scrape  KEDA operator                {{ if .Values.keda.enabled }}yes (PodMonitor keda-operator){{ else }}no{{ end }}
+  alert rules                          {{ if .Values.rules.enabled }}yes (PrometheusRule {{ .Release.Name }}-toolkit-rules){{ else }}no{{ end }}
+  Grafana dashboards                   {{ if .Values.dashboards.enabled }}yes (folder "{{ .Values.dashboards.folder }}"){{ else }}no{{ end }}
+
+Check that Prometheus really scrapes the targets (an empty dashboard is not a healthy one):
+  scripts/34-prometheus/check-prometheus-targets.sh
+  scripts/34-prometheus/check-service-monitors.sh
+  scripts/35-grafana/list-grafana-dashboards.sh

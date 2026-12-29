@@ -1,0 +1,19 @@
+Istio security for namespace {{ .Release.Namespace }}:
+
+  1. mutual TLS        {{ if .Values.stages.mtls }}ON  (mode {{ .Values.mtls.mode }}){{ else }}off{{ end }}
+  2. token checking    {{ if .Values.stages.jwt }}ON  (issuer {{ .Values.jwt.issuer }}){{ else }}off{{ end }}
+  3. authorization     {{ if .Values.stages.authorization }}ON  ({{ len .Values.authorization.policies }} policies){{ else }}off{{ end }}
+     default deny      {{ if .Values.stages.defaultDeny }}ON{{ else }}off{{ end }}
+
+Test each stage before switching on the next:
+  scripts/23-mtls/verify-mtls.sh --namespace {{ .Release.Namespace }}
+  scripts/22-istio-security/test-jwt-authentication.sh --namespace {{ .Release.Namespace }}
+  scripts/22-istio-security/test-authorization-policy.sh --namespace {{ .Release.Namespace }}
+{{- if not .Values.stages.defaultDeny }}
+
+Default deny is OFF: pods without an allow rule still accept every request.
+Enable it last (stages.defaultDeny=true) once the tests above pass.
+{{- end }}
+
+Remember: an HTTP 200 does not prove mutual TLS. verify-mtls looks at the
+connection itself.

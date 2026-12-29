@@ -1,0 +1,57 @@
+suite: security policies
+values:
+  - values-test.yaml
+tests:
+  - it: enforces STRICT mutual TLS for the namespace
+    template: templates/peerauthentication.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.mtls.mode
+          value: STRICT
+  - it: writes a port-level exception only where it is asked for
+    template: templates/peerauthentication.yaml
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.portLevelMtls["8080"].mode
+          value: PERMISSIVE
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: keycloak
+  - it: validates tokens against the public issuer using the in-cluster key address
+    template: templates/requestauthentication.yaml
+    asserts:
+      - equal:
+          path: spec.jwtRules[0].issuer
+          value: https://keycloak.demo.local/realms/demorealm
+      - equal:
+          path: spec.jwtRules[0].jwksUri
+          value: http://keycloak.identity.svc.cluster.local:8080/realms/demorealm/protocol/openid-connect/certs
+      - equal:
+          path: spec.jwtRules[0].forwardOriginalToken
+          value: true
+  - it: ends with a default deny that has no rules
+    template: templates/authorizationpolicies.yaml
+    documentIndex: 6
+    asserts:
+      - equal:
+          path: metadata.name
+          value: default-deny
+      - isNullOrEmpty:
+          path: spec
+  - it: refuses a default deny without allow rules
+    template: templates/peerauthentication.yaml
+    set:
+      stages.authorization: false
+      stages.defaultDeny: true
+    asserts:
+      - failedTemplate: {}
+  - it: creates no authorization objects until that stage is on
+    template: templates/authorizationpolicies.yaml
+    set:
+      stages.authorization: false
+      stages.defaultDeny: false
+    asserts:
+      - hasDocuments:
+          count: 0

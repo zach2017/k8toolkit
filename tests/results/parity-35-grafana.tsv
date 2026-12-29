@@ -1,0 +1,9 @@
+create-grafana-admin-secret	35-grafana	change	0	0	OK	ok
+install-grafana	35-grafana	change	-	-	SKIPPED-RUN	ok
+uninstall-grafana	35-grafana	destructive	6	6	OK	ok
+get-grafana-status	35-grafana	read-only	15	15	OK	ok
+configure-grafana-datasource	35-grafana	change	-	-	SKIPPED-RUN	ok
+get-grafana-datasources	35-grafana	read-only	0	0	OK	ok
+import-grafana-dashboard	35-grafana	change	0	0	OK	ok
+list-grafana-dashboards	35-grafana	read-only	0	0	OK	ok
+port-forward-grafana	35-grafana	local	-	-	SKIPPED-RUN	ok

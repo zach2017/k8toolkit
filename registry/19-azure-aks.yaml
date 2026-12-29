@@ -1,0 +1,1038 @@
+category: 19-azure-aks
+title: Azure AKS
+concept: aks
+doc: docs/08-Azure-AKS-Guide.md
+traits: [nons, az]
+fmt: table,json,yaml,csv
+about: |
+  Work with an EXISTING Azure Kubernetes Service cluster: sign in, pick a
+  subscription, fetch credentials, and inspect the cluster, its node pools,
+  network, identities, add-ons, Azure Container Registry and Key Vault.
+
+  Almost every script here only READS. The few that change something say so
+  in their help: azure-login / azure-logout / set-azure-subscription change
+  the Azure CLI state on this computer, get-aks-credentials and
+  convert-aks-kubeconfig change your kubeconfig, and build-acr-image runs a
+  billable build in Azure. No script creates, resizes or deletes Azure
+  infrastructure, identities or role assignments.
+docs:
+  - https://learn.microsoft.com/azure/aks/
+  - https://learn.microsoft.com/cli/azure/aks
+  - https://learn.microsoft.com/azure/aks/concepts-identity
+  - https://azure.github.io/kubelogin/
+
+x-args:
+  cl: &cl "cluster=@CFG:AZURE_AKS_CLUSTER|azname|AKS cluster name"
+  rg: &rg resource-group
+  reg: &reg registry
+  kv: &kv "key-vault=@CFG:AZURE_KEY_VAULT|azname|Azure Key Vault name"
+x-notes:
+  ro: &ro "Read-only: nothing in Azure or in the cluster is changed."
+  login: &loginnote "Sign in first with azure-login. 'UNKNOWN - sign-in required' in a report means the Azure CLI has no valid session."
+
+tpl:
+  ready-lines: '{{range .items}}{{.metadata.name}}: {{or .status.readyReplicas .status.numberReady 0}} ready{{"\n"}}{{end}}'
+  sc-azure: '{{range .items}}{{.metadata.name}}: {{.provisioner}} (reclaim {{.reclaimPolicy}}, binding {{.volumeBindingMode}}, expansion {{.allowVolumeExpansion}}){{"\n"}}{{end}}'
+  sc-disk: '{{range .items}}{{if eq .provisioner "disk.csi.azure.com"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}'
+  sc-file: '{{range .items}}{{if eq .provisioner "file.csi.azure.com"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}'
+  wi-accounts: '{{range .items}}{{$n := .metadata.name}}{{$ns := .metadata.namespace}}{{with .metadata.annotations}}{{with index . "azure.workload.identity/client-id"}}{{$ns}}/{{$n}}: client-id {{.}}{{"\n"}}{{end}}{{end}}{{end}}'
+  spc-lines: '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: provider {{.spec.provider}}{{"\n"}}{{end}}'
+  lb-services: '{{range .items}}{{if eq .spec.type "LoadBalancer"}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .status.loadBalancer.ingress}}{{or .ip .hostname}} {{end}}{{with .metadata.annotations}}{{if eq (printf "%v" (index . "service.beta.kubernetes.io/azure-load-balancer-internal")) "true"}}(internal){{else}}(public){{end}}{{else}}(public){{end}}{{"\n"}}{{end}}{{end}}'
+
+tasks:
+  # ------------------------------------------------------------ sign-in and account
+  check-azure-login:
+    p: Check whether the Azure CLI is signed in and which subscription is active.
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Azure sign-in check"
+      check "The Azure CLI is installed" ok "" 3 "The az command was not found on PATH." "install-local-tool check-azure-cli" fn tk_tool_version az
+      check "The Azure CLI is signed in" ok "" 10 "No valid Azure session. Run azure-login." "azure-login" az account show --query name -o tsv
+      show "Signed-in user" az account show --query user.name -o tsv
+      show "Active subscription" az account show --query name -o tsv
+      show "Subscription ID" az account show --query id -o tsv
+      show "Tenant ID" az account show --query tenantId -o tsv
+      show "Cloud" az account show --query environmentName -o tsv
+      wcheck "kubelogin is installed (needed for clusters with Microsoft Entra ID sign-in)" ok "" 3 "kubelogin was not found. Without it kubectl cannot sign in to Entra-integrated AKS clusters." "check-kubelogin install-local-tool" fn tk_tool_version kubelogin
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    rel: [azure-login, get-azure-account, list-azure-subscriptions, check-kubelogin]
+
+  azure-login:
+    p: Sign in to Azure with the Azure CLI (browser or device code).
+    a:
+      - "tenant|str|Microsoft Entra tenant ID or domain"
+      - "use-device-code!|Show a code to enter on another device instead of opening a browser here"
+    op: local
+    stream: true
+    nokubectl: true
+    fmt: text
+    b: |
+      note "Signing in with the Azure CLI. Your password is typed into Microsoft's sign-in page, never into this script."
+      stream az login [--tenant=${tenant}] ?use-device-code:--use-device-code --output none
+      note "Signed in. Check the active subscription with get-azure-account."
+    ex: ["", "--tenant contoso.onmicrosoft.com", "--use-device-code"]
+    noauto_ex: true
+    deps: [az]
+    x: "Signing in to Azure is like showing your staff badge at the front desk of the head office: afterwards the doors you are allowed to use open for you. The sign-in happens on Microsoft's own page; this toolkit never sees your password."
+    notes:
+      - "This changes the Azure CLI session stored in your user profile. It changes nothing in Azure."
+      - "Use --use-device-code on servers and over SSH, where no browser can open."
+      - "For pipelines use a service principal or managed identity configured by your platform team; do not put credentials on a command line."
+    rel: [check-azure-login, set-azure-subscription, azure-logout, get-aks-credentials]
+
+  azure-logout:
+    p: Sign out of the Azure CLI on this computer.
+    traits: [nons, confirm]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      confirm "Sign out of the Azure CLI on this computer?"
+      run az logout
+      note "Signed out. kubeconfig entries that use Azure sign-in stop working until you sign in again."
+    ex: ["--yes"]
+    noauto_ex: true
+    deps: [az]
+    notes: ["Only the local Azure CLI session is removed. Nothing in Azure is changed."]
+    rel: [azure-login, check-azure-login]
+
+  get-azure-account:
+    p: Show the signed-in Azure account and the active subscription.
+    op: local
+    nokubectl: true
+    b: az account show --query {subscription:name,subscriptionId:id,tenantId:tenantId,user:user.name,userType:user.type,cloud:environmentName,state:state}
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [check-azure-login, list-azure-subscriptions, set-azure-subscription]
+
+  list-azure-subscriptions:
+    p: List the Azure subscriptions your account can use and which one is active.
+    op: local
+    nokubectl: true
+    b: az account list --query [].{name:name,subscriptionId:id,state:state,active:isDefault,tenantId:tenantId}
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: [*ro, "Every script accepts --subscription to work in another subscription without changing the active one."]
+    rel: [set-azure-subscription, get-azure-account]
+
+  set-azure-subscription:
+    p: Make another subscription the active one for the Azure CLI on this computer.
+    a: ["subscription+|str|Subscription name or ID"]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      explicit subscription
+      run az account set --subscription ${subscription}
+      note "Active subscription is now:"
+      run az account show --query name -o tsv
+    ex: ["--subscription Development"]
+    noauto_ex: true
+    deps: [az]
+    notes: ["This changes which subscription later az commands use by default on this computer. Nothing in Azure is changed.", "You do not have to switch: pass --subscription to an individual script instead."]
+    rel: [list-azure-subscriptions, get-azure-account]
+
+  list-azure-resource-groups:
+    p: List the resource groups of the subscription.
+    op: local
+    nokubectl: true
+    b: az group list --query [].{name:name,location:location,state:properties.provisioningState,managedBy:managedBy}
+    ex: ["", "--subscription Development --output json"]
+    noauto_ex: true
+    notes: [*ro, "Resource groups whose name starts with MC_ belong to AKS itself (the node resource group). Do not change them by hand."]
+    rel: [list-aks-clusters, get-aks-cluster-info]
+
+  # ------------------------------------------------------------ cluster
+  list-aks-clusters:
+    p: List the AKS clusters of the subscription or of one resource group.
+    a: ["resource-group=|azname|Only clusters in this resource group"]
+    op: local
+    nokubectl: true
+    b: az aks list [--resource-group=${resource-group}] --query [].{name:name,resourceGroup:resourceGroup,location:location,kubernetesVersion:kubernetesVersion,state:provisioningState,power:powerState.code,tier:sku.tier}
+    ex: ["", "--resource-group rg-demo", "--subscription Development --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-aks-cluster-info, get-aks-credentials, list-azure-resource-groups]
+
+  get-aks-cluster-info:
+    p: Show the main facts of an AKS cluster (version, region, tier, address, node resource group).
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    b: |
+      require resource-group cluster
+      az aks show --resource-group=${resource-group} --name=${cluster} --query {name:name,location:location,kubernetesVersion:kubernetesVersion,state:provisioningState,power:powerState.code,tier:sku.tier,supportPlan:supportPlan,fqdn:fqdn,privateCluster:apiServerAccessProfile.enablePrivateCluster,nodeResourceGroup:nodeResourceGroup,upgradeChannel:autoUpgradeProfile.upgradeChannel}
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--subscription Development --resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-aks-cluster-status, get-aks-cluster-version, get-aks-node-pools, generate-aks-report]
+
+  get-aks-cluster-status:
+    p: Check that an AKS cluster is running, provisioned successfully and reachable with kubectl.
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "AKS cluster status"
+      field "Cluster" "${resource-group}/${cluster}"
+      check "Azure reports the cluster as Succeeded" eq "Succeeded" 15 "The last Azure operation on the cluster did not succeed, or one is still running." "get-aks-diagnostics get-aks-activity-logs" az aks show --resource-group=${resource-group} --name=${cluster} --query provisioningState -o tsv
+      check "The cluster is powered on" eq "Running" 15 "The cluster is stopped. Its API server and nodes are off (and not billed for compute)." "get-aks-cluster-info" az aks show --resource-group=${resource-group} --name=${cluster} --query powerState.code -o tsv
+      show "Kubernetes version" az aks show --resource-group=${resource-group} --name=${cluster} --query kubernetesVersion -o tsv
+      evidence "Node pools" az aks nodepool list --resource-group=${resource-group} --cluster-name=${cluster} --query [].[name,provisioningState,powerState.code,count] -o tsv
+      section "From kubectl (context ${CTX})"
+      check "The API server answers" ok "" 4 "kubectl could not reach the cluster with the current context. Fetch credentials with get-aks-credentials; a private cluster also needs network access." "get-aks-credentials check-aks-connectivity check-aks-private-cluster" k get --raw=/readyz
+      wcheck "Every node is Ready" empty "" 15 "These nodes are not Ready." "get-not-ready-nodes get-aks-node-pool-status" ctpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' nodes
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, *loginnote]
+    rel: [get-aks-cluster-info, check-aks-connectivity, get-cluster-health, get-aks-node-pool-status]
+
+  get-aks-cluster-version:
+    p: Show the Kubernetes version of the control plane and of every node pool.
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      lreport "AKS versions"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "Control plane (requested)" az aks show --resource-group=${resource-group} --name=${cluster} --query kubernetesVersion -o tsv
+      show "Control plane (running)" az aks show --resource-group=${resource-group} --name=${cluster} --query currentKubernetesVersion -o tsv
+      show "Automatic upgrade channel" az aks show --resource-group=${resource-group} --name=${cluster} --query autoUpgradeProfile.upgradeChannel -o tsv
+      show "Node OS upgrade channel" az aks show --resource-group=${resource-group} --name=${cluster} --query autoUpgradeProfile.nodeOsUpgradeChannel -o tsv
+      evidence "Node pools (name, Kubernetes version, node image)" az aks nodepool list --resource-group=${resource-group} --cluster-name=${cluster} --query [].[name,orchestratorVersion,nodeImageVersion] -o tsv
+      infoline "This toolkit targets Kubernetes ${VER.kubernetes.target} and was written for ${VER.kubernetes.min} to ${VER.kubernetes.max}. See check-version-compatibility."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-aks-upgrade-versions, get-cluster-version, check-version-compatibility, get-node-versions]
+
+  get-aks-upgrade-versions:
+    p: List the Kubernetes versions an AKS cluster can be upgraded to.
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    b: |
+      require resource-group cluster
+      az aks get-upgrades --resource-group=${resource-group} --name=${cluster}
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "This toolkit never upgrades a cluster. Upgrades are an explicit management operation done with 'az aks upgrade' by the platform team.", "Check Istio, KEDA and Keycloak compatibility (VERSION-MATRIX.md) before raising the Kubernetes version."]
+    rel: [get-aks-cluster-version, check-version-compatibility, get-version-matrix]
+
+  get-aks-credentials:
+    p: Add the access details of an AKS cluster to your kubeconfig (or write them to a separate file).
+    a:
+      - *rg
+      - *cl
+      - "file|path|Write a separate kubeconfig file instead of changing your own"
+      - "context-name|ctx|Name for the kubectl context (default: the cluster name)"
+      - "overwrite!|Replace an existing entry with the same name"
+      - "admin!|Fetch the local administrator certificate instead of your own identity (often disabled)"
+      - dry-run
+    traits: [nons, az, confirm]
+    op: change
+    nokubectl: true
+    fmt: text
+    b: |
+      require resource-group cluster
+      explicit cluster
+      if admin
+        warn "--admin fetches a certificate with full cluster control that bypasses Microsoft Entra ID sign-in and Azure RBAC. Prefer your own identity."
+      end
+      if file
+        note "Writing a separate kubeconfig: ${file}. Your own kubeconfig is not changed."
+        run az aks get-credentials --resource-group=${resource-group} --name=${cluster} --file=${file} [--context=${context-name}] ?overwrite:--overwrite-existing ?admin:--admin [--subscription=${subscription}] --only-show-errors
+        note "Use it with: --kubeconfig ${file}"
+      else
+        banner "Add AKS cluster '${cluster}' to your kubeconfig and make it the CURRENT context"
+        confirm "This changes your kubeconfig and switches the current kubectl context to '${cluster}'."
+        if dry-run
+          note "DRY RUN: would run: az aks get-credentials --resource-group ${resource-group} --name ${cluster}"
+        else
+          backup-kubeconfig ${ROOT}/backups/kubeconfig
+          run az aks get-credentials --resource-group=${resource-group} --name=${cluster} [--context=${context-name}] ?overwrite:--overwrite-existing ?admin:--admin [--subscription=${subscription}] --only-show-errors
+          note "Done. The current context is now the AKS cluster. Verify with get-current-context and check-cluster-access."
+          note "If kubectl asks you to sign in or reports 'kubelogin' missing, run convert-aks-kubeconfig."
+        end
+      end
+    ex:
+      - "--subscription Development --resource-group rg-demo --cluster aks-demo"
+      - "--resource-group rg-demo --cluster aks-demo --file ./output/aks-demo.kubeconfig"
+      - "--resource-group rg-demo --cluster aks-demo --overwrite --dry-run"
+    noauto_ex: true
+    deps: [az]
+    x: "kubectl needs an address card for every cluster it talks to: where the cluster is and how to prove who you are. This script asks Azure for that card and files it in your kubeconfig. It does not contain your password - on clusters with Microsoft Entra ID it tells kubectl to ask Azure for a short-lived token."
+    notes:
+      - "This is a context-changing script: without --file it switches your current kubectl context. A backup of your kubeconfig is made first (backups/kubeconfig-*)."
+      - "It asks for confirmation (or --yes). Use --file to leave your own kubeconfig untouched."
+      - "Nothing in Azure is changed."
+    rel: [convert-aks-kubeconfig, switch-context, check-aks-connectivity, backup-kubeconfig]
+
+  convert-aks-kubeconfig:
+    p: Convert AKS kubeconfig entries to sign in through kubelogin with your Azure CLI session.
+    a:
+      - "login-mode=azurecli|enum:azurecli,devicecode,interactive,workloadidentity,msi|How kubelogin obtains tokens"
+      - "kubeconfig|file|Kubeconfig file to convert (default: your own)"
+      - dry-run
+    traits: [nons, confirm]
+    op: change
+    nokubectl: true
+    fmt: text
+    b: |
+      confirm "Convert the Azure entries of your kubeconfig to use kubelogin (${login-mode})?"
+      if dry-run
+        note "DRY RUN: would run: kubelogin convert-kubeconfig -l ${login-mode}"
+      else
+        backup-kubeconfig ${ROOT}/backups/kubeconfig
+        run kubelogin convert-kubeconfig --login=${login-mode} [--kubeconfig=${kubeconfig}]
+        note "Converted. kubectl now gets tokens through kubelogin (${login-mode})."
+      end
+    ex: ["", "--login-mode devicecode", "--dry-run"]
+    noauto_ex: true
+    deps: [kubelogin]
+    notes:
+      - "azurecli reuses the session of azure-login, so no second sign-in is needed. Use devicecode on machines without a browser."
+      - "A backup of your kubeconfig is made first."
+      - "Needed for AKS clusters with Microsoft Entra ID integration; clusters with local accounts work without kubelogin."
+    rel: [get-aks-credentials, check-kubelogin, check-aks-azure-rbac, check-cluster-access]
+
+  check-aks-connectivity:
+    p: Check every step between this computer and an AKS cluster (Azure sign-in, cluster state, kubeconfig, API server, permissions).
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "AKS connectivity check"
+      field "Cluster" "${resource-group}/${cluster}"
+      check "1. The Azure CLI is signed in" ok "" 10 "No valid Azure session. Run azure-login." "azure-login check-azure-login" az account show --query name -o tsv
+      check "2. Azure knows the cluster and it is running" eq "Running" 6 "The cluster was not found in this subscription and resource group, or it is stopped." "list-aks-clusters get-aks-cluster-info" az aks show --resource-group=${resource-group} --name=${cluster} --query powerState.code -o tsv
+      show "API server address" az aks show --resource-group=${resource-group} --name=${cluster} --query fqdn -o tsv
+      show "Private cluster" az aks show --resource-group=${resource-group} --name=${cluster} --query apiServerAccessProfile.enablePrivateCluster -o tsv
+      show "Authorized IP ranges" az aks show --resource-group=${resource-group} --name=${cluster} --query apiServerAccessProfile.authorizedIpRanges -o tsv
+      check "3. kubectl has a context for the cluster" ok "" 14 "Your kubeconfig has no usable current context. Run get-aks-credentials." "get-aks-credentials list-contexts" fn tk_context_name
+      check "4. The API server address is reachable from this computer" ok "" 4 "No connection to the API server. For a private cluster you must be on its network (VPN, jump host, peered network). For a public cluster check the authorized IP ranges and your proxy." "check-aks-private-cluster check-internet-connectivity" fn tk_api_tcp_check
+      check "5. The API server accepts your identity" ok "" 10 "The API server answered but did not accept you. Sign in again (azure-login), then run convert-aks-kubeconfig." "convert-aks-kubeconfig check-cluster-access" k get --raw=/version
+      wcheck "6. You may list pods" eq "yes" 5 "You are signed in but have no permission to list pods in the current namespace. Ask for a Kubernetes or Azure RBAC role." "check-current-user check-aks-azure-rbac" k auth can-i list pods
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "The steps are ordered: fix the first failing step before looking at later ones."]
+    rel: [get-aks-credentials, check-aks-private-cluster, check-cluster-connectivity, check-aks-azure-rbac]
+
+  check-aks-private-cluster:
+    p: Show whether an AKS cluster is private and check that its API address resolves and is reachable from here.
+    a: [*rg, *cl]
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      lreport "AKS private cluster check"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "Private cluster" az aks show --resource-group=${resource-group} --name=${cluster} --query apiServerAccessProfile.enablePrivateCluster -o tsv
+      show "Public address (FQDN)" az aks show --resource-group=${resource-group} --name=${cluster} --query fqdn -o tsv
+      show "Private address (FQDN)" az aks show --resource-group=${resource-group} --name=${cluster} --query privateFqdn -o tsv
+      show "Private DNS zone" az aks show --resource-group=${resource-group} --name=${cluster} --query apiServerAccessProfile.privateDnsZone -o tsv
+      show "Public FQDN for the private cluster" az aks show --resource-group=${resource-group} --name=${cluster} --query apiServerAccessProfile.enablePrivateClusterPublicFqdn -o tsv
+      show "Authorized IP ranges (public clusters)" az aks show --resource-group=${resource-group} --name=${cluster} --query apiServerAccessProfile.authorizedIpRanges -o tsv
+      show "Outbound type" az aks show --resource-group=${resource-group} --name=${cluster} --query networkProfile.outboundType -o tsv
+      wcheck "The API server of your current kubectl context is reachable from this computer" ok "" 4 "No connection. A private cluster's API server only has a private IP address: connect through VPN, ExpressRoute, a peered network or a jump host, and make sure the private DNS zone resolves from where you are. 'az aks command invoke' can run single commands without network access." "check-aks-connectivity check-cluster-connectivity" fn tk_api_tcp_check
+      section "What private means"
+      infoline "A private cluster has no public API address. The name resolves only through the private DNS zone linked to its virtual network."
+      infoline "Workloads can still be public: a LoadBalancer Service gets a public IP unless it is marked internal (check-public-services)."
+      infoline "In a private cluster with restricted outbound traffic, images and charts must come from reachable registries (see docs/35-Air-Gapped-Installation.md)."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    deps: [az, curl]
+    notes: [*ro]
+    rel: [check-aks-connectivity, get-aks-network-profile, check-public-services, check-cluster-connectivity]
+
+  # ------------------------------------------------------------ node pools
+  get-aks-node-pools:
+    p: List the node pools of an AKS cluster with size, count, autoscaling and version.
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    b: |
+      require resource-group cluster
+      az aks nodepool list --resource-group=${resource-group} --cluster-name=${cluster} --query [].{name:name,mode:mode,vmSize:vmSize,count:count,autoscale:enableAutoScaling,min:minCount,max:maxCount,version:orchestratorVersion,os:osSku,priority:scaleSetPriority,zones:availabilityZones,state:provisioningState}
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "mode System pools run cluster add-ons; User pools run your applications.", "priority Spot nodes are cheaper but can be taken away at any time."]
+    rel: [get-aks-node-pool-status, get-aks-node-pool-capacity, get-nodes]
+
+  get-aks-node-pool-status:
+    p: Show the state of one node pool in Azure and of its nodes in Kubernetes.
+    a: [*rg, *cl, "node-pool+|azname|Node pool name"]
+    traits: [nons, az, kube]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "AKS node pool status"
+      field "Node pool" "${resource-group}/${cluster}/${node-pool}"
+      check "Azure reports the pool as Succeeded" eq "Succeeded" 15 "The last operation on the node pool failed or is still running." "get-aks-activity-logs get-aks-diagnostics" az aks nodepool show --resource-group=${resource-group} --cluster-name=${cluster} --name=${node-pool} --query provisioningState -o tsv
+      show "Power state" az aks nodepool show --resource-group=${resource-group} --cluster-name=${cluster} --name=${node-pool} --query powerState.code -o tsv
+      show "VM size" az aks nodepool show --resource-group=${resource-group} --cluster-name=${cluster} --name=${node-pool} --query vmSize -o tsv
+      show "Node count (Azure)" az aks nodepool show --resource-group=${resource-group} --cluster-name=${cluster} --name=${node-pool} --query count -o tsv
+      show "Autoscaling (enabled, min, max)" az aks nodepool show --resource-group=${resource-group} --cluster-name=${cluster} --name=${node-pool} --query [enableAutoScaling,minCount,maxCount] -o tsv
+      show "Kubernetes version" az aks nodepool show --resource-group=${resource-group} --cluster-name=${cluster} --name=${node-pool} --query orchestratorVersion -o tsv
+      show "Node image" az aks nodepool show --resource-group=${resource-group} --cluster-name=${cluster} --name=${node-pool} --query nodeImageVersion -o tsv
+      evidence "Taints" az aks nodepool show --resource-group=${resource-group} --cluster-name=${cluster} --name=${node-pool} --query nodeTaints -o tsv
+      section "Nodes of the pool as Kubernetes sees them (context ${CTX})"
+      evidence "Nodes" ctpl '{{range .items}}{{.metadata.name}}: {{range .status.conditions}}{{if eq .type "Ready"}}Ready={{.status}}{{end}}{{end}} {{.status.nodeInfo.kubeletVersion}}{{"\n"}}{{end}}' nodes --selector=kubernetes.azure.com/agentpool=${node-pool}
+      wcheck "Every node of the pool is Ready" empty "" 15 "These nodes are not Ready." "describe-node get-node-conditions" ctpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' nodes --selector=kubernetes.azure.com/agentpool=${node-pool}
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo --node-pool nodepool1", "--resource-group rg-demo --cluster aks-demo --node-pool nodepool1 --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-aks-node-pools, get-aks-node-pool-capacity, get-node-status, get-not-ready-nodes]
+
+  get-aks-node-pool-capacity:
+    p: Show how many nodes and pods each node pool can hold and how the cluster autoscaler is set.
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    b: |
+      require resource-group cluster
+      az aks nodepool list --resource-group=${resource-group} --cluster-name=${cluster} --query [].{name:name,vmSize:vmSize,nodes:count,minNodes:minCount,maxNodes:maxCount,autoscale:enableAutoScaling,maxPodsPerNode:maxPods,osDiskGB:osDiskSizeGb,zones:availabilityZones}
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "KEDA scales pods; the cluster autoscaler adds nodes when pods no longer fit. maxNodes is the ceiling for that.", "For the CPU and memory actually free see get-cluster-capacity."]
+    rel: [get-aks-node-pools, get-cluster-capacity, get-cluster-pod-capacity, get-node-capacity]
+
+  # ------------------------------------------------------------ network
+  get-aks-network-profile:
+    p: Show the network settings of an AKS cluster (plugin, policy engine, address ranges, outbound type).
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    b: |
+      require resource-group cluster
+      az aks show --resource-group=${resource-group} --name=${cluster} --query networkProfile.{plugin:networkPlugin,pluginMode:networkPluginMode,dataplane:networkDataplane,networkPolicy:networkPolicy,podCidr:podCidr,serviceCidr:serviceCidr,dnsServiceIp:dnsServiceIp,loadBalancerSku:loadBalancerSku,outboundType:outboundType}
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "An empty networkPolicy means NetworkPolicy objects are stored but NOT enforced. Enforcement needs azure, calico or cilium.", "outboundType loadBalancer gives nodes a public outbound address; userDefinedRouting and managedNATGateway are common in locked-down networks."]
+    rel: [check-network-policy, get-aks-loadbalancers, check-aks-private-cluster, get-cluster-network-info]
+
+  get-aks-loadbalancers:
+    p: List the Azure load balancers of an AKS cluster and the Kubernetes Services that use them.
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      let noderg = az aks show --resource-group=${resource-group} --name=${cluster} --query nodeResourceGroup -o tsv
+      report "AKS load balancers"
+      field "Cluster" "${resource-group}/${cluster}"
+      field "Node resource group" "${noderg}"
+      evidence "Azure load balancers (name, SKU)" az network lb list --resource-group=${noderg} --query [].[name,sku.name] -o tsv
+      section "Kubernetes Services of type LoadBalancer (context ${CTX})"
+      evidence "Services" ctpl @lb-services services --all-namespaces
+      infoline "'kubernetes' is the public load balancer; 'kubernetes-internal' appears when a Service asks for an internal one (annotation service.beta.kubernetes.io/azure-load-balancer-internal: true)."
+      infoline "Each public LoadBalancer Service gets its own public IP address, which is billed."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-aks-public-ips, check-loadbalancer-status, check-public-services, get-ingress-gateway-status]
+
+  get-aks-public-ips:
+    p: List the public IP addresses in the node resource group of an AKS cluster.
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    b: |
+      require resource-group cluster
+      let noderg = az aks show --resource-group=${resource-group} --name=${cluster} --query nodeResourceGroup -o tsv
+      az network public-ip list --resource-group=${noderg} --query [].{name:name,address:ipAddress,sku:sku.name,allocation:publicIPAllocationMethod,zones:zones,dnsName:dnsSettings.fqdn}
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "Addresses created by Kubernetes Services are deleted with the Service. A fixed address must be created in your own resource group and referenced by the Service.", "Public IP addresses are billed while they exist."]
+    rel: [get-aks-loadbalancers, get-service-external-ip, check-public-services]
+
+  # ------------------------------------------------------------ identity
+  get-aks-managed-identity:
+    p: Show the managed identities of an AKS cluster (control plane and kubelet).
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      lreport "AKS managed identities"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "Control plane identity type" az aks show --resource-group=${resource-group} --name=${cluster} --query identity.type -o tsv
+      show "Control plane principal ID (system-assigned)" az aks show --resource-group=${resource-group} --name=${cluster} --query identity.principalId -o tsv
+      show "Kubelet identity client ID" az aks show --resource-group=${resource-group} --name=${cluster} --query identityProfile.kubeletidentity.clientId -o tsv
+      show "Kubelet identity object ID" az aks show --resource-group=${resource-group} --name=${cluster} --query identityProfile.kubeletidentity.objectId -o tsv
+      show "Kubelet identity resource" az aks show --resource-group=${resource-group} --name=${cluster} --query identityProfile.kubeletidentity.resourceId -o tsv
+      section "Which identity does what"
+      infoline "Control plane identity: used by AKS itself to manage load balancers, disks and network resources."
+      infoline "Kubelet identity: used by the nodes to pull images. It needs the AcrPull role on your registry (check-aks-acr-integration)."
+      infoline "Workload identity: lets ONE application act as its own Azure identity through its ServiceAccount (check-aks-workload-identity). Prefer it to sharing the kubelet identity."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "IDs are identifiers, not secrets. Role assignments are not listed or changed by this script."]
+    rel: [check-aks-workload-identity, check-aks-acr-integration, get-aks-oidc-issuer, check-aks-azure-rbac]
+
+  get-aks-oidc-issuer:
+    p: Show whether the OIDC issuer of an AKS cluster is enabled and its address.
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    b: |
+      require resource-group cluster
+      az aks show --resource-group=${resource-group} --name=${cluster} --query oidcIssuerProfile.{enabled:enabled,issuerUrl:issuerUrl}
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "This is the issuer of Kubernetes SERVICE ACCOUNT tokens, used by Azure workload identity. It has nothing to do with the Keycloak issuer that signs the users' login tokens."]
+    rel: [check-aks-workload-identity, get-aks-managed-identity, check-oidc-issuer]
+
+  check-aks-workload-identity:
+    p: Check whether Azure workload identity is enabled and which ServiceAccounts use it.
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "AKS workload identity check"
+      field "Cluster" "${resource-group}/${cluster}"
+      wcheck "The OIDC issuer is enabled" eq "true" 8 "Workload identity needs the cluster's OIDC issuer." "get-aks-oidc-issuer" az aks show --resource-group=${resource-group} --name=${cluster} --query oidcIssuerProfile.enabled -o tsv
+      wcheck "Workload identity is enabled" eq "true" 8 "The workload identity add-on is off. Pods cannot exchange their ServiceAccount token for an Azure token." "get-aks-addons" az aks show --resource-group=${resource-group} --name=${cluster} --query securityProfile.workloadIdentity.enabled -o tsv
+      show "Issuer URL" az aks show --resource-group=${resource-group} --name=${cluster} --query oidcIssuerProfile.issuerUrl -o tsv
+      section "In the cluster (context ${CTX})"
+      evidence "Workload identity webhook" ktpl @ready-lines get deployments --namespace=kube-system --selector=azure-workload-identity.io/system=true
+      evidence "ServiceAccounts linked to an Azure identity" ktpl @wi-accounts get serviceaccounts --all-namespaces
+      infoline "A pod uses workload identity when its ServiceAccount carries the annotation azure.workload.identity/client-id AND the pod has the label azure.workload.identity/use: 'true'."
+      infoline "The Azure side (a federated credential on the managed identity) is created by your platform team; this toolkit does not create identities or role assignments."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-aks-oidc-issuer, get-aks-managed-identity, check-keyvault-integration, get-service-accounts]
+
+  check-aks-azure-rbac:
+    p: Show how an AKS cluster signs users in and authorizes them (Entra ID, Azure RBAC, Kubernetes RBAC, local accounts).
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      lreport "AKS authentication and authorization"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "Kubernetes RBAC enabled" az aks show --resource-group=${resource-group} --name=${cluster} --query enableRbac -o tsv
+      show "Microsoft Entra ID integration (managed)" az aks show --resource-group=${resource-group} --name=${cluster} --query aadProfile.managed -o tsv
+      show "Azure RBAC for Kubernetes authorization" az aks show --resource-group=${resource-group} --name=${cluster} --query aadProfile.enableAzureRbac -o tsv
+      show "Cluster admin groups (object IDs)" az aks show --resource-group=${resource-group} --name=${cluster} --query aadProfile.adminGroupObjectIDs -o tsv
+      show "Local accounts disabled" az aks show --resource-group=${resource-group} --name=${cluster} --query disableLocalAccounts -o tsv
+      section "How the pieces fit"
+      infoline "Authentication (who are you): Microsoft Entra ID through kubelogin, or a local client certificate when local accounts are allowed."
+      infoline "Authorization (what may you do): Kubernetes RBAC (Roles and RoleBindings inside the cluster) and, when enabled, Azure RBAC (role assignments in Azure such as 'Azure Kubernetes Service RBAC Reader'). Access is granted when EITHER allows it."
+      infoline "With Entra ID, the user and group names in RoleBindings are object IDs, not display names."
+      infoline "None of this controls the demo applications. Their users and roles live in Keycloak."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "Role assignments are not listed or changed here."]
+    rel: [check-current-user, convert-aks-kubeconfig, get-role-bindings, check-user-permission]
+
+  # ------------------------------------------------------------ add-ons
+  get-aks-addons:
+    p: List the add-ons and managed features that are enabled on an AKS cluster.
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      lreport "AKS add-ons and managed features"
+      field "Cluster" "${resource-group}/${cluster}"
+      evidence "Add-ons" az aks addon list --resource-group=${resource-group} --name=${cluster} --query [].[name,enabled] -o tsv
+      show "Istio service mesh add-on" az aks show --resource-group=${resource-group} --name=${cluster} --query serviceMeshProfile.mode -o tsv
+      show "Istio revisions" az aks show --resource-group=${resource-group} --name=${cluster} --query serviceMeshProfile.istio.revisions -o tsv
+      show "KEDA add-on" az aks show --resource-group=${resource-group} --name=${cluster} --query workloadAutoScalerProfile.keda.enabled -o tsv
+      show "Vertical Pod Autoscaler add-on" az aks show --resource-group=${resource-group} --name=${cluster} --query workloadAutoScalerProfile.verticalPodAutoscaler.enabled -o tsv
+      show "Managed Prometheus (Azure Monitor metrics)" az aks show --resource-group=${resource-group} --name=${cluster} --query azureMonitorProfile.metrics.enabled -o tsv
+      show "Workload identity" az aks show --resource-group=${resource-group} --name=${cluster} --query securityProfile.workloadIdentity.enabled -o tsv
+      show "Azure Disk CSI driver" az aks show --resource-group=${resource-group} --name=${cluster} --query storageProfile.diskCsiDriver.enabled -o tsv
+      show "Azure Files CSI driver" az aks show --resource-group=${resource-group} --name=${cluster} --query storageProfile.fileCsiDriver.enabled -o tsv
+      show "Snapshot controller" az aks show --resource-group=${resource-group} --name=${cluster} --query storageProfile.snapshotController.enabled -o tsv
+      infoline "When AKS manages Istio or KEDA, the toolkit's install-istio-* and install-keda scripts refuse to install a second copy."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "Empty or 'None' values mean the feature is not enabled.", "Enabling an add-on is an Azure management operation (and can cost money); this toolkit does not do it."]
+    rel: [get-aks-istio-status, get-aks-keda-status, get-aks-monitoring-status, get-cluster-addons]
+
+  get-aks-monitoring-status:
+    p: Show whether managed Prometheus, Container insights and managed Grafana are connected to an AKS cluster.
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "AKS monitoring status"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "Managed Prometheus (Azure Monitor metrics add-on)" az aks show --resource-group=${resource-group} --name=${cluster} --query azureMonitorProfile.metrics.enabled -o tsv
+      show "Container insights (logs add-on)" az aks show --resource-group=${resource-group} --name=${cluster} --query addonProfiles.omsagent.enabled -o tsv
+      show "Log Analytics workspace" az aks show --resource-group=${resource-group} --name=${cluster} --query addonProfiles.omsagent.config.logAnalyticsWorkspaceResourceID -o tsv
+      section "In the cluster (context ${CTX})"
+      evidence "Azure Monitor agents (kube-system)" ktpl @ready-lines get daemonsets,deployments --namespace=kube-system --selector=rsName=ama-metrics
+      evidence "Container insights agents (kube-system)" ktpl @ready-lines get daemonsets,deployments --namespace=kube-system --selector=component=ama-logs-agent
+      show "In-cluster Prometheus installed by this toolkit" fn tk_component_state monitoring
+      section "Choosing"
+      infoline "Managed Prometheus and managed Grafana are Azure services billed by use; the in-cluster kube-prometheus-stack runs on your nodes. Use one of them for the demo dashboards, not both, unless you know why."
+      infoline "KEDA's Prometheus scaler needs a query address. For managed Prometheus that is the Azure Monitor workspace query endpoint with workload identity; for the in-cluster stack it is the Prometheus Service (get-prometheus-status)."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-prometheus-status, get-aks-addons, install-prometheus, create-scaled-object]
+
+  get-aks-istio-status:
+    p: Show whether AKS manages Istio on a cluster (the service mesh add-on) and how it is set up.
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    concept: istio
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "AKS-managed Istio status"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "Service mesh add-on mode" az aks show --resource-group=${resource-group} --name=${cluster} --query serviceMeshProfile.mode -o tsv
+      show "Installed revisions" az aks show --resource-group=${resource-group} --name=${cluster} --query serviceMeshProfile.istio.revisions -o tsv
+      evidence "Managed ingress gateways (mode, enabled)" az aks show --resource-group=${resource-group} --name=${cluster} --query serviceMeshProfile.istio.components.ingressGateways[].[mode,enabled] -o tsv
+      section "In the cluster (context ${CTX})"
+      show "Istio as the toolkit sees it" fn tk_component_state istio
+      evidence "Control plane (namespace aks-istio-system)" ktpl @ready-lines get deployments --namespace=aks-istio-system
+      evidence "Ingress gateways (namespace aks-istio-ingress)" ktpl @ready-lines get deployments --namespace=aks-istio-ingress
+      section "What this means for the toolkit"
+      infoline "Mode 'Istio': AKS owns the control plane. Do NOT install Istio with Helm as well - install-istio-base, install-istiod and install-istio-gateway refuse to run."
+      infoline "Label namespaces with istio.io/rev=asm-X-YY (the revision shown above); the plain istio-injection=enabled label does not work with the add-on."
+      infoline "Set ISTIO_NAMESPACE=aks-istio-system, ISTIO_GATEWAY_NAMESPACE=aks-istio-ingress and ISTIO_GATEWAY_SELECTOR in your aks profile (config/aks.env.example shows the values)."
+      infoline "Mesh-wide settings are changed through the ConfigMap istio-shared-configmap-REVISION, not through IstioOperator or Helm values."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "Mode 'Disabled' or an empty value means AKS does not manage Istio; the toolkit's Helm-based Istio scripts can then be used."]
+    rel: [get-istio-status, get-aks-addons, enable-istio-injection, install-istiod]
+
+  get-aks-keda-status:
+    p: Show whether AKS manages KEDA on a cluster (the KEDA add-on).
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    concept: keda
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "AKS-managed KEDA status"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "KEDA add-on enabled" az aks show --resource-group=${resource-group} --name=${cluster} --query workloadAutoScalerProfile.keda.enabled -o tsv
+      section "In the cluster (context ${CTX})"
+      show "KEDA as the toolkit sees it" fn tk_component_state keda
+      evidence "KEDA workloads in kube-system" ktpl @ready-lines get deployments --namespace=kube-system --selector=app.kubernetes.io/part-of=keda-operator
+      section "What this means for the toolkit"
+      infoline "When the add-on is enabled AKS owns KEDA: do NOT install it with Helm as well - install-keda refuses to run. Set KEDA_NAMESPACE=kube-system in your aks profile."
+      infoline "The add-on's KEDA version follows the AKS Kubernetes version and may be older than the version pinned in config/versions.yaml. Check get-keda-version before using newer scalers."
+      infoline "The KEDA HTTP add-on is NOT part of the AKS add-on; install-keda-http-addon can add it."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-keda-status, get-aks-addons, install-keda, get-keda-version]
+
+  get-aks-storage-classes:
+    p: List the storage classes of an AKS cluster and explain the built-in Azure ones.
+    traits: [nons, kube]
+    concept: storage
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "AKS storage classes"
+      evidence "Storage classes" ctpl @sc-azure storageclasses
+      section "The built-in classes"
+      infoline "managed-csi (default): Azure Disk, Standard SSD. One pod at a time (ReadWriteOnce). Good for PostgreSQL in the demo."
+      infoline "managed-csi-premium: Azure Disk, Premium SSD. Faster and more expensive; needs a VM size that supports premium disks."
+      infoline "azurefile-csi / azurefile-csi-premium: Azure Files. Many pods can mount it at once (ReadWriteMany). Not a good home for a database."
+      infoline "Reclaim policy Delete removes the Azure disk when the claim is deleted. Use a Retain class for data you must keep."
+      infoline "A disk lives in one availability zone. A pod using it can only run on a node in that zone."
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: [*ro, "Disks and file shares created through these classes are billed by Azure."]
+    rel: [get-storage-classes, check-aks-disk-csi, check-aks-file-csi, create-persistent-volume-claim]
+
+  check-aks-disk-csi:
+    p: Check that the Azure Disk CSI driver is enabled and running.
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    concept: storage
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "Azure Disk CSI check"
+      field "Cluster" "${resource-group}/${cluster}"
+      wcheck "The driver is enabled in the cluster profile" eq "true" 8 "AKS reports the Azure Disk CSI driver as disabled." "get-aks-addons" az aks show --resource-group=${resource-group} --name=${cluster} --query storageProfile.diskCsiDriver.enabled -o tsv
+      check "The CSIDriver object exists" ok "" 6 "Kubernetes has no driver named disk.csi.azure.com, so disk claims cannot be provisioned." "get-storage-classes" k get csidriver disk.csi.azure.com -o name
+      evidence "Driver pods on the nodes (kube-system)" ktpl @ready-lines get daemonsets --namespace=kube-system --selector=app=csi-azuredisk-node
+      check "A storage class uses the driver" nonempty "" 6 "No StorageClass points at disk.csi.azure.com." "get-aks-storage-classes" ctpl @sc-disk storageclasses
+      show "Snapshot controller enabled" az aks show --resource-group=${resource-group} --name=${cluster} --query storageProfile.snapshotController.enabled -o tsv
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-aks-storage-classes, check-aks-file-csi, diagnose-storage, get-volume-snapshots]
+
+  check-aks-file-csi:
+    p: Check that the Azure Files CSI driver is enabled and running.
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    concept: storage
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "Azure Files CSI check"
+      field "Cluster" "${resource-group}/${cluster}"
+      wcheck "The driver is enabled in the cluster profile" eq "true" 8 "AKS reports the Azure Files CSI driver as disabled." "get-aks-addons" az aks show --resource-group=${resource-group} --name=${cluster} --query storageProfile.fileCsiDriver.enabled -o tsv
+      check "The CSIDriver object exists" ok "" 6 "Kubernetes has no driver named file.csi.azure.com, so file-share claims cannot be provisioned." "get-storage-classes" k get csidriver file.csi.azure.com -o name
+      evidence "Driver pods on the nodes (kube-system)" ktpl @ready-lines get daemonsets --namespace=kube-system --selector=app=csi-azurefile-node
+      check "A storage class uses the driver" nonempty "" 6 "No StorageClass points at file.csi.azure.com." "get-aks-storage-classes" ctpl @sc-file storageclasses
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "Azure Files suits shared files (ReadWriteMany). In a private cluster the storage account may need a private endpoint."]
+    rel: [get-aks-storage-classes, check-aks-disk-csi, diagnose-storage]
+
+  # ------------------------------------------------------------ diagnostics
+  get-aks-diagnostics:
+    p: Show the last Azure operation on an AKS cluster and where its diagnostic logs are sent.
+    a: [*rg, *cl]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      let id = az aks show --resource-group=${resource-group} --name=${cluster} --query id -o tsv
+      lreport "AKS diagnostics"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "Provisioning state" az aks show --resource-group=${resource-group} --name=${cluster} --query provisioningState -o tsv
+      show "Power state" az aks show --resource-group=${resource-group} --name=${cluster} --query powerState.code -o tsv
+      evidence "Latest operation (name, status, start, end)" az aks operation show-latest --resource-group=${resource-group} --name=${cluster} --query [name,status,startTime,endTime] -o tsv
+      evidence "Diagnostic settings (name, workspace, storage account)" az monitor diagnostic-settings list --resource=${id} --query [].[name,workspaceId,storageAccountId] -o tsv
+      infoline "No diagnostic setting means control-plane logs (kube-apiserver, kube-audit, cluster-autoscaler) are not kept anywhere. Turning them on is an Azure management operation with storage costs."
+      infoline "For a deeper platform-side analysis open 'Diagnose and solve problems' on the cluster in the Azure portal."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [get-aks-activity-logs, get-aks-cluster-status, get-cluster-errors, generate-aks-report]
+
+  get-aks-activity-logs:
+    p: List recent Azure activity-log entries for an AKS cluster (who changed what and whether it worked).
+    a: [*rg, *cl, "since=1d|duration|How far back to look, for example 6h or 3d", "max=50|posint|Show at most this many entries"]
+    op: local
+    nokubectl: true
+    b: |
+      require resource-group cluster
+      let id = az aks show --resource-group=${resource-group} --name=${cluster} --query id -o tsv
+      az monitor activity-log list --resource-id=${id} --offset=${since} --max-events=${max} --query [].{time:eventTimestamp,operation:operationName.localizedValue,status:status.value,caller:caller}
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --since 3d --output json"]
+    noauto_ex: true
+    notes: [*ro, "The activity log records Azure management operations (scale, upgrade, start, stop). What happens INSIDE Kubernetes is in events and logs (get-cluster-events).", "--since accepts Azure's offset format: a number followed by h or d."]
+    rel: [get-aks-diagnostics, get-cluster-events, get-aks-cluster-status]
+
+  # ------------------------------------------------------------ container registry
+  list-acr-registries:
+    p: List the Azure Container Registries of the subscription.
+    a: ["resource-group=|azname|Only registries in this resource group"]
+    op: local
+    nokubectl: true
+    concept: acr
+    b: az acr list [--resource-group=${resource-group}] --query [].{name:name,loginServer:loginServer,sku:sku.name,resourceGroup:resourceGroup,location:location,adminUser:adminUserEnabled,publicAccess:publicNetworkAccess}
+    ex: ["", "--resource-group rg-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "adminUser true means a shared user name and password exist for the registry. Prefer identities and turn the admin user off."]
+    rel: [get-acr-info, check-acr-access, check-aks-acr-integration]
+
+  get-acr-info:
+    p: Show the main settings of one Azure Container Registry.
+    a: [*reg]
+    op: local
+    nokubectl: true
+    concept: acr
+    b: |
+      require registry
+      az acr show --name=${registry} --query {name:name,loginServer:loginServer,sku:sku.name,resourceGroup:resourceGroup,location:location,adminUser:adminUserEnabled,publicAccess:publicNetworkAccess,anonymousPull:anonymousPullEnabled,zoneRedundancy:zoneRedundancy,state:provisioningState}
+    ex: ["--registry myregistry", "--registry myregistry --output json"]
+    noauto_ex: true
+    notes: [*ro, "Images are addressed as LOGINSERVER/NAME:TAG, for example myregistry.azurecr.io/java-api-server:1.0.0."]
+    rel: [list-acr-registries, list-acr-repositories, check-acr-access, login-acr]
+
+  login-acr:
+    p: Sign Docker in to an Azure Container Registry with your Azure CLI identity.
+    a: [*reg]
+    op: local
+    nokubectl: true
+    concept: acr
+    fmt: text
+    b: |
+      require registry
+      run az acr login --name=${registry} [--subscription=${subscription}] --only-show-errors
+      note "Docker is signed in to ${registry}.azurecr.io for about three hours. No password was typed or stored by this script."
+    ex: ["--registry myregistry"]
+    noauto_ex: true
+    deps: [az, docker]
+    notes: ["Uses a short-lived token from your Azure sign-in; the registry admin password is never needed.", "Docker must be running. On a machine without Docker use build-acr-image (builds in Azure) instead.", "You need the AcrPush role to push and AcrPull to pull."]
+    rel: [push-acr-image, check-acr-access, azure-login, push-docker-image]
+
+  check-acr-access:
+    p: Check that an Azure Container Registry exists, is healthy and that you can read from it.
+    a: [*reg]
+    op: local
+    nokubectl: true
+    concept: acr
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require registry
+      lreport "Azure Container Registry access check"
+      field "Registry" "${registry}"
+      check "The Azure CLI is signed in" ok "" 10 "No valid Azure session. Run azure-login." "azure-login" az account show --query name -o tsv
+      check "The registry exists and you may see it" ok "" 6 "The registry was not found in this subscription, or you have no Reader access." "list-acr-registries" az acr show --name=${registry} --query loginServer -o tsv
+      show "Login server" az acr show --name=${registry} --query loginServer -o tsv
+      show "Public network access" az acr show --name=${registry} --query publicNetworkAccess -o tsv
+      check "You can list repositories (pull access)" ok "" 5 "Listing repositories failed. You need the AcrPull role (or Reader plus AcrPull), and network access when the registry is private." "check-aks-acr-integration get-acr-info" az acr repository list --name=${registry} --top=1 -o tsv
+      wcheck "The registry admin user is disabled" eq "false" 8 "A shared admin user name and password are enabled. Identities (AcrPull, AcrPush) are safer." "get-acr-info" az acr show --name=${registry} --query adminUserEnabled -o tsv
+      endreport
+    ex: ["--registry myregistry", "--registry myregistry --output json"]
+    noauto_ex: true
+    notes: [*ro, "Whether the CLUSTER can pull from the registry is a different question: see check-aks-acr-integration."]
+    rel: [check-aks-acr-integration, login-acr, list-acr-repositories, check-registry-access]
+
+  check-aks-acr-integration:
+    p: Check that an AKS cluster can pull images from an Azure Container Registry.
+    a: [*rg, *cl, *reg]
+    op: local
+    nokubectl: true
+    concept: acr
+    fmt: text
+    b: |
+      require resource-group cluster registry
+      note "Asking AKS to test the path from its nodes to ${registry}.azurecr.io (DNS, network, kubelet identity, AcrPull role)."
+      run az aks check-acr --resource-group=${resource-group} --name=${cluster} --acr=${registry}.azurecr.io [--subscription=${subscription}] --only-show-errors
+      note "If the role check fails, the registry must be attached by an administrator: az aks update --attach-acr (a role assignment; this toolkit does not create it)."
+    ex: ["--resource-group rg-demo --cluster aks-demo --registry myregistry"]
+    noauto_ex: true
+    deps: [az, kubectl]
+    x: "A node that wants to pull an image is like a delivery driver at the warehouse gate: the gate must be findable (DNS), reachable (network), and the driver needs a pass (the kubelet identity with the AcrPull role). This script lets AKS test all three from inside the cluster."
+    notes: ["'az aks check-acr' runs a short-lived checking pod in the cluster and removes it again. It needs kubectl access to the cluster.", "Attaching a registry is a role assignment in Azure and is deliberately left to an explicit administrator action."]
+    rel: [check-acr-access, diagnose-image-pull, get-aks-managed-identity, create-registry-secret]
+
+  build-acr-image:
+    p: Build a container image inside Azure Container Registry (no local Docker needed) and store it there.
+    a:
+      - *reg
+      - image+
+      - tag+
+      - "file=Dockerfile|str|Dockerfile, relative to the context folder"
+      - "context=.|dir|Build context folder to upload"
+      - "target-platform|str|Target platform, for example linux/amd64"
+      - "build-arg*|kv|Build argument, KEY=VALUE (repeatable; never for secrets)"
+    traits: [nons, az, confirm]
+    op: change
+    nokubectl: true
+    concept: acr
+    fmt: text
+    b: |
+      require registry
+      if tag == latest
+        fail 2 "The tag 'latest' is not a version. Give a fixed tag such as 1.0.0."
+      end
+      banner "Build ${image}:${tag} in Azure Container Registry '${registry}' (ACR Tasks)"
+      note "COST NOTICE: ACR Tasks bills build time per second, and the image uses registry storage."
+      note "The context folder '${context}' is uploaded to Azure. Check that it contains no secrets (.dockerignore)."
+      confirm "Upload '${context}' and run a billable build in registry '${registry}'?"
+      if dry-run
+        note "DRY RUN: would run: az acr build --registry ${registry} --image ${image}:${tag} --file ${file} ${context}"
+      else
+        run az acr build --registry=${registry} --image=${image}:${tag} --file=${file} [--platform=${target-platform}] *build-arg:--build-arg=${_} [--subscription=${subscription}] --only-show-errors ${context}
+        note "Built and stored ${registry}.azurecr.io/${image}:${tag}."
+      end
+    ex:
+      - "--registry myregistry --image grocery-api --tag 1.0.0 --file Dockerfile"
+      - "--registry myregistry --image java-api-server --tag 1.0.0 --context ./applications/java-api-server --dry-run"
+    noauto_ex: true
+    deps: [az]
+    notes:
+      - "This operation can create Azure charges (build minutes and storage). It asks for confirmation, or needs --yes."
+      - "You need the Contributor or AcrPush role plus permission to run tasks on the registry."
+      - "Build arguments are stored in the image history; never pass secrets with --build-arg."
+    rel: [push-acr-image, build-docker-image, list-acr-tags, build-java-docker-image]
+
+  push-acr-image:
+    p: Push a locally built image to an Azure Container Registry (signs Docker in first).
+    a: [*reg, image+, tag+, dry-run]
+    op: local
+    nokubectl: true
+    concept: acr
+    fmt: text
+    b: |
+      require registry
+      if tag == latest
+        fail 2 "Refusing to push the tag 'latest'. Push a fixed version tag."
+      end
+      if dry-run
+        note "DRY RUN: would run: az acr login --name ${registry}"
+        note "DRY RUN: would run: docker tag ${image}:${tag} ${registry}.azurecr.io/${image}:${tag}"
+        note "DRY RUN: would run: docker push ${registry}.azurecr.io/${image}:${tag}"
+      else
+        run az acr login --name=${registry} [--subscription=${subscription}] --only-show-errors
+        run docker tag ${image}:${tag} ${registry}.azurecr.io/${image}:${tag}
+        run docker push ${registry}.azurecr.io/${image}:${tag}
+        note "Pushed ${registry}.azurecr.io/${image}:${tag}."
+      end
+    ex: ["--registry myregistry --image java-api-server --tag 1.0.0", "--registry myregistry --image java-api-server --tag 1.0.0 --dry-run"]
+    noauto_ex: true
+    deps: [az, docker]
+    notes: ["The local image NAME:TAG must exist (build-docker-image or build-java-docker-image).", "Build for the architecture of the AKS nodes (usually linux/amd64).", "Stored images use registry storage, which is billed."]
+    rel: [login-acr, build-acr-image, list-acr-tags, check-aks-acr-integration]
+
+  list-acr-repositories:
+    p: List the image repositories of an Azure Container Registry.
+    a: [*reg, "max=100|posint|Show at most this many repositories"]
+    op: local
+    nokubectl: true
+    concept: acr
+    b: |
+      require registry
+      az acr repository list --name=${registry} --top=${max}
+    ex: ["--registry myregistry", "--registry myregistry --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [list-acr-tags, get-acr-info, check-acr-access]
+
+  list-acr-tags:
+    p: List the tags of one image repository in an Azure Container Registry, newest first.
+    a: [*reg, "image+|str|Repository name, for example java-api-server", "max=20|posint|Show at most this many tags"]
+    op: local
+    nokubectl: true
+    concept: acr
+    b: |
+      require registry
+      az acr repository show-tags --name=${registry} --repository=${image} --orderby=time_desc --top=${max}
+    ex: ["--registry myregistry --image java-api-server", "--registry myregistry --image java-api-server --max 5 --output json"]
+    noauto_ex: true
+    notes: [*ro]
+    rel: [list-acr-repositories, get-image-digest, push-acr-image]
+
+  # ------------------------------------------------------------ key vault
+  get-azure-keyvault-info:
+    p: Show the main settings of an Azure Key Vault (never its secrets).
+    a: [*kv]
+    op: local
+    nokubectl: true
+    concept: keyvault
+    b: |
+      require key-vault
+      az keyvault show --name=${key-vault} --query {name:name,vaultUri:properties.vaultUri,location:location,resourceGroup:resourceGroup,rbacAuthorization:properties.enableRbacAuthorization,softDelete:properties.enableSoftDelete,purgeProtection:properties.enablePurgeProtection,publicAccess:properties.publicNetworkAccess,tenantId:properties.tenantId}
+    ex: ["--key-vault kv-demo", "--key-vault kv-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "Only settings are shown. This toolkit never reads or prints the values of Key Vault secrets."]
+    rel: [check-keyvault-integration, check-aks-workload-identity, install-external-secrets]
+
+  check-keyvault-integration:
+    p: Check whether an AKS cluster can use Azure Key Vault through the Secrets Store CSI driver.
+    a: [*rg, *cl, *kv]
+    traits: [nons, az, kube]
+    concept: keyvault
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "Azure Key Vault integration check"
+      field "Cluster" "${resource-group}/${cluster}"
+      wcheck "The Key Vault secrets provider add-on is enabled" eq "true" 8 "The add-on azure-keyvault-secrets-provider is not enabled on the cluster. Enabling it is an Azure management operation." "get-aks-addons" az aks show --resource-group=${resource-group} --name=${cluster} --query addonProfiles.azureKeyvaultSecretsProvider.enabled -o tsv
+      show "Secret rotation enabled" az aks show --resource-group=${resource-group} --name=${cluster} --query addonProfiles.azureKeyvaultSecretsProvider.config.enableSecretRotation -o tsv
+      wcheck "Workload identity is enabled (recommended way to reach the vault)" eq "true" 8 "Without workload identity pods must use the add-on's own identity, which every pod then shares." "check-aks-workload-identity" az aks show --resource-group=${resource-group} --name=${cluster} --query securityProfile.workloadIdentity.enabled -o tsv
+      if key-vault
+        field "Key Vault" "${key-vault}"
+        check "The vault exists and you may see it" ok "" 6 "The vault was not found, or you have no Reader access to it." "get-azure-keyvault-info" az keyvault show --name=${key-vault} --query properties.vaultUri -o tsv
+        show "Vault uses Azure RBAC" az keyvault show --name=${key-vault} --query properties.enableRbacAuthorization -o tsv
+        show "Vault public network access" az keyvault show --name=${key-vault} --query properties.publicNetworkAccess -o tsv
+      end
+      section "In the cluster (context ${CTX})"
+      check "The SecretProviderClass CRD exists" ok "" 6 "The Secrets Store CSI driver is not installed in the cluster." "get-cluster-crds" k get crd secretproviderclasses.secrets-store.csi.x-k8s.io -o name
+      evidence "CSI driver pods (kube-system)" ktpl @ready-lines get daemonsets --namespace=kube-system --selector=app=secrets-store-csi-driver
+      evidence "Azure provider pods (kube-system)" ktpl @ready-lines get daemonsets --namespace=kube-system --selector=app=secrets-store-provider-azure
+      evidence "SecretProviderClass objects" ktpl @spc-lines get secretproviderclasses.secrets-store.csi.x-k8s.io --all-namespaces
+      infoline "The identity that reads the vault needs the role 'Key Vault Secrets User' (RBAC vaults) or a get/list access policy. Role assignments are made by an administrator, not by this toolkit."
+      infoline "Secrets mounted this way live in the pod's memory file system. They become Kubernetes Secrets only if the SecretProviderClass asks for it (secretObjects)."
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo --key-vault kv-demo", "--resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, "Secret values are never read."]
+    rel: [get-azure-keyvault-info, check-aks-workload-identity, install-keyvault-csi-provider, install-external-secrets]
+
+  # ------------------------------------------------------------ report
+  generate-aks-report:
+    p: Produce one report about an AKS cluster (Azure settings, add-ons, identity, network and the view from kubectl).
+    a: [*rg, *cl]
+    traits: [nons, az, kube]
+    concept: report
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require resource-group cluster
+      report "AKS cluster report"
+      field "Cluster" "${resource-group}/${cluster}"
+      show "Subscription" az account show --query name -o tsv
+      section "Cluster"
+      check "Azure reports the cluster as Succeeded" eq "Succeeded" 15 "The last Azure operation did not succeed." "get-aks-diagnostics" az aks show --resource-group=${resource-group} --name=${cluster} --query provisioningState -o tsv
+      check "The cluster is powered on" eq "Running" 15 "The cluster is stopped." "get-aks-cluster-info" az aks show --resource-group=${resource-group} --name=${cluster} --query powerState.code -o tsv
+      show "Region" az aks show --resource-group=${resource-group} --name=${cluster} --query location -o tsv
+      show "Kubernetes version" az aks show --resource-group=${resource-group} --name=${cluster} --query kubernetesVersion -o tsv
+      show "Pricing tier" az aks show --resource-group=${resource-group} --name=${cluster} --query sku.tier -o tsv
+      show "Upgrade channel" az aks show --resource-group=${resource-group} --name=${cluster} --query autoUpgradeProfile.upgradeChannel -o tsv
+      section "Node pools"
+      evidence "name, mode, VM size, nodes, autoscale, min, max, version" az aks nodepool list --resource-group=${resource-group} --cluster-name=${cluster} --query [].[name,mode,vmSize,count,enableAutoScaling,minCount,maxCount,orchestratorVersion] -o tsv
+      section "Access"
+      show "Private cluster" az aks show --resource-group=${resource-group} --name=${cluster} --query apiServerAccessProfile.enablePrivateCluster -o tsv
+      show "Microsoft Entra ID integration" az aks show --resource-group=${resource-group} --name=${cluster} --query aadProfile.managed -o tsv
+      show "Azure RBAC for Kubernetes" az aks show --resource-group=${resource-group} --name=${cluster} --query aadProfile.enableAzureRbac -o tsv
+      wcheck "Local accounts are disabled" eq "true" 8 "A local administrator certificate can be fetched with --admin, bypassing Entra ID sign-in." "check-aks-azure-rbac" az aks show --resource-group=${resource-group} --name=${cluster} --query disableLocalAccounts -o tsv
+      section "Network"
+      show "Network plugin" az aks show --resource-group=${resource-group} --name=${cluster} --query networkProfile.networkPlugin -o tsv
+      wcheck "A network policy engine is configured" nonempty "" 8 "NetworkPolicy objects are not enforced on this cluster." "get-aks-network-profile check-network-policy" grepv ^none$ az aks show --resource-group=${resource-group} --name=${cluster} --query networkProfile.networkPolicy -o tsv
+      show "Outbound type" az aks show --resource-group=${resource-group} --name=${cluster} --query networkProfile.outboundType -o tsv
+      section "Identity"
+      show "OIDC issuer enabled" az aks show --resource-group=${resource-group} --name=${cluster} --query oidcIssuerProfile.enabled -o tsv
+      show "Workload identity enabled" az aks show --resource-group=${resource-group} --name=${cluster} --query securityProfile.workloadIdentity.enabled -o tsv
+      section "Managed components"
+      show "Istio add-on" az aks show --resource-group=${resource-group} --name=${cluster} --query serviceMeshProfile.mode -o tsv
+      show "KEDA add-on" az aks show --resource-group=${resource-group} --name=${cluster} --query workloadAutoScalerProfile.keda.enabled -o tsv
+      show "Managed Prometheus" az aks show --resource-group=${resource-group} --name=${cluster} --query azureMonitorProfile.metrics.enabled -o tsv
+      show "Key Vault secrets provider" az aks show --resource-group=${resource-group} --name=${cluster} --query addonProfiles.azureKeyvaultSecretsProvider.enabled -o tsv
+      section "From kubectl (context ${CTX})"
+      check "The API server answers" ok "" 4 "kubectl could not reach the cluster with the current context." "check-aks-connectivity get-aks-credentials" k get --raw=/readyz
+      stat "Nodes" nodes count ctpl @names nodes
+      stat "Namespaces" namespaces count ctpl @names namespaces
+      show "Istio" fn tk_component_state istio
+      show "KEDA" fn tk_component_state keda
+      show "Keycloak" fn tk_component_state keycloak
+      show "PostgreSQL" fn tk_component_state postgresql
+      show "Monitoring" fn tk_component_state monitoring
+      evidence "LoadBalancer Services" ctpl @lb-services services --all-namespaces
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--resource-group rg-demo --cluster aks-demo --output html --output-file ./output/aks-report.html", "--subscription Development --resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    notes: [*ro, *loginnote, "The kubectl part uses your CURRENT context. Make sure it points at the same cluster (get-current-context)."]
+    rel: [get-aks-cluster-info, get-aks-addons, generate-cluster-report, generate-security-report]

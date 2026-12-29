@@ -1,0 +1,4 @@
+mtls	The namespace requires mutual TLS and the workloads have sidecars	FAIL	exit code 15, see output/test-results/mtls/01-verify-mtls.log
+mtls	A call from inside the mesh is accepted	NOT RUN	the part under test was not found (not installed, or another namespace), see output/test-results/mtls/02-test-mtls-success.log
+mtls	A call without a mesh identity is rejected	NOT RUN	the part under test was not found (not installed, or another namespace), see output/test-results/mtls/03-test-mtls-rejection.log
+mtls	Java mutual TLS: a trusted client is accepted, an unknown or missing certificate and a wrong server are rejected	PASS	

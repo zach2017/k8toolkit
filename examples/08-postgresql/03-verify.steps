@@ -1,0 +1,13 @@
+# example: 08-postgresql
+# step: 03-verify
+# title: Verify
+# about: Confirms that the setup of the example "postgresql for keycloak" is in place. Reads only.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+get-postgresql-status
+check-postgresql-readiness
+get-postgresql-storage

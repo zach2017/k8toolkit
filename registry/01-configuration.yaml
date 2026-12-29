@@ -1,0 +1,103 @@
+category: 01-configuration
+title: Configuration Profiles
+concept: config
+doc: docs/04-Configuration-Profiles.md
+fmt: ""
+about: |
+  Profiles hold the settings of one environment (kind, docker-desktop, aks,
+  generic, onprem, airgap). Precedence, highest first: command-line arguments,
+  environment variables (TK_<KEY>, then <KEY>), the selected profile file,
+  config/defaults.env. Values that look like credentials are masked when shown.
+docs:
+  - https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+tasks:
+  list-config-profiles:
+    p: List the configuration profiles and show which one is active.
+    op: local
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: table "PROFILE,STATE,DESCRIPTION" fn tk_config_profiles
+    perms: ["None in the cluster."]
+    rel: [select-config-profile, initialize-config, display-config]
+
+  initialize-config:
+    p: Create your own profile files (config/NAME.env) from the examples.
+    op: local
+    a: ["name|name|Only this profile (default: all)", "force!|Overwrite an existing profile file", dry-run]
+    b: config-init
+    x: "A configuration profile is like the opening-day checklist for one store. The toolkit ships example checklists; this script makes your own copies so you can fill in your store's details. Your copies are ignored by Git, so they are never committed by accident."
+    ex: ["", "--name aks", "--name kind --force --dry-run"]
+    noauto_ex: true
+    perms: ["None in the cluster. Writes files in the config folder."]
+    notes: ["Existing files are kept unless --force is given.", "New files get owner-only permissions on Linux and macOS."]
+    rel: [select-config-profile, validate-config, display-config]
+
+  select-config-profile:
+    p: Remember a profile as the default for later commands on this computer.
+    op: local
+    a: ["name+|name|Profile to make active (kind, docker-desktop, aks, generic, onprem, airgap)", dry-run]
+    b: config-select ${name}
+    ex: ["--name kind", "--name aks --dry-run"]
+    noauto_ex: true
+    perms: ["None in the cluster. Writes config/.active-profile."]
+    notes: ["This does not change your kubeconfig. The Kubernetes context is only changed by switch-context.", "--profile on the command line and the TK_PROFILE variable still win over the remembered choice."]
+    rel: [list-config-profiles, display-config, switch-context]
+
+  display-config:
+    p: Show every effective setting with its value and where the value came from.
+    op: local
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      note "Profile: ${PROFILE}"
+      table "KEY,VALUE,SOURCE" fn tk_config_show
+    perms: ["None in the cluster."]
+    ex: ["--profile aks", "--profile kind --output json"]
+    notes: ["Values of keys that look like credentials (PASSWORD, SECRET, TOKEN, KEY) are shown as ********."]
+    rel: [get-config-value, validate-config, list-config-profiles]
+
+  get-config-value:
+    p: Print the effective value of one configuration key.
+    op: local
+    a: ["key+|name|Configuration key, for example KEYCLOAK_NAMESPACE", "show-secret!|Print a credential-like value instead of masking it"]
+    bash: |
+      tk_config_get "$OPT_KEY"
+    ps: |
+      Write-Output (Invoke-TkConfigGet @($Opt['key']))
+    ex: ["--key KEYCLOAK_NAMESPACE --profile kind"]
+    noauto_ex: true
+    perms: ["None in the cluster."]
+    rel: [display-config, validate-config]
+
+  validate-config:
+    p: Check the effective configuration for missing or invalid values.
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Configuration check"
+      field "Profile" "${PROFILE}"
+      check "PLATFORM is a known platform" ok "" 14 "PLATFORM must be one of docker-desktop, kind, aks, generic, onprem, airgap." "list-config-profiles" fn tk_config_check PLATFORM enum:docker-desktop,kind,aks,generic,onprem,airgap
+      check "ISTIO_NAMESPACE is a valid namespace name" ok "" 14 "Namespace names use lower-case letters, digits and dashes." "" fn tk_config_check ISTIO_NAMESPACE label
+      check "ISTIO_GATEWAY_NAMESPACE is a valid namespace name" ok "" 14 "Namespace names use lower-case letters, digits and dashes." "" fn tk_config_check ISTIO_GATEWAY_NAMESPACE label
+      check "KEYCLOAK_NAMESPACE is a valid namespace name" ok "" 14 "Namespace names use lower-case letters, digits and dashes." "" fn tk_config_check KEYCLOAK_NAMESPACE label
+      check "POSTGRES_NAMESPACE is a valid namespace name" ok "" 14 "Namespace names use lower-case letters, digits and dashes." "" fn tk_config_check POSTGRES_NAMESPACE label
+      check "KEDA_NAMESPACE is a valid namespace name" ok "" 14 "Namespace names use lower-case letters, digits and dashes." "" fn tk_config_check KEDA_NAMESPACE label
+      check "MONITORING_NAMESPACE is a valid namespace name" ok "" 14 "Namespace names use lower-case letters, digits and dashes." "" fn tk_config_check MONITORING_NAMESPACE label
+      check "KEYCLOAK_REALM is set" ok "" 14 "The realm name is needed by the Keycloak and SSO scripts." "" fn tk_config_check KEYCLOAK_REALM set
+      check "KEYCLOAK_HOST is a host name" ok "" 14 "Use a host name such as keycloak.demo.local (no scheme, no path)." "" fn tk_config_check KEYCLOAK_HOST host
+      check "APPLICATION_HOST is a host name" ok "" 14 "Use a host name such as app.demo.local." "" fn tk_config_check APPLICATION_HOST host
+      check "API_HOST is a host name" ok "" 14 "Use a host name such as api.demo.local." "" fn tk_config_check API_HOST host
+      check "MTLS_MODE is STRICT or PERMISSIVE" ok "" 14 "Istio PeerAuthentication modes used by the toolkit." "" fn tk_config_check MTLS_MODE enum:STRICT,PERMISSIVE
+      check "OUTPUT_FORMAT is a known format" ok "" 14 "Use table, text, json, yaml, csv, markdown or html." "" fn tk_config_check OUTPUT_FORMAT enum:table,text,json,yaml,csv,markdown,html
+      check "LOG_LEVEL is a known level" ok "" 14 "Use DEBUG, INFO, WARN or ERROR." "" fn tk_config_check LOG_LEVEL enum:DEBUG,INFO,WARN,ERROR
+      check "DEFAULT_TIMEOUT is a number of seconds" ok "" 14 "Use a whole number such as 300." "" fn tk_config_check DEFAULT_TIMEOUT int
+      wcheck "REGISTRY_HOST looks like a registry host" ok "" 14 "Use host[:port] without a scheme, for example localhost:5001." "check-registry-access" fn tk_config_check REGISTRY_HOST optional-host
+      if CFG.PLATFORM == aks
+        wcheck "AZURE_RESOURCE_GROUP is set" ok "" 14 "The AKS scripts need the resource group (or pass --resource-group every time)." "list-azure-resource-groups" fn tk_config_check AZURE_RESOURCE_GROUP set
+        wcheck "AZURE_AKS_CLUSTER is set" ok "" 14 "The AKS scripts need the cluster name (or pass --cluster every time)." "list-aks-clusters" fn tk_config_check AZURE_AKS_CLUSTER set
+      end
+      if CFG.PLATFORM == airgap
+        wcheck "REGISTRY_HOST is set for the air-gapped profile" ok "" 14 "An internal registry is required when the cluster cannot reach the Internet." "check-internal-registry" fn tk_config_check REGISTRY_HOST set
+      end
+      endreport
+    perms: ["None in the cluster."]
+    ex: ["--profile kind", "--profile aks --output json"]
+    rel: [display-config, initialize-config, check-prerequisites]

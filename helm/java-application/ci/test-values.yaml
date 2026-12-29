@@ -1,0 +1,6 @@
+# Values used only by the chart tests (run-helm-tests): the chart refuses to
+# render without an image, so the tests name one. Nothing is deployed with
+# this file.
+image:
+  repository: registry.example.com/java-api-server
+  tag: "1.0.0"

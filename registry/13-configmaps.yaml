@@ -1,0 +1,118 @@
+category: 13-configmaps
+title: ConfigMaps
+concept: configmap
+doc: docs/02-Kubernetes-Basics.md
+about: |
+  List, show, create, update, export and delete ConfigMaps. A ConfigMap holds
+  ordinary settings (not passwords) that pods read as environment variables or
+  files.
+docs:
+  - https://kubernetes.io/docs/concepts/configuration/configmap/
+  - https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/
+
+tpl:
+  cm-patch: |
+    data:
+      %{k}: %{v|q}                    #*data
+      %{item}: null                   #*remove-key
+  cm-export: '{{"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: "}}{{.metadata.name}}{{"\n  namespace: "}}{{.metadata.namespace}}{{"\n"}}{{with .metadata.labels}}{{"  labels:\n"}}{{range $k, $v := .}}{{"    "}}{{printf "%q" $k}}: {{printf "%q" $v}}{{"\n"}}{{end}}{{end}}{{with .data}}{{"data:\n"}}{{range $k, $v := .}}{{"  "}}{{printf "%q" $k}}: {{printf "%q" $v}}{{"\n"}}{{end}}{{end}}{{with .binaryData}}{{"binaryData:\n"}}{{range $k, $v := .}}{{"  "}}{{printf "%q" $k}}: {{printf "%q" $v}}{{"\n"}}{{end}}{{end}}'
+
+tasks:
+  get-configmaps:
+    p: List ConfigMaps with the names of their keys.
+    list: configmaps
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      KEYS: '={{range $k, $v := .data}}{{$k}} {{end}}{{range $k, $v := .binaryData}}{{$k}} {{end}}'
+      IMMUTABLE: .immutable
+      "AGE:age": .metadata.creationTimestamp
+    notes: ["Only key names are listed. Use describe-configmap to read the values."]
+    rel: [describe-configmap, create-configmap, export-configmap, get-secrets]
+
+  describe-configmap:
+    p: Show the keys and values of one ConfigMap.
+    a: ["configmap+|k8sname|ConfigMap name"]
+    b: kn describe configmap ${configmap}
+    notes: ["ConfigMaps are for non-secret settings, so values are shown. If you see a password here, move it to a Secret."]
+    rel: [get-configmaps, export-configmap, update-configmap]
+
+  create-configmap:
+    p: Create or update a ConfigMap from KEY=VALUE pairs given on the command line.
+    a: ["name+|k8sname|ConfigMap name", "data+*|kv|Setting to store, as KEY=VALUE (repeatable)"]
+    b: |
+      ensure "Create or update configmap/${name}" configmap ${name} *data:--from-literal=${_}
+      note "Pods read ConfigMap values at start-up. Restart the workload (restart-deployment) to pick up changes to environment variables."
+    ex: ["--namespace demo --name demo-config --data greeting=hello --data environment=demo", "--namespace demo --name demo-config --data greeting=hello --dry-run"]
+    noauto_ex: true
+    x: "A ConfigMap is the notice board in the staff room: opening hours, today's specials, which supplier to call. Everyone may read it. Things that must stay private, like the safe combination, do not belong on the notice board - they belong in a Secret."
+    notes: ["Running it again replaces the listed keys (kubectl apply).", "Never put passwords, tokens or keys in a ConfigMap. Use create-secret-from-file or create-secret-from-env."]
+    rel: [create-configmap-from-file, update-configmap, get-configmaps, create-secret-from-env]
+
+  create-configmap-from-file:
+    p: Create or update a ConfigMap from files (one key per file) or from an env file of KEY=VALUE lines.
+    a:
+      - "name+|k8sname|ConfigMap name"
+      - "file*|str|File to store, as PATH or KEY=PATH (repeatable; the key defaults to the file name)"
+      - "env-file|file|File with KEY=VALUE lines; each line becomes one key"
+    b: |
+      if !file and !env-file
+        fail 2 "Give --file PATH (repeatable) or --env-file FILE."
+      end
+      conflict file env-file
+      ensure "Create or update configmap/${name}" configmap ${name} *file:--from-file=${_} [--from-env-file=${env-file}]
+    ex: ["--namespace demo --name app-settings --file ./application.yaml", "--namespace demo --name app-settings --file config.yaml=./application-kind.yaml --dry-run", "--namespace demo --name app-env --env-file ./settings.env"]
+    noauto_ex: true
+    notes: ["A ConfigMap can hold at most 1 MiB.", "--file and --env-file cannot be combined (a kubectl rule)."]
+    rel: [create-configmap, update-configmap, export-configmap]
+
+  update-configmap:
+    p: Set or remove individual keys of an existing ConfigMap without touching the other keys.
+    a:
+      - "name+|k8sname|ConfigMap name"
+      - "data*|kv|Key to set, as KEY=VALUE (repeatable)"
+      - "remove-key*|str|Key to remove (repeatable)"
+    b: |
+      if !data and !remove-key
+        fail 2 "Nothing to change. Give --data KEY=VALUE and/or --remove-key KEY."
+      end
+      if !ok kn get configmap ${name} -o name
+        fail 6 "ConfigMap '${name}' was not found in namespace '${NS}'. Create it with create-configmap."
+      end
+      render-to ${TMP}/cm-patch.yaml @cm-patch
+      mutate "Update configmap/${name}" patch configmap ${name} --type=merge --patch-file=${TMP}/cm-patch.yaml
+      note "Mounted files update by themselves within about a minute. Environment variables only change when the pods restart (restart-deployment)."
+    ex: ["--namespace demo --name demo-config --data greeting=hi --dry-run", "--namespace demo --name demo-config --data greeting=hi --remove-key obsolete"]
+    noauto_ex: true
+    notes: ["ConfigMaps created by Helm should be changed through the chart values, or the next upgrade reverts the change.", "An immutable ConfigMap cannot be changed; create a new one."]
+    rel: [create-configmap, describe-configmap, restart-deployment]
+
+  export-configmap:
+    p: Save one ConfigMap as a clean YAML file that can be applied to another namespace or cluster.
+    a: ["configmap+|k8sname|ConfigMap name", "file|path|File to write (default: output/configmap-NAME-TIMESTAMP.yaml)", force]
+    op: local
+    b: |
+      default file = ${OUT}/configmap-${configmap}-${STAMP}.yaml
+      save-to ${file} tpl @cm-export configmap ${configmap}
+    ex: ["--namespace demo --configmap demo-config", "--namespace demo --configmap demo-config --file ./backups/demo-config.yaml --force"]
+    noauto_ex: true
+    expect: ["The name of the file that was written. Cluster-specific fields (uid, resourceVersion, managedFields) are left out."]
+    notes: ["The namespace is written into the file. Edit it, or apply with another --namespace, to copy the ConfigMap elsewhere."]
+    rel: [get-configmaps, backup-configmaps, apply-deployment]
+
+  delete-configmap:
+    p: Delete a ConfigMap after confirmation, warning when pods still use it.
+    a: ["configmap+|k8sname|ConfigMap name"]
+    b: |
+      if !ok kn get configmap ${configmap} -o name
+        fail 6 "ConfigMap '${configmap}' was not found in namespace '${NS}'."
+      end
+      let? users = grep . tpl '{{range .items}}{{$n := .metadata.name}}{{$hit := false}}{{range .spec.volumes}}{{with .configMap}}{{if eq .name "${configmap}"}}{{$hit = true}}{{end}}{{end}}{{end}}{{range .spec.containers}}{{range .envFrom}}{{with .configMapRef}}{{if eq .name "${configmap}"}}{{$hit = true}}{{end}}{{end}}{{end}}{{range .env}}{{with .valueFrom}}{{with .configMapKeyRef}}{{if eq .name "${configmap}"}}{{$hit = true}}{{end}}{{end}}{{end}}{{end}}{{end}}{{if $hit}}{{$n}} {{end}}{{end}}' pods
+      if users
+        warn "These pods use the ConfigMap: ${users}. They keep running, but new or restarted pods will fail with CreateContainerConfigError or FailedMount."
+      end
+      destroy "Delete configmap/${configmap}" delete configmap ${configmap}
+    ex: ["--namespace demo --configmap demo-config --dry-run", "--namespace demo --configmap demo-config --yes"]
+    noauto_ex: true
+    downtime: possible
+    rel: [get-configmaps, export-configmap, delete-secret]

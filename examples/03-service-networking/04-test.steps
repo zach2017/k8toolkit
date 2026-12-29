@@ -1,0 +1,13 @@
+# example: 03-service-networking
+# step: 04-test
+# title: Test
+# about: Exercises the example "services, dns and network policies" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+check-dns-resolution {NS} --service hello-web
+check-service-connectivity {NS} --service hello-web --port 80
+check-network-policy {NS}

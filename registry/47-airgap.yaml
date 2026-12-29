@@ -1,0 +1,434 @@
+category: 47-airgap
+title: Air-Gapped Installation
+concept: airgap
+doc: docs/35-Air-Gapped-Installation.md
+about: |
+  Install the platform in a network that cannot reach the internet. The work
+  has two halves:
+
+    OUTSIDE (a computer with internet access)
+      list what is needed, download charts and images, pack them into a
+      bundle with checksums:  list-required-*, download-required-*,
+      export-image-archives, generate-offline-bundle
+
+    INSIDE (the restricted network)
+      check the bundle, load or mirror the images and charts into the internal
+      registry, point the toolkit at it, install:  validate-offline-bundle,
+      import-image-archives, mirror-container-images, mirror-helm-charts,
+      rewrite-image-references, check-internal-registry,
+      check-internal-repositories, install-offline-components
+
+  What is needed is read from config/versions.yaml - the same pinned versions
+  the installation scripts use. Internal sources are set in your profile
+  (config/airgap.env.example): REGISTRY_HOST, AIRGAP_CHART_DIR or
+  INTERNAL_HELM_OCI, INTERNAL_MAVEN_REPO_URL, proxy settings and a private CA.
+  Works with any registry that speaks the Docker registry protocol: Azure
+  Container Registry, Harbor, Artifactory, Nexus.
+docs:
+  - https://helm.sh/docs/topics/registries/
+  - https://docs.docker.com/reference/cli/docker/image/save/
+  - https://istio.io/latest/docs/setup/install/helm/
+
+shared:
+  reg: &reg "registry=@CFG:REGISTRY_HOST|str|Internal registry (and path), for example registry.internal.example.com/mirror"
+  n:
+    pinned: &pinned "The list comes from config/versions.yaml: images the toolkit pins itself (applications' base images, Keycloak, PostgreSQL, helper images). Images INSIDE third-party charts (Istio, KEDA, monitoring) are listed with --chart-dir after download-required-charts."
+    login: &login "Sign in to the registries first (docker login, login-acr). The scripts never ask for or store registry passwords."
+    preview: &preview "--dry-run prints every command without running it."
+    partial: &partial "A failing item does not stop the others; the script ends with exit code 19 and lists what failed. Run it again after fixing the cause."
+
+tpl:
+  airgap-profile: |
+    # Written by rewrite-image-references. Copy into config/airgap.env.
+    REGISTRY_HOST=%{registry}
+    TEST_IMAGE_CURL=%{curl}
+    TEST_IMAGE_BUSYBOX=%{busybox}
+    TEST_IMAGE_NETSHOOT=%{netshoot}
+
+tasks:
+  get-version-matrix:
+    p: Show the pinned version of every component the toolkit installs or uses.
+    op: local
+    nokubectl: true
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "COMPONENT,VERSION,NOTE" fn tk_versions_table all
+    ex: ["", "--output markdown", "--output csv --output-file ./output/versions.csv"]
+    noauto_ex: true
+    x: "A recipe lists exact amounts: 200 grams of flour, not 'some flour'. This table is the exact list of ingredients of the platform: which version of every part is installed. Nothing uses 'latest'."
+    notes: ["Source: config/versions.yaml. Where every version was verified is written in VERSION-MATRIX.md.", "To change a version edit config/versions.yaml, then run check-version-compatibility."]
+    rel: [check-version-compatibility, list-required-charts, list-required-images, get-tool-versions]
+
+  list-required-charts:
+    p: List the Helm charts (name, version, repository) that an installation needs.
+    op: local
+    nokubectl: true
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "COMPONENT,CHART,VERSION,REPOSITORY,URL" fn tk_versions_table charts
+    ex: ["", "--output csv --output-file ./output/required-charts.csv"]
+    noauto_ex: true
+    notes: ["The charts in helm/ (applications, Keycloak, PostgreSQL, routing, security) ship with the toolkit and need no download.", "Optional components (cert-manager, KEDA HTTP add-on, Strimzi ...) are included; skip the ones you do not use."]
+    rel: [download-required-charts, mirror-helm-charts, list-required-images, get-version-matrix]
+
+  list-required-images:
+    p: List the container images an installation needs - the pinned ones and, with --chart-dir, the images inside downloaded charts.
+    a: ["chart-dir|dir|Folder with downloaded chart archives; their default images are listed too (needs helm)"]
+    op: local
+    nokubectl: true
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      if chart-dir
+        say "Images inside the charts in ${chart-dir} (rendered with the charts' default values):"
+        let charts = fn tk_dir_files ${chart-dir} *.tgz
+        each charts
+          say "--- ${_}"
+          print fn tk_chart_images ${chart-dir}/${_}
+        end
+        say "Images pinned by the toolkit:"
+      end
+      table "USED BY,IMAGE" fn tk_versions_table images
+    ex: ["", "--output csv --output-file ./output/required-images.csv", "--chart-dir ./offline-bundle/charts"]
+    noauto_ex: true
+    notes: [*pinned, "Charts that only render images with special values (operators that start other images at run time, such as Strimzi or the Prometheus operator) need their own documentation for the full list.", "The Java application images are built by you (build-java-docker-image) and are not in this list."]
+    rel: [download-required-images, export-image-archives, mirror-container-images, list-required-charts]
+
+  list-required-tools:
+    p: List the command-line tools and versions that must be available inside the restricted network.
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      call get-tool-versions
+      note "Bring these programs into the restricted network as files from their official download pages (links: check-prerequisites and docs/03-Tool-Installation.md)."
+      note "Java libraries: the applications need an internal Maven repository (INTERNAL_MAVEN_REPO_URL) or images built outside; list them with get-java-dependencies."
+    ex: [""]
+    noauto_ex: true
+    notes: ["The toolkit never downloads or installs tools by itself in a restricted network.", "Minimum: kubectl and helm. Docker only to load or mirror images; a JDK only to build the applications on the host."]
+    rel: [get-tool-versions, check-prerequisites, get-java-dependencies, download-required-tools]
+
+  download-required-tools:
+    p: Show where to download each command-line tool and how to verify it (the toolkit does not download programs for you).
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      say "The toolkit does not download or install programs: software should come onto a computer on purpose, from its official source, and be verified."
+      say ""
+      say "  kubectl ${VER.kubectl.version}   https://kubernetes.io/docs/tasks/tools/                (checksum file next to each binary)"
+      say "  helm ${VER.helm.version}       https://github.com/helm/helm/releases                  (.sha256sum and signature files)"
+      say "  kind ${VER.kind.version}      https://github.com/kubernetes-sigs/kind/releases       (.sha256sum files)"
+      say "  istioctl ${VER.istio.version}  https://github.com/istio/istio/releases                (.sha256 files)"
+      say "  JDK ${VER.java.jdk_build}  https://adoptium.net/temurin/releases/?version=25      (checksum and signature files)"
+      say "  jq, yq, openssl, curl: from your operating system's package repository"
+      say ""
+      say "Steps: download the file and its checksum on a computer with internet access, compare them (sha256sum -c, Get-FileHash),"
+      say "carry both into the restricted network, compare again, then put the program on the PATH. See docs/35-Air-Gapped-Installation.md."
+    ex: [""]
+    noauto_ex: true
+    notes: ["Pick the file for the right operating system AND processor (amd64 or arm64).", "After copying, check-prerequisites confirms versions."]
+    rel: [list-required-tools, check-prerequisites, install-local-tool]
+
+  download-required-charts:
+    p: Download every pinned Helm chart as an archive into a folder (run where the internet is reachable).
+    a: ["output-dir=./offline-bundle/charts|path|Folder for the chart archives (created when missing)", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      airgap-charts-pull ${output-dir}
+      if !dry-run
+        note "Next: mirror-helm-charts (push them to an internal OCI registry) or copy the folder and set AIRGAP_CHART_DIR to it."
+      end
+    ex: ["--dry-run", "", "--output-dir /media/usb/charts"]
+    noauto_ex: true
+    deps: [helm]
+    notes: [*preview, *partial, "Charts are fetched with their exact pinned version (helm pull --version). Nothing is installed."]
+    rel: [list-required-charts, mirror-helm-charts, generate-offline-bundle, check-internal-repositories]
+
+  download-required-images:
+    p: Pull every pinned container image to this computer's Docker (run where the internet is reachable).
+    a: [dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      airgap-images pull
+      if !dry-run
+        note "Next: export-image-archives (files for transport) or mirror-container-images (push to the internal registry)."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    deps: [docker]
+    notes: [*pinned, *preview, *partial, "Images are pulled for the architecture of this computer. For another architecture pull with docker pull --platform, or build a multi-architecture mirror with your registry's tools."]
+    rel: [list-required-images, export-image-archives, mirror-container-images]
+
+  export-image-archives:
+    p: Save every pinned container image as a .tar file for transport into the restricted network.
+    a: ["output-dir=./offline-bundle/images|path|Folder for the image archives (created when missing)", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      airgap-images save ${output-dir}
+      if !dry-run
+        airgap-checksums ${output-dir}
+        note "Carry the folder into the restricted network, then: validate-offline-bundle, import-image-archives."
+      end
+    ex: ["--dry-run", "", "--output-dir /media/usb/images"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["The images must be in the local Docker first (download-required-images).", *preview, *partial, "A SHA256SUMS file is written next to the archives so that the copy can be verified."]
+    rel: [download-required-images, import-image-archives, generate-offline-bundle, validate-offline-bundle]
+
+  import-image-archives:
+    p: Load image archives (.tar files) into this computer's Docker - the first step inside the restricted network.
+    a: ["input-dir=./offline-bundle/images|dir|Folder with the image archives", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if ok fn tk_path_exists ${input-dir}/SHA256SUMS
+        let problems = fn tk_airgap_problems ${input-dir}
+        if problems
+          say "${problems}"
+          fail 8 "The archives in ${input-dir} do not match SHA256SUMS. They were changed or damaged on the way; nothing was loaded."
+        end
+        note "Checksums verified."
+      else
+        warn "No SHA256SUMS file in ${input-dir}: the archives cannot be verified."
+      end
+      airgap-images load ${input-dir}
+      if !dry-run
+        note "Next: mirror-container-images --registry REGISTRY (push to the internal registry), or for Kind: load-image-archive-into-kind."
+      end
+    ex: ["--dry-run", "", "--input-dir /media/usb/images"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["The checksums are verified before anything is loaded.", *preview, *partial]
+    rel: [export-image-archives, validate-offline-bundle, mirror-container-images, load-image-archive-into-kind]
+
+  mirror-container-images:
+    p: Copy every pinned container image into the internal registry (pull, tag, push).
+    a: [*reg, dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      require registry
+      airgap-images mirror ${registry}
+      if !dry-run
+        note "Next: rewrite-image-references --registry ${registry} writes the settings that make the toolkit use the mirrored images."
+      end
+    ex: ["--registry registry.internal.example.com/mirror --dry-run", "--registry registry.internal.example.com/mirror", "--registry myregistry.azurecr.io/mirror"]
+    noauto_ex: true
+    deps: [docker]
+    notes: [*login, *preview, *partial, "Names keep their path and tag: quay.io/keycloak/keycloak:26.8.4 becomes REGISTRY/keycloak/keycloak:26.8.4. A digest is not carried over (the registry computes its own).", "Inside the restricted network the 'pull' finds the images loaded by import-image-archives.", "Pushing to a cloud registry may cost storage and transfer fees."]
+    rel: [import-image-archives, rewrite-image-references, check-internal-registry, list-required-images]
+
+  mirror-helm-charts:
+    p: Push downloaded chart archives to an internal OCI registry.
+    a: ["chart-dir=./offline-bundle/charts|dir|Folder with the chart archives", "target=@CFG:INTERNAL_HELM_OCI|str|OCI address, for example oci://registry.internal.example.com/charts", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      require target
+      airgap-charts-push ${chart-dir} ${target}
+      if !dry-run
+        note "Set INTERNAL_HELM_OCI=${target} in your profile: the install scripts then take every chart from there."
+      end
+    ex: ["--target oci://registry.internal.example.com/charts --dry-run", "--target oci://registry.internal.example.com/charts"]
+    noauto_ex: true
+    deps: [helm]
+    notes: ["Sign in first: helm registry login REGISTRY (the script never handles the password).", *preview, *partial, "Without an OCI registry simply copy the folder and set AIRGAP_CHART_DIR to it; the install scripts then read the archives from disk."]
+    rel: [download-required-charts, check-internal-repositories, install-offline-components]
+
+  rewrite-image-references:
+    p: Write the settings that make the toolkit use mirrored images - a table from public name to internal name and a profile snippet.
+    a: [*reg, "output-dir=./output/airgap|path|Folder for the two files (created when missing)", "force!|Overwrite existing files"]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      require registry
+      sh: mkdir -p "$OPT_OUTPUT_DIR" || tk_die 2 "Cannot create the folder: $OPT_OUTPUT_DIR"
+      ps: if (-not (Test-Path -LiteralPath $global:TkOpt['output-dir'])) { [void](New-Item -ItemType Directory -Force -Path $global:TkOpt['output-dir']) }
+      save-to ${output-dir}/image-map.tsv fn tk_airgap_map ${registry}
+      let curl = fn tk_image_target ${registry} ${VER.images.curl}
+      let busybox = fn tk_image_target ${registry} ${VER.images.busybox}
+      let netshoot = fn tk_image_target ${registry} ${VER.images.netshoot}
+      let jdk = fn tk_image_target ${registry} ${VER.java.build_image}
+      let jre = fn tk_image_target ${registry} ${VER.java.runtime_image}
+      render-to ${output-dir}/airgap-images.env @airgap-profile
+      say "Wrote ${output-dir}/image-map.tsv (used by, public image, internal image) and ${output-dir}/airgap-images.env."
+      note "1. Copy the lines of airgap-images.env into your profile (config/airgap.env)."
+      note "2. Java images: build-java-docker-image --build-image ${jdk} --runtime-image ${jre}"
+      note "3. Third-party charts name their images in their own values. Use image-map.tsv to set them in config/values/COMPONENT.airgap.yaml (the install scripts read that file for the airgap profile)."
+      note "4. Check that nothing still points outside: check-internal-registry, then install with --dry-run and search the output for public registry names."
+    ex: ["--registry registry.internal.example.com/mirror", "--registry registry.internal.example.com/mirror --output-dir ./output/airgap --force"]
+    noauto_ex: true
+    x: "After moving house every address in your address book is wrong. This script writes the new address book: for every public image name, the name under which it now lives in your own registry."
+    notes: ["Nothing in the cluster and no chart file is changed; the script only writes two files.", "Existing files are kept unless --force is given.", "The helm charts of the toolkit itself take the registry from image.repository; the deploy scripts set it from REGISTRY_HOST."]
+    rel: [mirror-container-images, check-internal-registry, install-offline-components, build-java-docker-image]
+
+  generate-offline-bundle:
+    p: Build a complete offline bundle - charts, image archives, the version list and checksums (run where the internet is reachable).
+    a: ["output-dir=./offline-bundle|path|Folder for the bundle (created when missing)", "skip-images!|Leave the image archives out (when images are mirrored registry to registry)", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      call download-required-charts --output-dir ${output-dir}/charts
+      if !skip-images
+        call download-required-images
+        call export-image-archives --output-dir ${output-dir}/images
+      end
+      if !dry-run
+        write-to ${output-dir}/versions.tsv fn tk_versions_table all
+        write-to ${output-dir}/charts.tsv fn tk_versions_table charts
+        write-to ${output-dir}/images.tsv fn tk_versions_table images
+        sh: { printf 'Kubernetes Platform Toolkit offline bundle\ncreated: %s\ntoolkit version: %s\narchitecture of the image archives: %s\n' "$(tk_now_iso)" "$TK_VERSION" "$(uname -m)"; } > "$OPT_OUTPUT_DIR/BUNDLE.txt"
+        ps: [IO.File]::WriteAllText([IO.Path]::Combine($global:TkOpt['output-dir'], 'BUNDLE.txt'), ("Kubernetes Platform Toolkit offline bundle`ncreated: " + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + "`ntoolkit version: " + $global:TkVersion + "`narchitecture of the image archives: " + [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant() + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+        airgap-checksums ${output-dir}
+        note "Bundle ready in ${output-dir}. Copy the folder AND the toolkit itself into the restricted network, then run validate-offline-bundle there."
+        note "Not in the bundle: command-line tools (list-required-tools), Java libraries (INTERNAL_MAVEN_REPO_URL) and the images inside third-party charts (list-required-images --chart-dir ${output-dir}/charts)."
+      end
+    ex: ["--dry-run", "", "--output-dir /media/usb/offline-bundle --skip-images"]
+    noauto_ex: true
+    optdeps: [helm, docker]
+    x: "Packing for an expedition to a place without shops: you write the list at home, pack everything, tick it off, and seal the boxes. At the destination you first check the seals - then you unpack."
+    notes: [*pinned, *preview, *partial, "SHA256SUMS at the top of the bundle covers every file in it. validate-offline-bundle checks it on the other side.", "The image archives fit the processor architecture of the computer that built the bundle (written into BUNDLE.txt)."]
+    rel: [validate-offline-bundle, download-required-charts, export-image-archives, list-required-images, install-offline-components]
+
+  validate-offline-bundle:
+    p: Check an offline bundle after transport - every file against its checksum, and that all pinned charts are there.
+    a: ["bundle-dir=./offline-bundle|dir|Folder of the bundle"]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Offline bundle check"
+      field "Bundle" "${bundle-dir}"
+      check "The bundle has a checksum list (SHA256SUMS)" ok "" 8 "Without the list nothing can be verified. The bundle is incomplete or was not made with generate-offline-bundle." "generate-offline-bundle" fn tk_path_exists ${bundle-dir}/SHA256SUMS
+      check "Every file matches its checksum, nothing is missing, nothing was added" empty "" 8 "Files were changed, lost or added after the bundle was sealed. Do not install from it; copy it again from the source." "generate-offline-bundle" fn tk_airgap_problems ${bundle-dir}
+      check "The bundle says what it is (BUNDLE.txt)" ok "" 8 "BUNDLE.txt is missing." "generate-offline-bundle" fn tk_path_exists ${bundle-dir}/BUNDLE.txt
+      evidence "Bundle description" fn tk_file_text ${bundle-dir}/BUNDLE.txt
+      check "Chart archives are present" nonempty "" 8 "No *.tgz files in the charts folder." "download-required-charts" fn tk_dir_files ${bundle-dir}/charts *.tgz
+      show "Chart archives" count fn tk_dir_files ${bundle-dir}/charts *.tgz
+      show "Charts pinned by this toolkit" count fn tk_versions_table charts
+      wcheck "The bundle was made for the same component versions as this toolkit" ok "" 8 "versions.tsv in the bundle differs from config/versions.yaml of this toolkit: bundle and toolkit do not belong together." "get-version-matrix generate-offline-bundle" fn tk_bundle_versions_match ${bundle-dir}
+      if ok fn tk_path_exists ${bundle-dir}/images/SHA256SUMS
+        show "Image archives" count fn tk_dir_files ${bundle-dir}/images *.tar
+      else
+        skip "Image archives" "the bundle has none (made with --skip-images): images must be mirrored registry to registry"
+      end
+      endreport
+    ex: ["", "--bundle-dir /media/usb/offline-bundle", "--bundle-dir ./offline-bundle --output json"]
+    noauto_ex: true
+    notes: ["Checksums protect against damage and against changes on the way. They do not prove who made the bundle: carry it on media you trust, or sign the SHA256SUMS file with your organisation's signing tool and verify that signature first.", "Nothing is installed or loaded by this script."]
+    rel: [generate-offline-bundle, import-image-archives, install-offline-components, check-internal-registry]
+
+  check-internal-registry:
+    p: Check that an internal registry is configured, that the toolkit's own test images point at it, and - optionally - that this computer can pull from it.
+    a: [*reg, "test-image|str|Image in the internal registry to pull as a test, for example REGISTRY/curlimages/curl:8.24.0"]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Internal registry check"
+      check "An internal registry is configured (REGISTRY_HOST or --registry)" ok "" 14 "No registry is set. Put REGISTRY_HOST into your profile (config/airgap.env) or pass --registry." "display-config" fn tk_first_set ${registry}
+      if registry
+        field "Registry" "${registry}"
+        wcheck "The test images of the toolkit point at the internal registry" empty "" 14 "Test pods would be pulled from public registries. Run rewrite-image-references and copy its lines into the profile." "rewrite-image-references" fn tk_public_test_images
+        if test-image
+          if ok has docker
+            check "This computer can pull ${test-image}" ok "" 11 "docker pull failed: not signed in, a certificate this computer does not trust (private CA), a proxy in the way, or the image was not mirrored." "mirror-container-images login-acr" x docker pull --quiet ${test-image}
+          else
+            skip "Pull from this computer" "docker is not installed"
+          end
+        else
+          skip "Pull test" "no --test-image given"
+        end
+      end
+      infoline "To prove that the CLUSTER can pull from the registry, start a test pod with a mirrored image: deploy-curl-test-pod --namespace NAMESPACE (it uses TEST_IMAGE_CURL). A pod that stays in ImagePullBackOff is examined with diagnose-image-pull."
+      endreport
+    ex: ["--profile airgap", "--registry registry.internal.example.com/mirror --test-image registry.internal.example.com/mirror/curlimages/curl:8.24.0"]
+    noauto_ex: true
+    notes: ["Nothing in the cluster is touched.", "A registry with a private certificate authority: the nodes and this computer's Docker must trust the CA (INTERNAL_CA_FILE in the profile documents where it is).", "Sign in first: the script does not handle registry passwords."]
+    rel: [mirror-container-images, rewrite-image-references, check-internal-repositories, check-registry-access, diagnose-image-pull, deploy-curl-test-pod]
+
+  check-internal-repositories:
+    p: Check that charts and Java libraries come from internal sources - settings, files on disk and reachability.
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Internal repository check"
+      infoline "Chart folder (AIRGAP_CHART_DIR): ${CFG.AIRGAP_CHART_DIR}"
+      infoline "Internal OCI chart registry (INTERNAL_HELM_OCI): ${CFG.INTERNAL_HELM_OCI}"
+      infoline "Internal chart repository (INTERNAL_HELM_REPO_URL): ${CFG.INTERNAL_HELM_REPO_URL}"
+      infoline "Internal Maven repository (INTERNAL_MAVEN_REPO_URL): ${CFG.INTERNAL_MAVEN_REPO_URL}"
+      check "Charts have an internal source" nonempty "" 14 "None of AIRGAP_CHART_DIR, INTERNAL_HELM_OCI and INTERNAL_HELM_REPO_URL is set: the install scripts would try the public chart repositories." "display-config mirror-helm-charts" fn tk_first_set ${CFG.AIRGAP_CHART_DIR} ${CFG.INTERNAL_HELM_OCI} ${CFG.INTERNAL_HELM_REPO_URL}
+      set dir = ${CFG.AIRGAP_CHART_DIR}
+      if dir
+        check "The chart folder contains chart archives" nonempty "" 6 "No *.tgz files in ${dir}." "download-required-charts" fn tk_dir_files ${dir} *.tgz
+        show "Chart archives in the folder" count fn tk_dir_files ${dir} *.tgz
+        show "Charts pinned by this toolkit" count fn tk_versions_table charts
+      end
+      set maven = ${CFG.INTERNAL_MAVEN_REPO_URL}
+      if maven
+        if ok has curl
+          wcheck "The internal Maven repository answers" match '^(200|301|302|401|403)$' 11 "No HTTP answer from ${maven}. 401 or 403 would be fine here: the repository is reachable and wants a sign-in (your Maven settings file)." "build-java-application" x curl --silent --output ${DEVNULL} --max-time 15 --write-out %{http_code} ${maven}
+        end
+      else
+        skip "Internal Maven repository" "INTERNAL_MAVEN_REPO_URL is not set: only needed to build the Java applications inside the restricted network"
+      end
+      infoline "HTTP proxy (HTTP_PROXY_URL): ${CFG.HTTP_PROXY_URL}"
+      infoline "No-proxy list (NO_PROXY_LIST): ${CFG.NO_PROXY_LIST}"
+      endreport
+    ex: ["--profile airgap", "--profile airgap --output json"]
+    noauto_ex: true
+    notes: ["Order used by the install scripts: AIRGAP_CHART_DIR (files on disk), then INTERNAL_HELM_OCI, then INTERNAL_HELM_REPO_URL, and only when none is set the public repositories.", "Passwords for repositories are not settings of the toolkit: use helm registry login and your Maven settings file.", "Behind a proxy list the cluster-internal names in NO_PROXY_LIST (.svc, .cluster.local, the API server), or kubectl and helm calls are sent to the proxy."]
+    rel: [check-internal-registry, mirror-helm-charts, download-required-charts, display-config, install-offline-components]
+
+  install-offline-components:
+    p: Check that everything is ready for an offline installation, then show the installation commands in order (the normal install scripts do the work).
+    a: ["bundle-dir|dir|Offline bundle to validate first (optional)"]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      set failed = ""
+      if bundle-dir
+        trycall validate-offline-bundle --bundle-dir ${bundle-dir}
+        if RC != 0
+          fail 8 "The bundle did not pass validation. Nothing should be installed from it."
+        end
+      end
+      trycall check-internal-repositories
+      if RC != 0
+        set failed = "${failed} chart-or-maven-sources"
+      end
+      trycall check-internal-registry
+      if RC != 0
+        set failed = "${failed} registry"
+      end
+      if failed
+        fail 14 "Not ready for an offline installation:${failed}. Fix the settings in your profile (config/airgap.env) first."
+      end
+      say ""
+      say "Ready. With these settings the normal scripts install from internal sources only. Suggested order:"
+      say "  1. check-prerequisites --with-cluster"
+      say "  2. run-complete-demo --profile airgap --namespace demo --dry-run     (read the plan; search it for public registry names)"
+      say "  3. run-complete-demo --profile airgap --namespace demo --skip-build  (images of the applications come from your registry)"
+      say "     or step by step: install-postgresql, install-istio-base, install-istiod, install-istio-gateway, install-keycloak ..."
+      say "  4. verify-complete-demo --namespace demo"
+      say ""
+      say "After installing, list every image the cluster really runs and look for public registries:"
+      say "  get-pod-images --all-namespaces"
+    ex: ["--profile airgap", "--profile airgap --bundle-dir ./offline-bundle"]
+    noauto_ex: true
+    x: "Before a ship leaves the harbour the captain walks the checklist: fuel, water, charts. Only when every box is ticked does the ship sail. This script is that walk - the sailing itself is done by the normal install scripts."
+    notes: ["This script changes nothing. It refuses to say 'ready' while a chart source or the registry is not configured, so that an installation cannot fall back to public sources unnoticed.", "Third-party charts take their image names from config/values/COMPONENT.airgap.yaml; write those with the table from rewrite-image-references.", "Fonts, scripts and styles of the demonstration applications are packaged in their images; they load nothing from the internet."]
+    rel: [validate-offline-bundle, check-internal-registry, check-internal-repositories, rewrite-image-references, run-complete-demo, get-pod-images]

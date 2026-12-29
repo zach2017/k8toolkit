@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Java Service-to-Service - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="java-service-to-service">Java Service-to-Service</h1>
+<blockquote>
+<p>A program without a user gets its own token (Client Credentials) and
+may do exactly what its service role allows.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Sometimes no person is involved: a nightly job, one service calling
+another. Such a program signs in as itself, with a client id and a
+client secret, and gets an access token of its own. This is the
+<strong>Client Credentials</strong> flow.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Without it, services share one all-powerful password or have no check
+at all. With it, every service has its own identity, its own limited
+rights, and a secret that can be rotated without touching the
+others.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><code>java-service-client</code> asks Keycloak for a token, keeps it
+until shortly before it expires, and sends it with every call to
+<code>java-api-server</code>. The API checks the token like any other
+and looks at the service roles: <code>service-reader</code> may read,
+<code>service-writer</code> may also write.</p>
+<p>If the API answers 401, the client fetches one fresh token and tries
+once more. Failed calls are retried a limited number of times with
+growing pauses - never forever.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A JWT is like a temporary access badge with your name, your roles and
+an expiry time printed on it, stamped so it cannot be forged.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A JWT is like a signed permission slip: it says who you are and what
+you may do, until it expires.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>OAuth Client Credentials (service-to-service)</strong></p>
+<figure><img src="img/oauth-client-credentials.png" alt="Diagram: OAuth Client Credentials (service-to-service)"><figcaption>OAuth Client Credentials (service-to-service)</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>The realm with the client <code>java-service-client</code>, and
+<code>java-api-server</code> deployed.</li>
+<li>Docker to build the image.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Create the client secret as a Kubernetes Secret:
+<code>create-keycloak-client-secret</code> with
+<code>--client java-service-client</code>.</li>
+<li>Build and deploy: <code>build-java-docker-image</code> and
+<code>deploy-java-service-client</code>.</li>
+<li>Test the sign-in: <code>test-client-credentials</code>.</li>
+<li>Test the limits: <code>test-service-account-access</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KEYCLOAK_REALM</code></td>
+<td><code>demorealm</code></td>
+<td>Realm that issues the token.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_NAMESPACE</code></td>
+<td><code>identity</code></td>
+<td>Where the client Secret is created first.</td>
+</tr>
+<tr class="odd">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Where the Secret is copied for the application.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Generate a client secret and store it as a Kubernetes Secret in the
+Keycloak namespace and in the application's namespace</td>
+<td><code>./scripts/26-keycloak-clients/create-keycloak-client-secret.sh --client java-web-client --dry-run</code></td>
+<td><code>scripts\26-keycloak-clients\create-keycloak-client-secret.bat --client java-web-client --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Show one client in detail - flows, redirect URIs, web origins and
+mappers (never the secret)</td>
+<td><code>./scripts/26-keycloak-clients/describe-keycloak-client.sh --client java-web-client</code></td>
+<td><code>scripts\26-keycloak-clients\describe-keycloak-client.bat --client java-web-client</code></td>
+</tr>
+<tr class="odd">
+<td>Deploy java-service-client (the program that signs in with client
+credentials) with the toolkit's Helm chart, or upgrade it to another
+image tag</td>
+<td><code>./scripts/30-java-deploy/deploy-java-service-client.sh --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+<td><code>scripts\30-java-deploy\deploy-java-service-client.bat --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Test the sign-in of a program (OAuth 2.0 Client Credentials) from
+token request to a successful API call</td>
+<td><code>./scripts/31-sso/test-client-credentials.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-client-credentials.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Test what a program may and may not do - the service account reads
+products, but neither stock nor administration data</td>
+<td><code>./scripts/31-sso/test-service-account-access.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-service-account-access.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Fetch a token from Keycloak into a private file - for a program
+(client credentials) or for a demonstration user (browser-style
+sign-in)</td>
+<td><code>./scripts/31-sso/get-access-token.sh --namespace demo --token-file ./output/service.token</code></td>
+<td><code>scripts\31-sso\get-access-token.bat --namespace demo --token-file .\output/service.token</code></td>
+</tr>
+<tr class="odd">
+<td>Show what is written in a token (issuer, user, roles, audience,
+expiry) without printing the token itself</td>
+<td><code>./scripts/31-sso/decode-jwt.sh --token-file ./output/user1.token</code></td>
+<td><code>scripts\31-sso\decode-jwt.bat --token-file .\output/user1.token</code></td>
+</tr>
+<tr class="even">
+<td>Replace a client's secret with a new random value - in the
+Kubernetes Secrets and in Keycloak together</td>
+<td><code>./scripts/26-keycloak-clients/rotate-keycloak-client-secret.sh --client java-web-client --dry-run</code></td>
+<td><code>scripts\26-keycloak-clients\rotate-keycloak-client-secret.bat --client java-web-client --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3
+id="create-keycloak-client-secret"><code>create-keycloak-client-secret</code></h3>
+<p>Generate a client secret and store it as a Kubernetes Secret in the
+Keycloak namespace and in the application's namespace.</p>
+<p>A client secret is the password of an APPLICATION. Two parties must
+know it: Keycloak and the application. This script makes one, puts a
+copy into each party's safe (namespace) and shows it to nobody.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret &lt;name&gt; -o name</code></li>
+<li><code>kubectl create secret generic &lt;name&gt; --from-literal=client-id=&lt;client&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/client-secret.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/26-keycloak-clients/create-keycloak-client-secret.sh --client java-web-client</code></li>
+</ul>
+<h3
+id="describe-keycloak-client"><code>describe-keycloak-client</code></h3>
+<p>Show one client in detail - flows, redirect URIs, web origins and
+mappers (never the secret).</p>
+<p>A Keycloak client is like a department that has registered with the
+identification office so it may ask 'who is this person?'. This script
+prints the full details of one Keycloak client, including recent events,
+so you can read its whole story.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/26-keycloak-clients/describe-keycloak-client.sh --realm demorealm --client java-api-server</code></li>
+</ul>
+<h3
+id="deploy-java-service-client"><code>deploy-java-service-client</code></h3>
+<p>Deploy java-service-client (the program that signs in with client
+credentials) with the toolkit's Helm chart, or upgrade it to another
+image tag.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+installs or updates the application with Helm and waits until it is
+ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install java-service-client &lt;root&gt;/helm/java-application --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/deploy-java-service-client.sh --namespace demo --tag 1.0.0 --profile kind</code></li>
+</ul>
+<h3
+id="test-client-credentials"><code>test-client-credentials</code></h3>
+<p>Test the sign-in of a program (OAuth 2.0 Client Credentials) from
+token request to a successful API call.</p>
+<p>The delivery truck shows its own delivery card at the office, gets a
+day ticket and drives through the goods entrance. This test follows the
+truck: is the card accepted, is the ticket made out correctly, and does
+the gate open?</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secret &lt;client&gt;-oidc -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-client-credentials.sh --namespace demo --from-pod tk-mesh-test</code></li>
+</ul>
+<h3
+id="test-service-account-access"><code>test-service-account-access</code></h3>
+<p>Test what a program may and may not do - the service account reads
+products, but neither stock nor administration data.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script runs a controlled experiment against the sign-on flows and
+reports whether the result matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployment &lt;client&gt; -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-service-account-access.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-access-token"><code>get-access-token</code></h3>
+<p>Fetch a token from Keycloak into a private file - for a program
+(client credentials) or for a demonstration user (browser-style
+sign-in).</p>
+<p>This script goes to the front office for you and brings back a hall
+pass in a sealed envelope. It never reads the pass aloud. A program gets
+its pass by showing its own delivery card; a person gets one by signing
+in.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/get-access-token.sh --namespace demo --user user1 --token-file ./output/user1.token</code></li>
+</ul>
+<h3 id="decode-jwt"><code>decode-jwt</code></h3>
+<p>Show what is written in a token (issuer, user, roles, audience,
+expiry) without printing the token itself.</p>
+<p>A token is a hall pass with three parts: a header, the text of the
+pass, and a stamp. The text is not secret writing, only packed (base64).
+This script unpacks the text and reads it to you - who issued the pass,
+for whom, for which room and until when.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/decode-jwt.sh --token-file ./output/service.token --output json</code></li>
+</ul>
+<h3
+id="rotate-keycloak-client-secret"><code>rotate-keycloak-client-secret</code></h3>
+<p>Replace a client's secret with a new random value - in the Kubernetes
+Secrets and in Keycloak together.</p>
+<p>Rotating is changing the lock while people are inside: the old key
+stops working at once. Do it in a quiet moment, hand the new key to the
+application (restart) straight away.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret &lt;name&gt; -o name</code></li>
+<li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/client-secret.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/26-keycloak-clients/rotate-keycloak-client-secret.sh --client java-web-client --yes</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>create-keycloak-client-secret</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>describe-keycloak-client</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>deploy-java-service-client</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>test-client-credentials</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>test-service-account-access</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-access-token</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>decode-jwt</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>rotate-keycloak-client-secret</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/31-sso/test-client-credentials.sh --namespace demo</code>
+- Test the sign-in of a program (OAuth 2.0 Client Credentials) from
+token request to a successful API call.</li>
+<li><code>./scripts/31-sso/test-service-account-access.sh --namespace demo</code>
+- Test what a program may and may not do - the service account reads
+products, but neither stock nor administration data.</li>
+<li><code>./scripts/31-sso/check-oidc-audience.sh --namespace demo</code>
+- Check that tokens for the API carry its name as audience, and that the
+API asks for it.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Using a person's account for a service.</td>
+<td>People leave and change passwords. Give the service its own
+client.</td>
+</tr>
+<tr class="even">
+<td>Giving a service the admin role "to be safe".</td>
+<td>Give it the smallest service role that works.</td>
+</tr>
+<tr class="odd">
+<td>Asking for a new token on every call.</td>
+<td>Keep the token until it is about to expire; the demonstration client
+does.</td>
+</tr>
+<tr class="even">
+<td>Retrying without a limit.</td>
+<td>A failing API gets hammered. Limit retries and pause between
+them.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The token request is refused.</td>
+<td><code>diagnose-oidc</code></td>
+</tr>
+<tr class="even">
+<td>The API answers 401.</td>
+<td><code>diagnose-401</code></td>
+</tr>
+<tr class="odd">
+<td>The API answers 403.</td>
+<td><code>diagnose-403</code></td>
+</tr>
+<tr class="even">
+<td>The secrets in Keycloak and Kubernetes differ.</td>
+<td><code>sync-keycloak-client-secret</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The client secret lives in a Kubernetes Secret and reaches the pod
+as an environment variable; it is never logged.</li>
+<li>Rotate it on purpose with
+<code>rotate-keycloak-client-secret</code>; an upgrade never does it by
+accident.</li>
+<li>Mesh mTLS proves which workload calls; the token proves which client
+it is. Use both.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/30-java-deploy/delete-java-application.sh --namespace demo --name java-mtls-client --dry-run</code>
+- Remove one application from the cluster (its Helm release with
+Deployment, Service and ServiceAccount).</li>
+<li><code>./scripts/45-cleanup/cleanup-test-pods.sh --namespace demo --dry-run</code>
+- Delete the test pods that the toolkit's network, mesh and token tests
+created.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#_service_accounts">https://www.keycloak.org/docs/latest/server_admin/#_service_accounts</a></li>
+<li><a
+href="https://docs.spring.io/spring-security/reference/servlet/oauth2/client/authorization-grants.html">https://docs.spring.io/spring-security/reference/servlet/oauth2/client/authorization-grants.html</a></li>
+<li><a
+href="https://datatracker.ietf.org/doc/html/rfc6749#section-4.4">https://datatracker.ietf.org/doc/html/rfc6749#section-4.4</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#assembly-managing-clients_server_administration_guide">https://www.keycloak.org/docs/latest/server_admin/#assembly-managing-clients_server_administration_guide</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#_protocol-mappers">https://www.keycloak.org/docs/latest/server_admin/#_protocol-mappers</a></li>
+<li><a
+href="https://datatracker.ietf.org/doc/html/rfc7636">https://datatracker.ietf.org/doc/html/rfc7636</a></li>
+<li><a
+href="https://datatracker.ietf.org/doc/html/rfc9700">https://datatracker.ietf.org/doc/html/rfc9700</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_upgrade/">https://helm.sh/docs/helm/helm_upgrade/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">https://kubernetes.io/docs/concepts/workloads/controllers/deployment/</a></li>
+<li><a
+href="https://docs.spring.io/spring-boot/reference/actuator/endpoints.html">https://docs.spring.io/spring-boot/reference/actuator/endpoints.html</a></li>
+</ul>
+<hr />
+<p>Next: <a href="25-Java-mTLS.html">Java mTLS</a> - Back to the <a
+href="README.html">list of guides</a>.</p>
+</body>
+</html>

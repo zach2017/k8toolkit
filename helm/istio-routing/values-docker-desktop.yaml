@@ -1,0 +1,2 @@
+# Docker Desktop Kubernetes: the default *.demo.local routes.
+gateway: istio-ingress/demo-gateway

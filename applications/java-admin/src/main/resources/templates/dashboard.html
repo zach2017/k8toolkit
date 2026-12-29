@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Health')}"><title>Health</title></head>
+<body th:attr="data-session-seconds=${ui.sessionSeconds()}">
+<a class="skip" href="#main">Skip to the content</a>
+<header th:replace="~{fragments :: topbar('dashboard')}"></header>
+<div th:replace="~{fragments :: sessionwarning}"></div>
+<main class="inner" id="main">
+  <h1>Application health</h1>
+  <p class="lead">Each application is asked on its management port: "are you well?"</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Application</th><th>Status</th><th>Asked at</th></tr></thead>
+      <tbody>
+        <tr th:each="line : ${health}">
+          <td th:text="${line.name()}">java-api-server</td>
+          <td><strong th:text="${line.status()}" th:class="${line.up()} ? '' : 'muted'">UP</strong></td>
+          <td class="muted" th:text="${line.url()}">http://java-api-server:8081/actuator/health</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(health)}"><td colspan="3" class="muted">No applications are configured (APP_HEALTH_TARGETS).</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">UP = healthy. DOWN = the application answers but reports a problem. NO ANSWER = it could not be reached
+    (not deployed, still starting, or blocked by a network or mesh policy).</p>
+  <p><a class="btn secondary small" th:href="@{/dashboard}" href="/dashboard">Ask again</a></p>
+
+  <h2>Administration status of the API</h2>
+  <p class="muted">Read from <code>GET /api/admin/status</code> with your access token. The API allows it for the role admin only.</p>
+  <div th:unless="${apiOk}" class="notice bad" th:text="${apiMessage}">The API refused the request.</div>
+  <dl class="facts" th:if="${apiOk}">
+    <th:block th:each="entry : ${apiStatus}">
+      <dt th:text="${entry.key}">uptime</dt><dd th:text="${entry.value}">PT5M</dd>
+    </th:block>
+  </dl>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

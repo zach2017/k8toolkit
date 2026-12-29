@@ -1,0 +1,686 @@
+category: 32-keda
+title: KEDA (event-driven autoscaling)
+concept: keda
+doc: docs/26-KEDA-Autoscaling.md
+about: |
+  Install and operate KEDA, and manage its scaling rules (ScaledObjects,
+  ScaledJobs, TriggerAuthentications). Works with a self-managed KEDA (Helm)
+  and with the KEDA add-on that Azure AKS manages; the install, upgrade and
+  uninstall scripts refuse to touch a managed KEDA.
+
+  How KEDA scales:
+    - A ScaledObject names a workload, limits (min/max replicas) and triggers.
+    - KEDA polls each trigger every pollingInterval seconds.
+    - From 0 to 1 replica ("activation") KEDA acts itself, when a trigger rises
+      above its ACTIVATION threshold. From 1 to N it creates a
+      HorizontalPodAutoscaler (keda-hpa-NAME) that compares the trigger with
+      its TARGET threshold.
+    - After the last trigger went quiet, KEDA waits cooldownPeriod seconds and
+      then scales to minReplicaCount (0 = scale to zero).
+    - When a trigger cannot be read, the fallback replica count applies.
+
+  CPU and memory triggers cannot wake a workload from zero: with no pod there
+  is no CPU to measure. Scale-to-zero needs an outside signal - a queue length,
+  a Prometheus query, a schedule, or (for HTTP) the KEDA HTTP add-on, which
+  holds requests while the first pod starts.
+
+  One autoscaler per workload: a ScaledObject and a separate HPA on the same
+  Deployment fight each other. The scripts check for that before creating one.
+docs:
+  - https://keda.sh/docs/latest/concepts/scaling-deployments/
+  - https://keda.sh/docs/latest/reference/scaledobject-spec/
+  - https://keda.sh/docs/latest/scalers/
+  - https://learn.microsoft.com/azure/aks/keda-about
+
+x-args:
+  so: &so "name+|k8sname|Name of the ScaledObject"
+  n:
+    managed: &managed "If AKS manages KEDA (the KEDA add-on), this script stops with exit code 17 instead of touching it. Enable, upgrade and disable the add-on with az aks update."
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+    one: &one "One autoscaler per workload. Remove an existing HPA first (delete-hpa), and in helm/java-application keep autoscaling.enabled=false and replicaCount unset."
+
+tpl:
+  scaledobject: |
+    apiVersion: keda.sh/v1alpha1
+    kind: ScaledObject
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      scaleTargetRef:
+        name: %{deployment}
+      minReplicaCount: %{min-replicas|int}
+      maxReplicaCount: %{max-replicas|int}
+      pollingInterval: %{polling-interval|int}
+      cooldownPeriod: %{cooldown-period|int}
+      fallback: #?fallback-replicas
+        failureThreshold: 3 #?fallback-replicas
+        replicas: %{fallback-replicas|int} #?fallback-replicas
+      triggers:
+        - type: cpu #?t-cpu
+          metricType: Utilization #?t-cpu
+          metadata: #?t-cpu
+            value: %{threshold|q} #?t-cpu
+        - type: memory #?t-memory
+          metricType: Utilization #?t-memory
+          metadata: #?t-memory
+            value: %{threshold|q} #?t-memory
+        - type: cron #?t-cron
+          metadata: #?t-cron
+            timezone: %{timezone|q} #?t-cron
+            start: %{cron-start|q} #?t-cron
+            end: %{cron-end|q} #?t-cron
+            desiredReplicas: %{cron-replicas|q} #?t-cron
+        - type: prometheus #?t-prometheus
+          metricType: AverageValue #?t-prometheus
+          metadata: #?t-prometheus
+            serverAddress: %{server-address|q} #?t-prometheus
+            query: %{query|q} #?t-prometheus
+            threshold: %{threshold|q} #?t-prometheus
+            activationThreshold: %{activation-threshold|q} #?t-prometheus
+        - type: rabbitmq #?t-rabbitmq
+          metadata: #?t-rabbitmq
+            protocol: amqp #?t-rabbitmq
+            queueName: %{queue-name|q} #?t-rabbitmq
+            mode: QueueLength #?t-rabbitmq
+            value: %{threshold|q} #?t-rabbitmq
+            activationValue: %{activation-threshold|q} #?t-rabbitmq
+          authenticationRef: #?t-rabbitmq
+            name: %{trigger-auth} #?t-rabbitmq
+        - type: kafka #?t-kafka
+          metadata: #?t-kafka
+            bootstrapServers: %{bootstrap-servers|q} #?t-kafka
+            consumerGroup: %{consumer-group|q} #?t-kafka
+            topic: %{topic|q} #?t-kafka
+            lagThreshold: %{threshold|q} #?t-kafka
+            activationLagThreshold: %{activation-threshold|q} #?t-kafka
+        - type: azure-servicebus #?t-azure-servicebus
+          metadata: #?t-azure-servicebus
+            queueName: %{queue-name|q} #?t-azure-servicebus
+            namespace: %{servicebus-namespace|q} #?t-azure-servicebus
+            messageCount: %{threshold|q} #?t-azure-servicebus
+            activationMessageCount: %{activation-threshold|q} #?t-azure-servicebus
+          authenticationRef: #?t-azure-servicebus
+            name: %{trigger-auth} #?t-azure-servicebus
+  so-patch: |
+    {"spec": {"minReplicaCount": %{min-replicas|int}, "maxReplicaCount": %{max-replicas|int}, "pollingInterval": %{polling-interval|int}, "cooldownPeriod": %{cooldown-period|int}}}
+  scaledjob: |
+    apiVersion: keda.sh/v1alpha1
+    kind: ScaledJob
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      pollingInterval: %{polling-interval|int}
+      maxReplicaCount: %{max-replicas|int}
+      successfulJobsHistoryLimit: 3
+      failedJobsHistoryLimit: 3
+      jobTargetRef:
+        backoffLimit: 2
+        activeDeadlineSeconds: 600
+        template:
+          metadata:
+            labels:
+              app.kubernetes.io/name: %{name}
+              sidecar.istio.io/inject: "false"
+          spec:
+            restartPolicy: Never
+            automountServiceAccountToken: false
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65534
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: worker
+                image: %{image}
+                command: ["sh", "-c", %{command|q}]
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities:
+                    drop: ["ALL"]
+                resources:
+                  requests: {cpu: 20m, memory: 32Mi}
+                  limits: {memory: 128Mi}
+      triggers:
+        - type: rabbitmq
+          metadata:
+            protocol: amqp
+            queueName: %{queue-name|q}
+            mode: QueueLength
+            value: %{threshold|q}
+          authenticationRef:
+            name: %{trigger-auth}
+  triggerauth: |
+    apiVersion: keda.sh/v1alpha1
+    kind: TriggerAuthentication
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      podIdentity: #?pod-identity
+        provider: %{pod-identity} #?pod-identity
+      secretTargetRef: #?parameter
+        - {parameter: %{k}, name: %{secret}, key: %{v}} #*parameter
+  so-conditions: '{{range .status.conditions}}{{.type}}={{.status}}{{with .reason}} ({{.}}){{end}}{{"\n"}}{{end}}'
+  cond-ready: '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}'
+
+tasks:
+  check-keda-prerequisites:
+    p: Check that this cluster and this computer are ready for a self-managed KEDA installation.
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      lreport "KEDA prerequisites"
+      field "Pinned KEDA version" "${VER.keda.version}"
+      show "Kubernetes version of the cluster" fn tk_k8s_server_version
+      show "KEDA already present" fn tk_component_state keda
+      check "Helm is installed" ok "" 3 "Helm was not found." "check-helm install-local-tool" fn tk_tool_at_least helm
+      check "The cluster answers" ok "" 4 "The API server did not answer." "check-cluster-access" k get --raw=/version
+      check "You may create CustomResourceDefinitions" eq yes 5 "Installing KEDA needs cluster administrator rights." "check-user-permission" k auth can-i create customresourcedefinitions.apiextensions.k8s.io
+      wcheck "KEDA is not managed by the platform (AKS add-on)" fail "" 17 "AKS already manages KEDA here. Use it; do not install a second one." "get-aks-keda-status detect-keda-installation" fn tk_component_managed keda
+      wcheck "No other KEDA is installed" fail "" 17 "A KEDA installation exists. Upgrade it instead of installing another." "detect-keda-installation upgrade-keda" fn tk_component_installed keda
+      wcheck "The resource metrics API works (needed for CPU and memory triggers)" ok "" 6 "No metrics API: cpu and memory triggers will not work." "install-metrics-server check-metrics-api" k get apiservice v1beta1.metrics.k8s.io -o name
+      wcheck "No other external metrics provider is registered" fail "" 17 "Another component already serves external.metrics.k8s.io. Only one provider can; KEDA would replace it." "get-cluster-addons" k get apiservice v1beta1.external.metrics.k8s.io -o name
+      endreport
+    rel: [detect-keda-installation, add-keda-repository, install-keda, install-metrics-server]
+
+  detect-keda-installation:
+    p: Find out whether KEDA is installed, by whom (Helm or the AKS add-on) and which parts run.
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      lreport "KEDA installation"
+      show "State" fn tk_component_state keda
+      wcheck "KEDA is self-managed (not the AKS add-on)" fail "" 17 "AKS manages KEDA here (in kube-system). Do not install, upgrade or remove it with Helm." "get-aks-keda-status" fn tk_component_managed keda
+      show "Helm releases named keda*" h list --all-namespaces --filter=keda --no-headers
+      show "KEDA workloads" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}} ready={{.status.readyReplicas}}/{{.spec.replicas}} image={{range .spec.template.spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}' deployments --all-namespaces '--selector=app in (keda-operator,keda-operator-metrics-apiserver,keda-admission-webhooks)'
+      show "KEDA CRDs installed" count grep 'keda\.sh' k get customresourcedefinitions -o name
+      show "ScaledObjects in the cluster" count k get scaledobjects.keda.sh --all-namespaces -o name
+      show "External metrics API" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}Available={{.status}}{{end}}{{end}} served by {{with .spec.service}}{{.namespace}}/{{.name}}{{end}}' apiservice v1beta1.external.metrics.k8s.io
+      endreport
+    rel: [get-keda-status, get-keda-version, get-aks-keda-status, check-keda-prerequisites]
+
+  add-keda-repository:
+    p: Add the official KEDA Helm chart repository to this computer (or refresh it).
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      helm-repo-add ${VER.keda.repo_name} ${VER.keda.repo_url}
+      run helm repo update ${VER.keda.repo_name}
+      note "Done. Charts: keda, keda-add-ons-http. Pinned KEDA version: ${VER.keda.version}."
+    ex: [""]
+    noauto_ex: true
+    deps: [helm]
+    notes: ["This changes only Helm's settings on this computer.", "Without internet access set INTERNAL_HELM_REPO_URL or AIRGAP_CHART_DIR in your profile instead."]
+    rel: [install-keda, check-keda-prerequisites, add-helm-repository]
+
+  install-keda:
+    p: Install KEDA with its official Helm chart (operator, metrics API server, admission webhooks).
+    op: change
+    admin: yes
+    traits: [kube, nons, change, timeout]
+    b: |
+      if ok fn tk_component_managed keda
+        fail 17 "AKS manages KEDA in this cluster (the KEDA add-on). Not installing a second one. See get-aks-keda-status."
+      end
+      censure "Namespace ${CFG.KEDA_NAMESPACE}" namespace ${CFG.KEDA_NAMESPACE}
+      helm-component keda
+      if !dry-run
+        note "Next: get-keda-status, then install-keda-scaling or create-scaled-object."
+      end
+    ex: ["--dry-run", "", "--profile kind --timeout 10m"]
+    noauto_ex: true
+    x: "KEDA is the shift manager who watches the queue and calls in more cashiers. Installing it hires the manager; the rule sheets (ScaledObjects) come afterwards."
+    notes: [*managed, "Settings: config/values/keda.yaml (small resource requests, KEDA's own Prometheus metrics switched on).", "KEDA registers the external metrics API (external.metrics.k8s.io). A cluster can have only ONE provider of that API.", "Running it again is safe (helm upgrade --install)."]
+    rel: [check-keda-prerequisites, get-keda-status, create-scaled-object, install-keda-scaling, uninstall-keda]
+
+  upgrade-keda:
+    p: Upgrade KEDA to the pinned (or given) chart version.
+    op: change
+    admin: yes
+    traits: [kube, nons, change, timeout]
+    b: |
+      if ok fn tk_component_managed keda
+        fail 17 "AKS manages KEDA in this cluster. It is upgraded together with the cluster, not with this script."
+      end
+      if !ok h status ${VER.keda.release} --namespace=${CFG.KEDA_NAMESPACE}
+        fail 6 "KEDA is not installed in namespace ${CFG.KEDA_NAMESPACE}. Use install-keda."
+      end
+      helm-component keda
+    ex: ["--dry-run", "--chart-version 2.21.2 --dry-run"]
+    noauto_ex: true
+    downtime: "Scaling decisions pause while the operator restarts (seconds). Running workloads and their HPAs are not touched."
+    notes: [*managed, "Helm does not upgrade CRDs that already exist. The KEDA chart manages its CRDs as templates (crds.install), so they follow the chart; check get-keda-crds afterwards.", "Read the KEDA release notes for removed trigger fields before a minor upgrade."]
+    rel: [get-keda-version, get-keda-status, get-keda-errors]
+
+  uninstall-keda:
+    p: Remove KEDA. ScaledObjects stop working and their HPAs disappear; workloads keep their current replica count.
+    op: destroy
+    admin: yes
+    traits: [kube, nons, confirm]
+    b: |
+      if ok fn tk_component_managed keda
+        fail 17 "AKS manages KEDA in this cluster. Disable the add-on with az aks update --disable-keda instead."
+      end
+      let? n = count k get scaledobjects.keda.sh --all-namespaces -o name
+      if n
+        warn "${n} ScaledObject(s) exist. Without KEDA nothing scales them any more - workloads at 0 replicas STAY at 0."
+      end
+      helm-uninstall ${VER.keda.release} ${CFG.KEDA_NAMESPACE}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "No running pod is stopped, but autoscaling ends: workloads scaled to zero stay at zero until you scale them by hand (scale-deployment)."
+    notes: [*managed, "Delete the ScaledObjects first (delete-scaled-object) so that each workload returns to a fixed replica count you chose.", "The CRDs are removed with the release when the chart installed them; every ScaledObject is deleted with them."]
+    rel: [get-scaled-objects, delete-scaled-object, scale-deployment, install-keda]
+
+  get-keda-version:
+    p: Show the KEDA version - the images that run and the pinned version of this toolkit.
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      lreport "KEDA version"
+      field "Pinned in this toolkit" "${VER.keda.version}"
+      show "Images" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .spec.template.spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}' deployments --all-namespaces '--selector=app in (keda-operator,keda-operator-metrics-apiserver,keda-admission-webhooks)'
+      show "Helm release" h list --all-namespaces --filter=keda --no-headers
+      endreport
+    rel: [get-keda-status, upgrade-keda, detect-keda-installation]
+
+  get-keda-status:
+    p: Show a one-page health summary of KEDA - its three components, the external metrics API and the scaling rules.
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      lreport "KEDA status"
+      show "Installation" fn tk_component_state keda
+      check "The operator is ready" empty "" 15 "The KEDA operator is not ready: nothing is scaled." "get-keda-operator-status get-keda-logs" ctpl '{{if not .items}}no keda-operator Deployment found{{"\n"}}{{end}}{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.namespace}}/{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --all-namespaces --selector=app=keda-operator
+      check "The metrics API server is ready" empty "" 15 "KEDA's metrics server is not ready: HPAs created by KEDA cannot read their metrics." "get-keda-metrics-server" ctpl '{{if not .items}}no keda-operator-metrics-apiserver Deployment found{{"\n"}}{{end}}{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.namespace}}/{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --all-namespaces --selector=app=keda-operator-metrics-apiserver
+      wcheck "The admission webhooks are ready" empty "" 15 "The webhooks are not ready: mistakes in ScaledObjects are no longer refused at creation." "get-keda-webhook-status" ctpl '{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.namespace}}/{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --all-namespaces --selector=app=keda-admission-webhooks
+      check "The external metrics API is Available" eq True 15 "The API external.metrics.k8s.io is not available: every KEDA-made HPA shows 'unknown' metrics." "get-keda-metrics-server check-metrics-api" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}{{.status}}{{end}}{{end}}' apiservice v1beta1.external.metrics.k8s.io
+      stat "ScaledObjects" scaledObjects count k get scaledobjects.keda.sh --all-namespaces -o name
+      wcheck "Every ScaledObject is Ready" empty "" 20 "These ScaledObjects are not Ready (a trigger cannot be read, or the target is missing)." "check-keda-scaler get-scaled-objects" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}: {{.reason}}{{"\n"}}{{end}}{{end}}{{end}}' scaledobjects.keda.sh --all-namespaces
+      endreport
+    rel: [detect-keda-installation, get-keda-errors, get-scaled-objects, check-keda-scaler]
+
+  get-keda-crds:
+    p: List the KEDA CustomResourceDefinitions with served versions and age.
+    clist: customresourcedefinitions
+    where: 'or (eq .spec.group "keda.sh") (eq .spec.group "eventing.keda.sh") (eq .spec.group "http.keda.sh")'
+    cols: {NAME: .metadata.name, GROUP: .spec.group, KIND: .spec.names.kind, VERSIONS: '.spec.versions[].name', CREATED: .metadata.creationTimestamp}
+    selector: false
+    rel: [get-keda-status, get-cluster-crds, upgrade-keda]
+
+  get-keda-errors:
+    p: Collect signs of trouble in KEDA - unready components, failing ScaledObjects, warning events and error lines in the operator log.
+    a: ["since=30m|duration|How far back to look"]
+    fmt: text,json,yaml,csv,markdown,html
+    nskey: KEDA_NAMESPACE
+    b: |
+      report "KEDA errors"
+      field "Namespace of KEDA" "${NS}"
+      field "Period" "last ${since}"
+      check "Every KEDA pod is ready" empty "" 15 "KEDA pods that are not ready." "get-keda-status describe-pod" tpl @not-ready-pods pods
+      wcheck "Every ScaledObject is Ready" empty "" 20 "ScaledObjects that are not Ready." "check-keda-scaler" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}: {{.reason}} {{.message}}{{"\n"}}{{end}}{{end}}{{end}}' scaledobjects.keda.sh --all-namespaces
+      wcheck "No ScaledObject is running on its fallback" empty "" 20 "KEDA cannot read these triggers and holds the fallback replica count instead. The load is UNKNOWN, not zero." "check-keda-scaler query-prometheus" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Fallback") (eq .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' scaledobjects.keda.sh --all-namespaces
+      wcheck "No warning events from KEDA in the cluster" empty "" 20 "Warning events about ScaledObjects." "get-autoscaling-events" last 15 ctpl '{{range .items}}{{if and (eq .type "Warning") (eq .involvedObject.kind "ScaledObject")}}{{.involvedObject.namespace}}/{{.involvedObject.name}}: {{.reason}}: {{.message}}{{"\n"}}{{end}}{{end}}' events --all-namespaces
+      wcheck "No error lines in the operator log" empty "" 20 "The operator logged errors." "get-keda-logs" last 15 grep '(error|ERROR)' kn logs --selector=app=keda-operator --since=${since} --tail=3000
+      endreport
+    notes: ["A trigger that cannot be read is NOT the same as zero load. KEDA then keeps the fallback replica count (when configured) and marks the ScaledObject with the condition Fallback."]
+    rel: [get-keda-status, check-keda-scaler, get-keda-logs, get-autoscaling-events]
+
+  get-scaled-objects:
+    p: List ScaledObjects with target, limits, trigger types and their state (ready, active, fallback, paused).
+    list: scaledobjects.keda.sh
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, TARGET: .spec.scaleTargetRef.name, MIN: '={{or .spec.minReplicaCount 0}}', MAX: .spec.maxReplicaCount, TRIGGERS: '.spec.triggers[].type', READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', ACTIVE: '={{range .status.conditions}}{{if eq .type "Active"}}{{.status}}{{end}}{{end}}', FALLBACK: '={{range .status.conditions}}{{if eq .type "Fallback"}}{{.status}}{{end}}{{end}}', PAUSED: '={{with .metadata.annotations}}{{if or (index . "autoscaling.keda.sh/paused") (index . "autoscaling.keda.sh/paused-replicas")}}yes{{end}}{{end}}'}
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["READY: KEDA can read the triggers and found the target. ACTIVE: at least one trigger is above its activation threshold. FALLBACK True: a trigger cannot be read and the fallback replica count is in force."]
+    rel: [describe-scaled-object, check-keda-scaler, create-scaled-object, watch-keda-scaling, get-hpa]
+
+  describe-scaled-object:
+    p: Show one ScaledObject in full - specification, conditions and the HPA KEDA made for it.
+    a: [*so]
+    fmt: text
+    b: |
+      kn get scaledobjects.keda.sh ${name} -o yaml
+      note ""
+      note "HorizontalPodAutoscaler made by KEDA:"
+      kn get horizontalpodautoscalers --selector=scaledobject.keda.sh/name=${name} --ignore-not-found
+    ex: ["--namespace demo --name java-api-server"]
+    noauto_ex: true
+    rel: [get-scaled-objects, check-keda-scaler, describe-hpa]
+
+  create-scaled-object:
+    p: Create or update a ScaledObject for a Deployment with one trigger - cpu, memory, cron, prometheus, rabbitmq, kafka or azure-servicebus.
+    a:
+      - *so
+      - "deployment|k8sname|Deployment to scale (default: the same as --name)"
+      - "type+|enum:cpu,memory,cron,prometheus,rabbitmq,kafka,azure-servicebus|Trigger type"
+      - "min-replicas=1|int|Fewest replicas (0 allows scale-to-zero; not with cpu or memory)"
+      - "max-replicas=5|posint|Most replicas"
+      - "polling-interval=15|posint|Seconds between checks of the trigger"
+      - "cooldown-period=60|posint|Seconds to wait after the last activity before scaling to zero"
+      - "threshold|str|Target value per replica: percent for cpu and memory, a number for prometheus, messages for queues, lag for kafka"
+      - "activation-threshold=0|str|Value above which a workload at zero is woken up"
+      - "fallback-replicas|int|Replicas to keep when the trigger cannot be read"
+      - "query|str|prometheus: the PromQL query (one number)"
+      - "server-address|url|prometheus: address of Prometheus (default: the toolkit's Prometheus)"
+      - "queue-name|str|rabbitmq and azure-servicebus: name of the queue"
+      - "trigger-auth|k8sname|rabbitmq and azure-servicebus: TriggerAuthentication with the credentials"
+      - "bootstrap-servers|str|kafka: HOST:PORT list of the brokers"
+      - "consumer-group|str|kafka: consumer group whose lag is measured"
+      - "topic|str|kafka: topic"
+      - "servicebus-namespace|str|azure-servicebus: name of the Service Bus namespace"
+      - "timezone=Etc/UTC|str|cron: time zone of the schedule"
+      - "cron-start|str|cron: when to scale up (cron expression, for example '0 8 * * 1-5')"
+      - "cron-end|str|cron: when to scale back (cron expression)"
+      - "cron-replicas|posint|cron: replicas between start and end"
+      - "force!|Create it although a separate HPA already scales the Deployment"
+    op: change
+    b: |
+      default deployment = ${name}
+      set t-cpu = ""
+      set t-memory = ""
+      set t-cron = ""
+      set t-prometheus = ""
+      set t-rabbitmq = ""
+      set t-kafka = ""
+      set t-azure-servicebus = ""
+      if type == cpu or type == memory
+        default threshold = 70
+        if min-replicas == 0
+          fail 2 "A ${type} trigger cannot wake a workload from zero replicas: with no pod there is nothing to measure. Use --min-replicas 1, or a prometheus, queue or cron trigger."
+        end
+        if fallback-replicas
+          fail 2 "KEDA has no fallback for ${type} triggers (their target is a utilization, not a value). Leave out --fallback-replicas."
+        end
+      end
+      if type == cpu
+        set t-cpu = true
+      end
+      if type == memory
+        set t-memory = true
+      end
+      if type == cron
+        require cron-start
+        require cron-end
+        require cron-replicas
+        set t-cron = true
+      end
+      if type == prometheus
+        require query
+        default threshold = 10
+        default server-address = http://prometheus-operated.${CFG.MONITORING_NAMESPACE}.svc.${DOMAIN}:9090
+        set t-prometheus = true
+      end
+      if type == rabbitmq
+        require queue-name
+        require trigger-auth
+        default threshold = 5
+        set t-rabbitmq = true
+      end
+      if type == kafka
+        require bootstrap-servers
+        require consumer-group
+        require topic
+        default threshold = 10
+        set t-kafka = true
+      end
+      if type == azure-servicebus
+        require queue-name
+        require servicebus-namespace
+        require trigger-auth
+        default threshold = 5
+        set t-azure-servicebus = true
+      end
+      if !ok kn get deployment ${deployment} -o name
+        fail 6 "Deployment ${deployment} was not found in namespace ${NS}."
+      end
+      let? other = tpl '{{range .items}}{{$keda := ""}}{{with .metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}{{$keda = .}}{{end}}{{end}}{{if and (eq .spec.scaleTargetRef.name "${deployment}") (not $keda)}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' horizontalpodautoscalers
+      if other
+        if !force
+          fail 17 "Deployment ${deployment} is already scaled by the HPA '${other}'. Two autoscalers on one workload fight each other. Delete the HPA (delete-hpa) or pass --force."
+        end
+        warn "HPA '${other}' also scales ${deployment}. Expect the replica count to jump."
+      end
+      let? twin = tpl '{{range .items}}{{if and (eq .spec.scaleTargetRef.name "${deployment}") (ne .metadata.name "${name}")}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' scaledobjects.keda.sh
+      if twin
+        fail 17 "Deployment ${deployment} is already the target of ScaledObject '${twin}'. KEDA accepts only one ScaledObject per workload."
+      end
+      apply @scaledobject
+      if !dry-run
+        note "Check it: check-keda-scaler --namespace ${NS} --name ${name}"
+      end
+    ex:
+      - "--namespace demo --name java-api-server --type cpu --threshold 70 --min-replicas 1 --max-replicas 5 --dry-run"
+      - "--namespace demo --name java-api-server --type prometheus --query 'sum(rate(istio_requests_total{destination_workload=\"java-api-server\"}[1m]))' --threshold 20 --min-replicas 1 --max-replicas 5"
+      - "--namespace demo --name queue-worker --type rabbitmq --queue-name orders --trigger-auth rabbitmq-auth --threshold 5 --min-replicas 0 --max-replicas 5"
+      - "--namespace demo --name report-builder --type cron --cron-start '0 8 * * 1-5' --cron-end '0 18 * * 1-5' --cron-replicas 3 --min-replicas 0"
+    noauto_ex: true
+    x: "A ScaledObject is the shift manager's rule sheet: WHAT to watch (the queue at the checkout), at which number to call another cashier (the threshold), and how many cashiers there may be at least and at most."
+    notes:
+      - "threshold is the target PER REPLICA: with a queue threshold of 5 and 20 waiting messages KEDA aims for 4 replicas."
+      - "Scale-to-zero (--min-replicas 0) needs a trigger that exists without pods: prometheus, rabbitmq, kafka, azure-servicebus or cron. For plain HTTP use the KEDA HTTP add-on (install-keda-http-addon), which queues the first request while a pod starts."
+      - "--fallback-replicas: when the trigger cannot be read three times in a row, keep this many replicas instead of guessing. Without it the workload stays at its last size."
+      - "azure-servicebus: the TriggerAuthentication should use workload identity (create-trigger-authentication --pod-identity azure-workload); no connection string is stored."
+      - *one
+      - *own
+    rel: [get-scaled-objects, check-keda-scaler, create-trigger-authentication, update-scaled-object, delete-scaled-object, delete-hpa]
+
+  update-scaled-object:
+    p: Change the limits and timing of a ScaledObject (replica limits, polling interval, cooldown).
+    a: [*so, "min-replicas+|int|Fewest replicas", "max-replicas+|posint|Most replicas", "polling-interval=15|posint|Seconds between checks of the trigger", "cooldown-period=60|posint|Seconds before scaling to zero"]
+    op: change
+    b: |
+      render-to ${TMP}/so-patch.json @so-patch
+      mutate "Set ScaledObject ${name}: ${min-replicas}-${max-replicas} replicas, polling ${polling-interval}s, cooldown ${cooldown-period}s" patch scaledobjects.keda.sh ${name} --type=merge --patch-file=${TMP}/so-patch.json
+    ex: ["--namespace demo --name java-api-server --min-replicas 1 --max-replicas 8 --dry-run", "--namespace demo --name queue-worker --min-replicas 0 --max-replicas 10 --cooldown-period 120"]
+    noauto_ex: true
+    notes: ["Triggers are not changed here; run create-scaled-object again with the new trigger settings.", "A ScaledObject installed by helm/keda-scaling is set back by the next 'helm upgrade': change the values file instead."]
+    rel: [describe-scaled-object, create-scaled-object, check-keda-scaler]
+
+  delete-scaled-object:
+    p: Delete a ScaledObject. KEDA removes its HPA; the workload keeps the replica count it has at that moment.
+    a: [*so]
+    op: destroy
+    b: |
+      destroy "Delete ScaledObject ${name}" delete scaledobjects.keda.sh ${name}
+      if !dry-run
+        note "The workload is no longer autoscaled. Set the replica count you want: scale-deployment (a workload at 0 stays at 0)."
+      end
+    ex: ["--namespace demo --name java-api-server --dry-run", "--namespace demo --name java-api-server --yes"]
+    noauto_ex: true
+    rel: [get-scaled-objects, scale-deployment, create-scaled-object]
+
+  get-scaled-jobs:
+    p: List ScaledJobs with their trigger types and limits.
+    list: scaledjobs.keda.sh
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, MAX: .spec.maxReplicaCount, TRIGGERS: '.spec.triggers[].type', READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', ACTIVE: '={{range .status.conditions}}{{if eq .type "Active"}}{{.status}}{{end}}{{end}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace demo", "--all-namespaces"]
+    noauto_ex: true
+    x: "A ScaledObject adds long-running workers; a ScaledJob starts one short job per piece of work and lets it end. Use jobs when one message means minutes of work that must not be interrupted by scaling down."
+    rel: [create-scaled-job, delete-scaled-job, get-jobs, get-scaled-objects]
+
+  create-scaled-job:
+    p: Create or update a ScaledJob that starts one job per waiting RabbitMQ message.
+    a: ["name+|k8sname|Name of the ScaledJob", "image+|image|Container image of the worker (pinned tag or digest)", "command+|str|Shell command the worker runs for ONE message", "queue-name+|str|RabbitMQ queue to watch", "trigger-auth+|k8sname|TriggerAuthentication with the RabbitMQ address", "threshold=1|posint|Messages per job", "max-replicas=5|posint|Most jobs at the same time", "polling-interval=15|posint|Seconds between checks of the queue"]
+    op: change
+    b: |
+      if !ok fn tk_image_pinned ${image}
+        fail 8 "The image '${image}' has no fixed tag or digest. Pin it (for example busybox:1.37.0), never 'latest'."
+      end
+      apply @scaledjob
+    ex: ["--namespace demo --name order-job --image busybox:1.37.0 --command 'echo processing one order; sleep 5' --queue-name orders --trigger-auth rabbitmq-auth --dry-run"]
+    noauto_ex: true
+    notes: ["The worker runs as a non-root user without a service account token and without an Istio sidecar (a sidecar would keep the finished job's pod alive).", "Each job must itself take ONE message from the queue and acknowledge it; KEDA only starts jobs, it does not hand over messages.", *own]
+    rel: [get-scaled-jobs, delete-scaled-job, create-trigger-authentication, generate-queue-messages]
+
+  delete-scaled-job:
+    p: Delete a ScaledJob (jobs that already run are allowed to finish).
+    a: ["name+|k8sname|Name of the ScaledJob"]
+    op: destroy
+    b: |
+      destroy "Delete ScaledJob ${name}" delete scaledjobs.keda.sh ${name}
+    ex: ["--namespace demo --name order-job --dry-run", "--namespace demo --name order-job --yes"]
+    noauto_ex: true
+    rel: [get-scaled-jobs, create-scaled-job, get-jobs]
+
+  get-trigger-authentication:
+    p: List TriggerAuthentications with the Secrets or identity they use (never the values).
+    list: triggerauthentications.keda.sh
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, POD-IDENTITY: '={{with .spec.podIdentity}}{{.provider}}{{end}}', SECRETS: '={{range .spec.secretTargetRef}}{{.parameter}}<-{{.name}}/{{.key}} {{end}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace demo", "--all-namespaces"]
+    noauto_ex: true
+    rel: [create-trigger-authentication, get-scaled-objects, get-secrets]
+
+  create-trigger-authentication:
+    p: Create or update a TriggerAuthentication - where a trigger finds its credentials (a Secret or a workload identity).
+    a: ["name+|k8sname|Name of the TriggerAuthentication", "secret|k8sname|Kubernetes Secret that holds the credentials", "parameter*|kv|Trigger parameter and Secret key as PARAMETER=KEY, for example host=host (repeatable)", "pod-identity|enum:azure-workload,aws,gcp|Use the pod's cloud identity instead of a Secret"]
+    op: change
+    b: |
+      if !pod-identity and !parameter
+        fail 2 "Give --secret with --parameter PARAMETER=KEY, or --pod-identity."
+      end
+      if parameter
+        require secret
+        if !ok kn get secret ${secret} -o name
+          warn "Secret ${secret} does not exist in namespace ${NS} yet: the trigger will fail until it does."
+        end
+      end
+      apply @triggerauth
+    ex:
+      - "--namespace demo --name rabbitmq-auth --secret rabbitmq-connection --parameter host=host --dry-run"
+      - "--namespace demo --name servicebus-auth --pod-identity azure-workload"
+    noauto_ex: true
+    x: "A TriggerAuthentication is a note that says 'the key for the queue is in drawer X'. The ScaledObject carries no password itself; KEDA fetches it from the Secret, or signs in with the pod's cloud identity."
+    notes: ["The values stay in the Kubernetes Secret; this object only points to them.", "rabbitmq needs the parameter 'host' = amqp://USER:PASSWORD@HOST:5672/VHOST; install-rabbitmq creates the Secret rabbitmq-connection with that key.", "On AKS prefer --pod-identity azure-workload (workload identity): no secret to store or rotate.", *own]
+    rel: [get-trigger-authentication, create-scaled-object, create-scaled-job, install-rabbitmq]
+
+  get-keda-metrics:
+    p: Show what the autoscaler of one ScaledObject currently measures - metric, current value and target.
+    a: [*so]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "KEDA metrics"
+      field "ScaledObject" "${name}"
+      check "The external metrics API is Available" eq True 15 "external.metrics.k8s.io is not available." "get-keda-status" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}{{.status}}{{end}}{{end}}' apiservice v1beta1.external.metrics.k8s.io
+      show "Metric names KEDA serves for it" tpl '{{range .status.externalMetricNames}}{{.}} {{end}}{{range .status.resourceMetricNames}}{{.}} {{end}}' scaledobjects.keda.sh ${name}
+      show "HPA: replicas (current / desired / min / max)" tpl '{{range .items}}{{.status.currentReplicas}} / {{.status.desiredReplicas}} / {{.spec.minReplicas}} / {{.spec.maxReplicas}}{{end}}' horizontalpodautoscalers --selector=scaledobject.keda.sh/name=${name}
+      evidence "HPA: current value and target per metric" tpl '{{range .items}}{{range .status.currentMetrics}}{{with .external}}{{.metric.name}}: current={{with .current.averageValue}}{{.}} (average){{end}}{{with .current.value}}{{.}}{{end}}{{end}}{{with .resource}}{{.name}}: current={{with .current.averageUtilization}}{{.}}%{{end}}{{end}}{{"\n"}}{{end}}{{range .spec.metrics}}{{with .external}}{{.metric.name}}: target={{with .target.averageValue}}{{.}} (average){{end}}{{with .target.value}}{{.}}{{end}}{{end}}{{with .resource}}{{.name}}: target={{with .target.averageUtilization}}{{.}}%{{end}}{{end}}{{"\n"}}{{end}}{{end}}' horizontalpodautoscalers --selector=scaledobject.keda.sh/name=${name}
+      endreport
+    ex: ["--namespace demo --name java-api-server"]
+    noauto_ex: true
+    notes: ["While a workload is at ZERO replicas there is no HPA activity: KEDA itself watches the trigger and the HPA shows no current value.", "'unknown' current values mean the trigger cannot be read: check-keda-scaler."]
+    rel: [check-keda-scaler, get-hpa, check-keda-metrics, query-prometheus]
+
+  check-keda-scaler:
+    p: Check one ScaledObject end to end - target, triggers, the HPA KEDA made, competing autoscalers and recent events.
+    a: [*so]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      let? target = tpl '{{.spec.scaleTargetRef.name}}' scaledobjects.keda.sh ${name}
+      report "KEDA scaler check"
+      field "ScaledObject" "${name}"
+      field "Target" "${target}"
+      check "The ScaledObject exists" ok "" 6 "No ScaledObject with this name in the namespace." "get-scaled-objects create-scaled-object" kn get scaledobjects.keda.sh ${name} -o name
+      check "The target workload exists" ok "" 6 "The Deployment named in scaleTargetRef does not exist." "get-deployments" kn get deployment ${target} -o name
+      check "KEDA reports it Ready" eq True 15 "Not Ready: KEDA cannot read a trigger or cannot find the target. The message is in the conditions below." "get-keda-logs describe-scaled-object" tpl @cond-ready scaledobjects.keda.sh ${name}
+      check "It is NOT running on its fallback" ne True 15 "A trigger cannot be read: the fallback replica count is in force and the real load is unknown." "get-keda-logs query-prometheus" tpl '{{range .status.conditions}}{{if eq .type "Fallback"}}{{.status}}{{end}}{{end}}' scaledobjects.keda.sh ${name}
+      show "Conditions" tpl @so-conditions scaledobjects.keda.sh ${name}
+      show "Paused" tpl '{{with .metadata.annotations}}{{with index . "autoscaling.keda.sh/paused-replicas"}}at {{.}} replicas{{end}}{{with index . "autoscaling.keda.sh/paused"}}yes{{end}}{{end}}' scaledobjects.keda.sh ${name}
+      wcheck "KEDA made an HPA for it" nonempty "" 6 "No HPA named keda-hpa-NAME. That is normal while the workload is paused or the ScaledObject is not Ready." "get-hpa" kn get horizontalpodautoscalers --selector=scaledobject.keda.sh/name=${name} -o name
+      check "No other HPA scales the same workload" empty "" 17 "A separate HPA targets the same Deployment. Two autoscalers fight: delete one of them." "delete-hpa get-hpa" tpl '{{range .items}}{{$keda := ""}}{{with .metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}{{$keda = .}}{{end}}{{end}}{{if and (eq .spec.scaleTargetRef.name "${target}") (not $keda)}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' horizontalpodautoscalers
+      wcheck "The Deployment has no pods stuck Pending" empty "" 20 "KEDA asked for more replicas, but pods cannot be scheduled (not enough CPU or memory on the nodes, or a quota)." "diagnose-pending-pod get-node-capacity" tpl '{{range .items}}{{if eq .status.phase "Pending"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' pods --selector=app.kubernetes.io/name=${target}
+      wcheck "No warning events for it" empty "" 20 "Warning events about this ScaledObject." "get-autoscaling-events" last 10 tpl '{{range .items}}{{if and (eq .type "Warning") (eq .involvedObject.name "${name}")}}{{.reason}}: {{.message}}{{"\n"}}{{end}}{{end}}' events
+      endreport
+    ex: ["--namespace demo --name java-api-server", "--namespace demo --name queue-worker --output json"]
+    noauto_ex: true
+    notes: ["Typical reasons for 'not Ready': Prometheus address wrong or unreachable, a query that returns no number, a missing TriggerAuthentication or Secret, a wrong queue name.", "More replicas than the nodes can hold stay Pending: scaling the pods does not add nodes unless a cluster autoscaler does."]
+    rel: [get-scaled-objects, get-keda-metrics, get-keda-logs, get-hpa, diagnose-keda]
+
+  watch-keda-scaling:
+    p: Watch the autoscalers that KEDA made - current and desired replicas - refreshing until Ctrl+C or the time limit.
+    list: horizontalpodautoscalers
+    pre: set watch = true
+    sel: "--selector=scaledobject.keda.sh/name"
+    cols: {NAMESPACE: .metadata.namespace, HPA: .metadata.name, TARGET: .spec.scaleTargetRef.name, CURRENT: .status.currentReplicas, DESIRED: .status.desiredReplicas, MIN: .spec.minReplicas, MAX: .spec.maxReplicas, LAST-SCALE: .status.lastScaleTime}
+    selector: false
+    fmt: table,text
+    ex: ["--namespace demo --interval 5 --timeout 10m"]
+    noauto_ex: true
+    notes: ["The watch stops by itself after --timeout.", "A workload at zero replicas shows CURRENT 0: KEDA, not the HPA, wakes it when a trigger becomes active.", "Start load in another terminal: generate-http-traffic or generate-queue-messages."]
+    rel: [watch-replica-count, get-scaled-objects, generate-http-traffic, verify-scale-up]
+
+  install-keda-scaling:
+    p: Install the demonstration's scaling rules (ScaledObjects for the Java applications) with the toolkit's Helm chart.
+    a: ["release=keda-scaling|k8sname|Helm release name"]
+    op: change
+    nskey: DEMO_NAMESPACE
+    b: |
+      if !ok k get customresourcedefinition scaledobjects.keda.sh -o name
+        fail 6 "KEDA is not installed (no ScaledObject CRD). Run install-keda first, or enable the AKS add-on."
+      end
+      set pv = ${ROOT}/helm/keda-scaling/values-${CFG.PLATFORM}.yaml
+      if !ok fn tk_path_exists ${pv}
+        set pv = ""
+      end
+      helm-install ${release} ${ROOT}/helm/keda-scaling ${NS} "" [--values=${pv}] --set=prometheusAddress=http://prometheus-operated.${CFG.MONITORING_NAMESPACE}.svc.${DOMAIN}:9090
+      if !dry-run
+        note "Next: check-keda-scaler --namespace ${NS} --name java-api-server, then generate-http-traffic and watch-keda-scaling."
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo --profile kind"]
+    noauto_ex: true
+    notes: ["The default rule scales java-api-server on requests per second (measured by Istio, read from Prometheus) with a CPU trigger as a safety net; see helm/keda-scaling/README.md.", *one]
+    rel: [install-keda, check-keda-scaler, watch-keda-scaling, generate-http-traffic, uninstall-keda-scaling]
+
+  uninstall-keda-scaling:
+    p: Remove the demonstration's scaling rules (the workloads keep their current replica count).
+    a: ["release=keda-scaling|k8sname|Helm release name"]
+    op: destroy
+    nskey: DEMO_NAMESPACE
+    b: |
+      helm-uninstall ${release} ${NS}
+    ex: ["--namespace demo --dry-run", "--namespace demo --yes"]
+    noauto_ex: true
+    rel: [install-keda-scaling, get-scaled-objects, scale-deployment]
+
+families:
+  - rows:
+      - {what: operator-status, app: keda-operator, title: "the KEDA operator (it reads the triggers and creates the HPAs)", fail: "Without the operator nothing is scaled and workloads at zero are never woken."}
+      - {what: metrics-server, app: keda-operator-metrics-apiserver, title: "KEDA's metrics API server (it serves trigger values to the HPAs)", fail: "Without it every KEDA-made HPA shows 'unknown' and stops scaling between 1 and N."}
+      - {what: webhook-status, app: keda-admission-webhooks, title: "KEDA's admission webhooks (they refuse invalid or conflicting ScaledObjects)", fail: "Without them mistakes are accepted at creation and only show up later as a ScaledObject that is not Ready."}
+    tasks:
+      "get-keda-<<what>>":
+        p: "Show the state of <<title>>."
+        fmt: text,json,yaml,csv,markdown,html
+        traits: [kube, nons]
+        b: |
+          lreport "KEDA: <<app>>"
+          check "The Deployment exists" nonempty "" 6 "No Deployment with the label app=<<app>>. KEDA is not installed, or installed under other names." "detect-keda-installation install-keda" k get deployments --all-namespaces --selector=app=<<app>> -o name
+          check "Every replica is ready" empty "" 15 "<<fail>>" "get-keda-logs get-keda-errors" ctpl '{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.namespace}}/{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --all-namespaces --selector=app=<<app>>
+          show "Image" ctpl '{{range .items}}{{range .spec.template.spec.containers}}{{.image}} {{end}}{{end}}' deployments --all-namespaces --selector=app=<<app>>
+          show "Pods" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}} {{.status.phase}} restarts={{range .status.containerStatuses}}{{.restartCount}} {{end}}{{"\n"}}{{end}}' pods --all-namespaces --selector=app=<<app>>
+          wcheck "No recent error lines in its log" empty "" 20 "The component logged errors." "get-keda-logs" last 10 grep '(error|ERROR)' k logs --namespace=${CFG.KEDA_NAMESPACE} --selector=app=<<app>> --since=30m --tail=2000
+          endreport
+        ex: ["", "--output json"]
+        noauto_ex: true
+        notes: ["On AKS with the KEDA add-on the components run in kube-system; the Deployment and pod lines find them there, the log line looks in KEDA_NAMESPACE of your profile."]
+        rel: [get-keda-status, get-keda-errors, get-keda-logs, detect-keda-installation]
+  - rows:
+      - {verb: pause, title: "Pause a ScaledObject: KEDA stops scaling and (optionally) holds a fixed number of replicas", args: ["replicas|int|Hold exactly this many replicas while paused (default: keep the current number)"], body: "if replicas\n  mutate \"Pause ScaledObject ${name} at ${replicas} replica(s)\" annotate scaledobjects.keda.sh ${name} autoscaling.keda.sh/paused-replicas=${replicas} autoscaling.keda.sh/paused- --overwrite\nelse\n  mutate \"Pause ScaledObject ${name} at its current size\" annotate scaledobjects.keda.sh ${name} autoscaling.keda.sh/paused=true autoscaling.keda.sh/paused-replicas- --overwrite\nend", exa: "--replicas 0", tip: "Use it during maintenance, or to hold a workload at zero. KEDA deletes its HPA while paused and creates it again on resume."}
+      - {verb: resume, title: "Resume a paused ScaledObject: KEDA scales again from the triggers", args: [], body: "mutate \"Resume ScaledObject ${name}\" annotate scaledobjects.keda.sh ${name} autoscaling.keda.sh/paused- autoscaling.keda.sh/paused-replicas-", exa: "", tip: "After resuming, the first check of the triggers decides the size: expect a change within one polling interval."}
+    tasks:
+      "<<verb>>-scaled-object":
+        p: "<<title>>."
+        a: [*so, "<<args>>"]
+        op: change
+        b: |
+          <<body>>
+        ex: ["--namespace demo --name java-api-server <<exa>> --dry-run", "--namespace demo --name java-api-server <<exa>>"]
+        noauto_ex: true
+        notes: ["<<tip>>", "Pausing is done with the annotations autoscaling.keda.sh/paused and autoscaling.keda.sh/paused-replicas, as KEDA documents."]
+        rel: [get-scaled-objects, check-keda-scaler, scale-deployment]

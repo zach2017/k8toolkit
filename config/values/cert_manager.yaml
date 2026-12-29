@@ -1,0 +1,8 @@
+# cert-manager v1.22.0.
+crds:
+  enabled: true
+  # Keep the CRDs (and with them every Certificate) when the release is removed.
+  keep: true
+replicaCount: 1
+prometheus:
+  enabled: true

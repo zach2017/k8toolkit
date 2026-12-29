@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Istio Security - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="istio-security">Istio Security</h1>
+<blockquote>
+<p>Let the mesh check who is calling: token checks at the sidecar and
+rules about who may call what.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Istio can check requests before they reach the application.
+<strong>RequestAuthentication</strong> validates a token (JWT): is it
+signed by Keycloak, is it still valid?
+<strong>AuthorizationPolicy</strong> decides: may this caller use this
+path and method?</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>A second lock in front of the application catches mistakes in the
+application, and blocks unwanted callers early. But it does not replace
+the application's own checks - and it does not log a person in.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>RequestAuthentication only <strong>validates</strong> tokens that are
+present. A request without any token passes it, unless an
+AuthorizationPolicy demands one. And it never shows a login page:
+<strong>interactive browser login is done by the application (Spring
+Security) or by a login proxy, not by
+RequestAuthentication.</strong></p>
+<p>The chart <code>istio-security</code> starts in a safe order: first
+allow rules for what must work, then deny-by-default. Each step is
+tested before the next.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>An AuthorizationPolicy is like the rule sheet at a staff door: which
+badge may do what in this department.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>An AuthorizationPolicy is like the rule sheet at the staff room door:
+who may enter and what they may do.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>JWT validation</strong></p>
+<figure><img src="img/jwt-validation.png" alt="Diagram: JWT validation"><figcaption>JWT validation</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Istio and applications with sidecars.</li>
+<li>The Keycloak realm (issuer and signing keys must be reachable from
+istiod).</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Let istiod reach the signing keys:
+<code>allow-keycloak-jwks</code>.</li>
+<li>Preview the policies: <code>install-istio-security</code> with
+<code>--dry-run</code>.</li>
+<li>Install them, then test at once:
+<code>test-jwt-authentication</code> and
+<code>test-authorization-policy</code>.</li>
+<li>Read the result: <code>generate-authorization-report</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KEYCLOAK_REALM</code></td>
+<td><code>demorealm</code></td>
+<td>Realm whose tokens are accepted.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_HOST</code></td>
+<td><code>keycloak.demo.local</code></td>
+<td>Public host of Keycloak: part of the issuer in tokens.</td>
+</tr>
+<tr class="odd">
+<td><code>KEYCLOAK_NAMESPACE</code></td>
+<td><code>identity</code></td>
+<td>Where the signing keys are fetched from inside the cluster.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Install the demonstration's security policies with the toolkit's
+Helm chart, one stage at a time</td>
+<td><code>./scripts/22-istio-security/install-istio-security.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\22-istio-security\install-istio-security.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Let istiod download Keycloak's token-signing keys by accepting plain
+HTTP on Keycloak's port 8080 (a documented exception to STRICT mutual
+TLS)</td>
+<td><code>./scripts/22-istio-security/allow-keycloak-jwks.sh --dry-run</code></td>
+<td><code>scripts\22-istio-security\allow-keycloak-jwks.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Create or update a RequestAuthentication - tell a workload's sidecar
+how to check bearer tokens (issuer, keys, audience)</td>
+<td><code>./scripts/22-istio-security/create-request-authentication.sh --namespace demo --name java-api-server --app java-api-server --audience java-api-server --dry-run</code></td>
+<td><code>scripts\22-istio-security\create-request-authentication.bat --namespace demo --name java-api-server --app java-api-server --audience java-api-server --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Create or update an AuthorizationPolicy from its parts - who
+(workload or token identity), what (method, path, port) and which token
+claims</td>
+<td><code>./scripts/22-istio-security/create-authorization-policy.sh --namespace demo --name api-readers --app java-api-server --principal cluster.local/ns/demo/sa/java-web-client --method GET --path '/api/*' --dry-run</code></td>
+<td><code>scripts\22-istio-security\create-authorization-policy.bat --namespace demo --name api-readers --app java-api-server --principal cluster.local/ns/demo/sa/java-web-client --method GET --path '/api/*' --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Last stage: refuse every request in the namespace that no ALLOW
+policy permits</td>
+<td><code>./scripts/22-istio-security/create-default-deny-policy.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\22-istio-security\create-default-deny-policy.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Create or update an ALLOW policy for calls from named service
+accounts (workload identities)</td>
+<td><code>./scripts/22-istio-security/allow-service-account.sh --namespace demo --name allow-service-account --app java-api-server --service-account java-web-client --service-account java-service-client --dry-run</code></td>
+<td><code>scripts\22-istio-security\allow-service-account.bat --namespace demo --name allow-service-account --app java-api-server --service-account java-web-client --service-account java-service-client --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Create or update an ALLOW policy for requests whose token carries
+one of the given roles</td>
+<td><code>./scripts/22-istio-security/allow-jwt-role.sh --namespace demo --name allow-jwt-role --app java-api-server --role admin --path '/api/admin/*' --dry-run</code></td>
+<td><code>scripts\22-istio-security\allow-jwt-role.bat --namespace demo --name allow-jwt-role --app java-api-server --role admin --path '/api/admin/*' --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>List AuthorizationPolicies with action, workload selector and a
+summary of their rules</td>
+<td><code>./scripts/22-istio-security/get-authorization-policies.sh --namespace demo</code></td>
+<td><code>scripts\22-istio-security\get-authorization-policies.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List RequestAuthentications with workload selector, issuer,
+audiences and key address</td>
+<td><code>./scripts/22-istio-security/get-request-authentication.sh --namespace demo</code></td>
+<td><code>scripts\22-istio-security\get-request-authentication.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Test token checking on a Service with three requests - no token, a
+forged token and (optionally) a real token</td>
+<td><code>./scripts/22-istio-security/test-jwt-authentication.sh --namespace demo --service java-api-server --path /api/profile</code></td>
+<td><code>scripts\22-istio-security\test-jwt-authentication.bat --namespace demo --service java-api-server --path /api/profile</code></td>
+</tr>
+<tr class="odd">
+<td>Send one request from a test pod to a Service and compare the HTTP
+status with what the policies should produce</td>
+<td><code>./scripts/22-istio-security/test-authorization-policy.sh --namespace demo --service java-api-server --path /api/hello --expect-status 200</code></td>
+<td><code>scripts\22-istio-security\test-authorization-policy.bat --namespace demo --service java-api-server --path /api/hello --expect-status 200</code></td>
+</tr>
+<tr class="even">
+<td>Write a report of every authentication and authorization object of a
+namespace (for reviews and audits)</td>
+<td><code>./scripts/22-istio-security/generate-authorization-report.sh --namespace demo --output markdown --output-file ./reports/authorization-demo.md</code></td>
+<td><code>scripts\22-istio-security\generate-authorization-report.bat --namespace demo --output markdown --output-file .\reports/authorization-demo.md</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="install-istio-security"><code>install-istio-security</code></h3>
+<p>Install the demonstration's security policies with the toolkit's Helm
+chart, one stage at a time.</p>
+<p>Security is switched on like the locks of a new store: first the
+staff entrance checks badges (mutual TLS), then hall passes are checked
+(tokens), then each door gets its own list of who may enter
+(authorization), and only at the very end is every unlisted door locked
+(default deny).</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install &lt;release&gt; &lt;root&gt;/helm/istio-security --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/install-istio-security.sh --namespace demo</code></li>
+</ul>
+<h3 id="allow-keycloak-jwks"><code>allow-keycloak-jwks</code></h3>
+<p>Let istiod download Keycloak's token-signing keys by accepting plain
+HTTP on Keycloak's port 8080 (a documented exception to STRICT mutual
+TLS).</p>
+<p>istiod is the head office that must look up Keycloak's public keys to
+check tokens. It has no sidecar, so it cannot show a mesh badge. This
+script tells Keycloak's door: on this one port, also talk to callers
+without a badge.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: PeerAuthentication&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/allow-keycloak-jwks.sh</code></li>
+</ul>
+<h3
+id="create-request-authentication"><code>create-request-authentication</code></h3>
+<p>Create or update a RequestAuthentication - tell a workload's sidecar
+how to check bearer tokens (issuer, keys, audience).</p>
+<p>A token (JWT) is a hall pass signed by the student ID office
+(Keycloak). RequestAuthentication teaches the hallway monitor (the
+sidecar) what a genuine pass looks like: who signed it, and which
+classroom it is for. A forged or expired pass is refused; a student with
+NO pass is not stopped by this rule alone.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: RequestAuthentication&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/create-request-authentication.sh --namespace demo --name java-api-server --app java-api-server --audience java-api-server</code></li>
+</ul>
+<h3
+id="create-authorization-policy"><code>create-authorization-policy</code></h3>
+<p>Create or update an AuthorizationPolicy from its parts - who
+(workload or token identity), what (method, path, port) and which token
+claims.</p>
+<p>An AuthorizationPolicy is the guest list at one door: WHO is on the
+list (which workload, which user), and WHAT they may do there (read,
+write, which rooms). The doorman checks the list for every single
+request.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: AuthorizationPolicy&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/create-authorization-policy.sh --namespace demo --name api-admins --app java-api-server --path '/api/admin/*' --claim roles=admin</code></li>
+</ul>
+<h3
+id="create-default-deny-policy"><code>create-default-deny-policy</code></h3>
+<p>Last stage: refuse every request in the namespace that no ALLOW
+policy permits.</p>
+<p>Default deny turns 'everyone may enter unless a rule says no' into
+'nobody may enter unless a rule says yes'. It is the last lock you
+close, after you have checked that every person who needs a key has
+one.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get authorizationpolicies.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: AuthorizationPolicy&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/create-default-deny-policy.sh --namespace demo --yes</code></li>
+</ul>
+<h3 id="allow-service-account"><code>allow-service-account</code></h3>
+<p>Create or update an ALLOW policy for calls from named service
+accounts (workload identities).</p>
+<p>Every pod runs as a service account; with mutual TLS that account
+becomes a badge nobody can fake
+(spiffe://cluster.local/ns/demo/sa/java-web-client). This rule lets only
+named badges through the door.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: AuthorizationPolicy&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/allow-service-account.sh --namespace demo --name allow-service-account --app java-api-server --service-account java-web-client --service-account java-service-client</code></li>
+</ul>
+<h3 id="allow-jwt-role"><code>allow-jwt-role</code></h3>
+<p>Create or update an ALLOW policy for requests whose token carries one
+of the given roles.</p>
+<p>Now the hall pass is not only genuine, it must also say 'teacher'.
+Roles are written into the token by Keycloak; the door reads them and
+decides.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: AuthorizationPolicy&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/allow-jwt-role.sh --namespace demo --name allow-jwt-role --app java-api-server --role admin --path '/api/admin/*'</code></li>
+</ul>
+<h3
+id="get-authorization-policies"><code>get-authorization-policies</code></h3>
+<p>List AuthorizationPolicies with action, workload selector and a
+summary of their rules.</p>
+<p>An AuthorizationPolicy is like the rule sheet at a staff door: which
+badge may do what in this department. This script reads the current
+authorization policies and shows them, so you can see what exists and
+how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get authorizationpolicies.security.istio.io [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/get-authorization-policies.sh --all-namespaces --output json</code></li>
+</ul>
+<h3
+id="get-request-authentication"><code>get-request-authentication</code></h3>
+<p>List RequestAuthentications with workload selector, issuer, audiences
+and key address.</p>
+<p>An AuthorizationPolicy is like the rule sheet at a staff door: which
+badge may do what in this department. This script reads the current
+authorization policies and shows them, so you can see what exists and
+how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get requestauthentications.security.istio.io [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/get-request-authentication.sh --all-namespaces --output json</code></li>
+</ul>
+<h3
+id="test-jwt-authentication"><code>test-jwt-authentication</code></h3>
+<p>Test token checking on a Service with three requests - no token, a
+forged token and (optionally) a real token.</p>
+<p>An AuthorizationPolicy is like the rule sheet at a staff door: which
+badge may do what in this department. This script runs a controlled
+experiment against the authorization policies and reports whether the
+result matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/test-jwt-authentication.sh --namespace demo --service java-api-server --path /api/profile --token-file ./output/user1.token</code></li>
+</ul>
+<h3
+id="test-authorization-policy"><code>test-authorization-policy</code></h3>
+<p>Send one request from a test pod to a Service and compare the HTTP
+status with what the policies should produce.</p>
+<p>This is a test visitor: someone you send to a door on purpose to see
+whether the guard lets them in. Send one who should get in and one who
+should not - a lock is only proven by the visitor it stops.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/test-authorization-policy.sh --namespace demo --service java-api-server --path /api/profile --expect-status 403</code></li>
+</ul>
+<h3
+id="generate-authorization-report"><code>generate-authorization-report</code></h3>
+<p>Write a report of every authentication and authorization object of a
+namespace (for reviews and audits).</p>
+<p>An AuthorizationPolicy is like the rule sheet at a staff door: which
+badge may do what in this department. This script collects information
+about the authorization policies and writes a report you can save or
+share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get peerauthentications.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get requestauthentications.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get authorizationpolicies.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get serviceaccounts -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/22-istio-security/generate-authorization-report.sh --namespace demo --output html --output-file ./reports/authorization-demo.html</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>install-istio-security</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>allow-keycloak-jwks</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>create-request-authentication</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>create-authorization-policy</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>create-default-deny-policy</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>allow-service-account</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>allow-jwt-role</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>get-authorization-policies</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, ACTION,
+WORKLOAD, RULES, FROM, TO. With --output json, yaml, csv, markdown or
+html the same rows are printed in that format.</td>
+</tr>
+<tr class="odd">
+<td><code>get-request-authentication</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, WORKLOAD,
+ISSUER, AUDIENCES, JWKS-URI. With --output json, yaml, csv, markdown or
+html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>test-jwt-authentication</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>test-authorization-policy</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>generate-authorization-report</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/22-istio-security/check-authorization-policies.sh --namespace demo</code>
+- Check a namespace's authorization set-up for the usual mistakes (rules
+that can never match, missing token validation, no default deny).</li>
+<li><code>./scripts/22-istio-security/test-jwt-authentication.sh --namespace demo --service java-api-server --path /api/profile</code>
+- Test token checking on a Service with three requests - no token, a
+forged token and (optionally) a real token.</li>
+<li><code>./scripts/22-istio-security/test-authorization-policy.sh --namespace demo --service java-api-server --path /api/hello --expect-status 200</code>
+- Send one request from a test pod to a Service and compare the HTTP
+status with what the policies should produce.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Thinking RequestAuthentication logs users in.</td>
+<td>It only checks tokens. Browser login needs Spring Security (Option
+A) or a login proxy with external authorization (Option B).</td>
+</tr>
+<tr class="even">
+<td>Thinking RequestAuthentication alone blocks requests without a
+token.</td>
+<td>It does not. Add an AuthorizationPolicy that requires a request
+principal.</td>
+</tr>
+<tr class="odd">
+<td>Applying deny-all first.</td>
+<td>You lock out health checks and metrics. Add the allow rules first,
+test, then deny.</td>
+</tr>
+<tr class="even">
+<td>A wrong issuer or JWKS address.</td>
+<td>Every token is rejected. Compare with
+<code>check-oidc-issuer</code>.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>401 from the mesh.</td>
+<td><code>diagnose-401</code></td>
+</tr>
+<tr class="even">
+<td>403 "RBAC: access denied".</td>
+<td><code>diagnose-403</code></td>
+</tr>
+<tr class="odd">
+<td>Tokens are rejected although they look right.</td>
+<td><code>diagnose-jwt</code></td>
+</tr>
+<tr class="even">
+<td>You do not know which policy applies.</td>
+<td><code>generate-authorization-report</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Keep the application's own token and role checks: the mesh is a
+second layer, not the only one.</li>
+<li>Policies are applied in stages with a test after each stage, to
+prevent lockout.</li>
+<li>APIs must answer 401 or 403 - never redirect a program to an HTML
+login page.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/22-istio-security/uninstall-istio-security.sh --namespace demo --dry-run</code>
+- Remove the demonstration's security policy release (workloads then
+accept every caller again).</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://istio.io/latest/docs/concepts/security/">https://istio.io/latest/docs/concepts/security/</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/security/request_authentication/">https://istio.io/latest/docs/reference/config/security/request_authentication/</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/security/authorization-policy/">https://istio.io/latest/docs/reference/config/security/authorization-policy/</a></li>
+<li><a
+href="https://istio.io/latest/docs/tasks/security/authorization/authz-jwt/">https://istio.io/latest/docs/tasks/security/authorization/authz-jwt/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="18-mTLS-Explained.html">mTLS Explained</a> - Back to
+the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

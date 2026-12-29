@@ -1,0 +1,2561 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Prometheus Queries and Troubleshooting - Kubernetes Platform
+Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+    /* CSS for syntax highlighting */
+    pre > code.sourceCode { white-space: pre; position: relative; }
+    pre > code.sourceCode > span { line-height: 1.25; }
+    pre > code.sourceCode > span:empty { height: 1.2em; }
+    .sourceCode { overflow: visible; }
+    code.sourceCode > span { color: inherit; text-decoration: inherit; }
+    div.sourceCode { margin: 1em 0; }
+    pre.sourceCode { margin: 0; }
+    @media screen {
+    div.sourceCode { overflow: auto; }
+    }
+    @media print {
+    pre > code.sourceCode { white-space: pre-wrap; }
+    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+    }
+    pre.numberSource code
+      { counter-reset: source-line 0; }
+    pre.numberSource code > span
+      { position: relative; left: -4em; counter-increment: source-line; }
+    pre.numberSource code > span > a:first-child::before
+      { content: counter(source-line);
+        position: relative; left: -1em; text-align: right; vertical-align: baseline;
+        border: none; display: inline-block;
+        -webkit-touch-callout: none; -webkit-user-select: none;
+        -khtml-user-select: none; -moz-user-select: none;
+        -ms-user-select: none; user-select: none;
+        padding: 0 4px; width: 4em;
+        color: #aaaaaa;
+      }
+    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
+    div.sourceCode
+      {   }
+    @media screen {
+    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+    }
+    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
+    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
+    code span.at { color: #7d9029; } /* Attribute */
+    code span.bn { color: #40a070; } /* BaseN */
+    code span.bu { color: #008000; } /* BuiltIn */
+    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
+    code span.ch { color: #4070a0; } /* Char */
+    code span.cn { color: #880000; } /* Constant */
+    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
+    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
+    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
+    code span.dt { color: #902000; } /* DataType */
+    code span.dv { color: #40a070; } /* DecVal */
+    code span.er { color: #ff0000; font-weight: bold; } /* Error */
+    code span.ex { } /* Extension */
+    code span.fl { color: #40a070; } /* Float */
+    code span.fu { color: #06287e; } /* Function */
+    code span.im { color: #008000; font-weight: bold; } /* Import */
+    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
+    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
+    code span.op { color: #666666; } /* Operator */
+    code span.ot { color: #007020; } /* Other */
+    code span.pp { color: #bc7a00; } /* Preprocessor */
+    code span.sc { color: #4070a0; } /* SpecialChar */
+    code span.ss { color: #bb6688; } /* SpecialString */
+    code span.st { color: #4070a0; } /* String */
+    code span.va { color: #19177c; } /* Variable */
+    code span.vs { color: #4070a0; } /* VerbatimString */
+    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
+  </style>
+  <link rel="stylesheet" href="../style.css" />
+</head>
+<body>
+<nav class="top"><a href="../index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="prometheus-queries-and-troubleshooting">Prometheus Queries and
+Troubleshooting</h1>
+<blockquote>
+<p>Ready-made questions for Prometheus about every part of the platform.
+Each query is explained with the same ten points, including the one
+people forget: what it means when nothing comes back.</p>
+</blockquote>
+<h2 id="read-this-first">Read this first</h2>
+<p><strong>A number that is missing is not a number that is
+zero.</strong> If a query returns nothing, the thing you asked about may
+be healthy - or Prometheus may not be reading it at all. This toolkit
+never treats missing metrics as proof that something is healthy, and
+neither should you. Every query below says what "no data" means for
+it.</p>
+<p><strong>Picture it.</strong> In a grocery store, an empty complaints
+box can mean happy customers - or that the box fell behind the counter.
+Check that the box is on the counter first. In a school, an attendance
+sheet with no absences is good news only if the sheet was handed
+out.</p>
+<p><strong>How the queries were checked.</strong> Metric names and
+labels follow the components pinned in
+<code>config/versions.yaml</code>: kube-state-metrics and node-exporter
+from the kube-prometheus-stack chart, the kubelet's cAdvisor, Istio's
+standard metrics, KEDA's operator metrics, Keycloak's built-in metrics,
+Micrometer in Spring Boot, the PostgreSQL exporter and cert-manager. The
+syntax of every query was checked with a PromQL parser. The queries were
+<strong>not</strong> run against a live Prometheus before delivery (see
+<code>TEST-RESULTS.md</code>): run each one in your cluster once and
+compare with the "expected results" line.</p>
+<h2 id="how-to-run-a-query">How to run a query</h2>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># One answer for &quot;now&quot;:</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./scripts/34-prometheus/query-prometheus.sh</span> <span class="at">--query</span> <span class="st">&#39;sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[15m]))&#39;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="co"># A series over time, as CSV:</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="ex">./scripts/34-prometheus/query-prometheus-range.sh</span> <span class="at">--query</span> <span class="st">&#39;sum(rate(istio_requests_total[5m]))&#39;</span> <span class="at">--since</span> 1h <span class="at">--step</span> 5m <span class="at">--output</span> csv</span></code></pre></div>
+<div class="sourceCode" id="cb2"><pre
+class="sourceCode bat"><code class="sourceCode dosbat"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">rem Windows: use double quotes around the query.</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>scripts\34-prometheus\query-prometheus.bat -<span class="at">-query</span> <span class="st">&quot;count by (job) (up == 0)&quot;</span></span></code></pre></div>
+<p>The scripts reach Prometheus through a port-forward to its Service,
+or through <code>PROMETHEUS_URL</code> when you set it. Put the query in
+single quotes on Linux and macOS, so that the shell leaves
+<code>{</code>, <code>"</code> and <code>$</code> alone.</p>
+<h2 id="before-you-trust-any-query">Before you trust any query</h2>
+<ol type="1">
+<li>Is Prometheus running?
+<code>./scripts/34-prometheus/get-prometheus-status.sh</code></li>
+<li>Does it read the part you ask about?
+<code>./scripts/34-prometheus/check-prometheus-targets.sh</code></li>
+<li>Does the metric exist at all? Ask for it without filters, for
+example <code>count(istio_requests_total)</code>.</li>
+<li>Only then add filters and read the result.</li>
+</ol>
+<h2 id="the-queries">The queries</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Topic</th>
+<th>Queries</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#cluster-health">Cluster health</a></td>
+<td>2</td>
+</tr>
+<tr class="even">
+<td><a href="#node-readiness">Node readiness</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#node-cpu">Node CPU</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#node-memory">Node memory</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#pod-cpu">Pod CPU</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#pod-memory">Pod memory</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#pod-restarts">Pod restarts</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#crashloopbackoff">CrashLoopBackOff</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#pending-pods">Pending pods</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#failed-pods">Failed pods</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#deployment-availability">Deployment availability</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#replica-counts">Replica counts</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#container-throttling">Container throttling</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#persistent-volume-usage">Persistent volume usage</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#network-traffic">Network traffic</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#http-request-rate">HTTP request rate</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#http-error-rate">HTTP error rate</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#http-latency">HTTP latency</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#istio-request-volume">Istio request volume</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#istio-mtls-traffic">Istio mTLS traffic</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#istio-response-codes">Istio response codes</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#istio-gateway-errors">Istio gateway errors</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#istio-destination-services">Istio destination
+services</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#keycloak-metrics">Keycloak metrics</a></td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<td><a href="#java-jvm-memory">Java JVM memory</a></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><a href="#java-garbage-collection">Java garbage collection</a></td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<td><a href="#java-application-requests">Java application
+requests</a></td>
+<td>2</td>
+</tr>
+<tr class="even">
+<td><a href="#java-application-exceptions">Java application
+exceptions</a></td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<td><a href="#keda-scaler-activity">KEDA scaler activity</a></td>
+<td>2</td>
+</tr>
+<tr class="even">
+<td><a href="#keda-errors">KEDA errors</a></td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<td><a href="#hpa-scaling">HPA scaling</a></td>
+<td>2</td>
+</tr>
+<tr class="even">
+<td><a href="#postgresql-metrics">PostgreSQL metrics</a></td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<td><a href="#certificate-expiration">Certificate expiration</a></td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<h3 id="cluster-health">Cluster health</h3>
+<pre class="promql"><code>count by (job) (up == 0)</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>How many targets of each job Prometheus could not read at its last
+try.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A target that cannot be read is a blind spot: every other query
+silently loses that part of the system.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>Prometheus itself. It writes one <code>up</code> series for every
+target it tries to read.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. Every Prometheus has it.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>job</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>No rows at all: every target answered.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Any row. The job name tells you which part is dark.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Open the target list and read the error next to the target that is
+down.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>Here "no data" is the GOOD answer - but only if
+<code>count(up)</code> is greater than zero. Run that first.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-prometheus-targets</code>,
+<code>check-prometheus-scraping</code>,
+<code>get-cluster-health</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="promql"><code>sum(rate(apiserver_request_total{code=~&quot;5..&quot;}[5m])) / sum(rate(apiserver_request_total[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The share of requests to the Kubernetes API that ended with a server
+error in the last five minutes.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>Everything in the cluster talks to the API server. When it
+struggles, deployments, scaling and kubectl all struggle.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Kubernetes API server (<code>/metrics</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The monitoring stack scrapes the API server directly.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td>none after <code>sum</code> (inside: <code>verb</code>,
+<code>resource</code>, <code>code</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>A number very close to 0.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0.01 (one percent) for more than a few minutes.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Look at the control plane; on a managed cluster open a ticket with
+the provider.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>On managed clusters the API server may not be scrapeable. That is
+not a sign of health; use the provider's monitoring for the control
+plane.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-control-plane-status</code>,
+<code>check-api-server</code>, <code>diagnose-cluster</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="node-readiness">Node readiness</h3>
+<pre class="promql"><code>kube_node_status_condition{condition=&quot;Ready&quot;,status=&quot;true&quot;} == 0</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Nodes that are currently NOT ready.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>Pods on a node that is not ready are moved away after a few minutes;
+until then they may be unreachable.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>node</code>, <code>condition</code>, <code>status</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>No rows.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Any row: that node is not ready.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Describe the node and read its conditions and events.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No rows is the good answer here. To be sure the metric exists at
+all, run <code>count(kube_node_status_condition)</code>.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-not-ready-nodes</code>, <code>get-node-conditions</code>,
+<code>diagnose-node</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="node-cpu">Node CPU</h3>
+<pre class="promql"><code>1 - avg by (instance) (rate(node_cpu_seconds_total{mode=&quot;idle&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>How busy the processors of each node are, from 0 (idle) to 1 (fully
+busy).</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A node that is always busy makes every pod on it slow, whatever
+their own limits say.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>node-exporter: one pod per node that reads the node's operating
+system.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>node-exporter, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>instance</code> (the node)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Well below 0.8 most of the time.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0.9 for a long time.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Find the pods that use the CPU; add nodes or move workloads.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>node-exporter is not running on that node (it may be blocked by a
+taint or a security policy).</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-node-cpu</code>, <code>get-node-usage</code>,
+<code>get-cluster-capacity</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="node-memory">Node memory</h3>
+<pre class="promql"><code>1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The share of each node's memory that is in use.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>When a node runs out of memory, the kubelet evicts pods - starting
+with the ones that have no memory request.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>node-exporter: one pod per node that reads the node's operating
+system.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>node-exporter, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>instance</code> (the node)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Below 0.85.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0.9, or rising steadily over days.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Look at which pods use the memory; set requests and limits; add
+nodes.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>node-exporter is not running on that node (it may be blocked by a
+taint or a security policy).</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-node-memory</code>, <code>get-node-pressure</code>,
+<code>get-pods-without-limits</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="pod-cpu">Pod CPU</h3>
+<pre class="promql"><code>sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!=&quot;&quot;, namespace=&quot;demo&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>CPU cores used by each pod of the namespace <code>demo</code>,
+averaged over five minutes. 0.5 means half a core.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It shows which pod does the work - and which one burns CPU without
+reason.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The kubelet on every node (its built-in cAdvisor,
+<code>/metrics/cadvisor</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The monitoring stack scrapes the kubelets.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>pod</code> (inside:
+<code>container</code>, <code>image</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Values near the CPU requests of the pods.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A pod that sits at its CPU limit, or one that uses CPU while it has
+no traffic.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Compare with the limit; look at throttling (below); profile the
+application.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The kubelets are not scraped (common on locked-down clusters).
+Resource use is then unknown, not zero.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-pod-cpu</code>, <code>get-pod-resource-usage</code>,
+<code>check-deployment-resources</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="pod-memory">Pod memory</h3>
+<pre class="promql"><code>sum by (namespace, pod) (container_memory_working_set_bytes{container!=&quot;&quot;, namespace=&quot;demo&quot;})</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Memory in use by each pod, in bytes. This is the number the kernel
+compares with the limit.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A container that reaches its memory limit is killed at once
+(OOMKilled).</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The kubelet on every node (its built-in cAdvisor,
+<code>/metrics/cadvisor</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The monitoring stack scrapes the kubelets.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>pod</code> (inside:
+<code>container</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Stable values below the limits.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A line that only ever goes up (a leak), or a value close to the
+limit.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Compare with the limit; for Java look at the heap (below).</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The kubelets are not scraped (common on locked-down clusters).
+Resource use is then unknown, not zero.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-pod-memory</code>, <code>get-oom-killed-pods</code>,
+<code>diagnose-oom</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="pod-restarts">Pod restarts</h3>
+<pre class="promql"><code>sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[15m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>How often the containers of each pod restarted in the last 15
+minutes.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A restart means a container ended and was started again. A few after
+a deployment are normal; steady restarts are not.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>pod</code> (inside:
+<code>container</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>0 for every pod.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A value above 0 that keeps coming back.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Read the logs of the previous container and its last termination
+reason.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>kube-state-metrics is not running or not scraped. Nothing can be
+concluded about the objects.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-pod-restarts</code>, <code>get-restart-history</code>,
+<code>get-previous-logs</code>, <code>diagnose-crashloop</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="crashloopbackoff">CrashLoopBackOff</h3>
+<pre class="promql"><code>kube_pod_container_status_waiting_reason{reason=&quot;CrashLoopBackOff&quot;} == 1</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Containers that are right now waiting in CrashLoopBackOff.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>The container starts, fails, and Kubernetes waits longer and longer
+before the next try. The application is down.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>pod</code>, <code>container</code>,
+<code>reason</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>No rows.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Any row.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Read the previous logs: the reason is in the application, not in
+Kubernetes.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No rows is the good answer - if kube-state-metrics is scraped. Check
+with <code>count(kube_pod_info)</code>.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-crashloop-pods</code>, <code>get-previous-logs</code>,
+<code>diagnose-crashloop</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="pending-pods">Pending pods</h3>
+<pre class="promql"><code>sum by (namespace) (kube_pod_status_phase{phase=&quot;Pending&quot;})</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>How many pods per namespace are waiting to be placed or
+started.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A pending pod does no work. Usually something is missing: capacity,
+a volume, an image.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code> (inside: <code>pod</code>,
+<code>phase</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>0, or a short peak during a deployment.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A value above 0 for more than a few minutes.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Describe the pod and read the scheduler's message.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>kube-state-metrics is not running or not scraped. Nothing can be
+concluded about the objects.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-pending-pods</code>, <code>diagnose-pending-pod</code>,
+<code>get-cluster-capacity</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="failed-pods">Failed pods</h3>
+<pre class="promql"><code>sum by (namespace) (kube_pod_status_phase{phase=&quot;Failed&quot;})</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>How many pods per namespace ended in failure.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>Failed pods of jobs mean work that was not done; evicted pods show a
+node under pressure.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code> (inside: <code>pod</code>,
+<code>phase</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>0.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A growing number.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Look at why they failed: evicted, deadline exceeded, or an error in
+the job.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>kube-state-metrics is not running or not scraped. Nothing can be
+concluded about the objects.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-failed-pods</code>, <code>get-failed-jobs</code>,
+<code>get-termination-reasons</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="deployment-availability">Deployment availability</h3>
+<pre class="promql"><code>kube_deployment_status_replicas_available / kube_deployment_spec_replicas</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>For each Deployment: the share of wanted pods that are available. 1
+means all of them.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>This is the simplest "is my application up?" number.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>deployment</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>1 for every Deployment.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Below 1 for longer than a rollout takes; 0 means the application is
+down.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Look at the rollout and at the pods that are not ready.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>A Deployment scaled to 0 replicas gives no result (division by
+zero). Scale-to-zero workloads need the KEDA queries below.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-deployment-status</code>,
+<code>check-deployment-readiness</code>,
+<code>diagnose-deployment</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="replica-counts">Replica counts</h3>
+<pre class="promql"><code>kube_deployment_status_replicas_unavailable &gt; 0</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Deployments that have at least one unavailable pod, with the number
+of such pods.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It names exactly the Deployments that need attention.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>deployment</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>No rows.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A row that stays.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Find out whether pods are pending, crashing or failing their
+readiness probe.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No rows is the good answer - if kube-state-metrics is scraped.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-deployment-replicas</code>,
+<code>get-unhealthy-pods</code>,
+<code>diagnose-probe-failure</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="container-throttling">Container throttling</h3>
+<pre class="promql"><code>sum by (namespace, pod, container) (rate(container_cpu_cfs_throttled_periods_total[5m])) / sum by (namespace, pod, container) (rate(container_cpu_cfs_periods_total[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The share of time slices in which a container wanted more CPU than
+its limit allows and was held back.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A throttled container is slow although the node has free CPU. It
+looks like a mystery until you see this number.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The kubelet on every node (its built-in cAdvisor,
+<code>/metrics/cadvisor</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The monitoring stack scrapes the kubelets.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>pod</code>,
+<code>container</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Near 0.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0.25: the container is held back in a quarter of its time
+slices.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Raise the CPU limit or remove it; keep the request.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>Containers without a CPU limit are never throttled and do not
+appear. That is expected.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-deployment-resources</code>, <code>get-pod-cpu</code>,
+<code>get-pods-without-limits</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="persistent-volume-usage">Persistent volume usage</h3>
+<pre class="promql"><code>kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>How full each mounted volume is, from 0 to 1.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A full volume stops a database at once, and recovering is much
+harder than preventing it.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The kubelet on every node (<code>/metrics</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The monitoring stack scrapes the kubelets. The storage driver
+must report volume statistics.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>persistentvolumeclaim</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Below 0.8.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0.85, or a line that will reach 1 within days.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Clean up or expand the volume before it is full.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The kubelets are not scraped, or the storage driver does not report
+usage (some drivers do not).</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-storage-capacity</code>,
+<code>expand-persistent-volume-claim</code>,
+<code>get-postgresql-storage</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="network-traffic">Network traffic</h3>
+<pre class="promql"><code>sum by (namespace, pod) (rate(container_network_receive_bytes_total{namespace=&quot;demo&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Bytes per second received by each pod. Use
+<code>container_network_transmit_bytes_total</code> for sent bytes.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A sudden jump or drop shows a traffic change before the application
+numbers do.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The kubelet on every node (its built-in cAdvisor,
+<code>/metrics/cadvisor</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The monitoring stack scrapes the kubelets.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>pod</code> (inside:
+<code>interface</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>A level that follows your normal traffic.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Zero for a pod that should get traffic; a jump without a
+reason.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Compare with the request numbers of the mesh; check the Service
+endpoints.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The kubelets are not scraped (common on locked-down clusters).
+Resource use is then unknown, not zero.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-network-summary</code>,
+<code>get-service-endpoints</code>, <code>diagnose-network</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="http-request-rate">HTTP request rate</h3>
+<pre class="promql"><code>sum by (destination_workload) (rate(istio_requests_total{reporter=&quot;destination&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Requests per second that arrive at each workload, as counted by its
+sidecar.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>Traffic is the first of the four golden signals. Everything else is
+read against it.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Envoy proxies of Istio: every sidecar and every gateway
+(<code>istio_*</code> standard metrics).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The proxies have the numbers; the PodMonitor of
+<code>install-monitoring-config</code> makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>destination_workload</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>A level that matches what you expect for the time of day.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A sudden drop to zero, or a jump.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>A drop: follow the request path from the gateway inwards. A jump:
+find the caller.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No traffic went through the mesh in the time window, the pods have
+no sidecar, or the proxies are not scraped. Only the first of the three
+is harmless.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-istio-metrics</code>,
+<code>get-istio-proxy-status</code>,
+<code>check-gateway-routes</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="http-error-rate">HTTP error rate</h3>
+<pre class="promql"><code>sum by (destination_workload) (rate(istio_requests_total{reporter=&quot;destination&quot;, response_code=~&quot;5..&quot;}[5m])) / sum by (destination_workload) (rate(istio_requests_total{reporter=&quot;destination&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>For each workload: the share of requests that ended with a server
+error (5xx).</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It is the clearest sign that users are getting errors.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Envoy proxies of Istio: every sidecar and every gateway
+(<code>istio_*</code> standard metrics).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The proxies have the numbers; the PodMonitor of
+<code>install-monitoring-config</code> makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>destination_workload</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Near 0.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0.01 for several minutes.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Read the application's errors; look at the response flags of the
+proxies.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>A workload without any 5xx gives no row for the upper part, so the
+result is empty. Empty here means "no errors seen" only if the request
+rate query above shows traffic.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-application-errors</code>, <code>diagnose-503</code>,
+<code>get-istio-errors</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="http-latency">HTTP latency</h3>
+<pre class="promql"><code>histogram_quantile(0.95, sum by (le, destination_workload) (rate(istio_request_duration_milliseconds_bucket{reporter=&quot;destination&quot;}[5m])))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The time in milliseconds within which 95 of 100 requests to each
+workload were answered.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>Averages hide slow requests. The 95th percentile shows what the
+unlucky users get.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Envoy proxies of Istio: every sidecar and every gateway
+(<code>istio_*</code> standard metrics).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The proxies have the numbers; the PodMonitor of
+<code>install-monitoring-config</code> makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>destination_workload</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Steady, and within what your users accept.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A climb without more traffic; a value near a timeout.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Find the slow hop with tracing; check throttling and garbage
+collection.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No traffic went through the mesh in the time window, the pods have
+no sidecar, or the proxies are not scraped. Only the first of the three
+is harmless.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-distributed-tracing</code>, <code>diagnose-504</code>,
+<code>check-java-metrics</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="istio-request-volume">Istio request volume</h3>
+<pre class="promql"><code>sum by (destination_workload_namespace) (rate(istio_requests_total{reporter=&quot;destination&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Requests per second per namespace, for the whole mesh.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It shows where the mesh is busy, and whether a namespace is in the
+mesh at all.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Envoy proxies of Istio: every sidecar and every gateway
+(<code>istio_*</code> standard metrics).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The proxies have the numbers; the PodMonitor of
+<code>install-monitoring-config</code> makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>destination_workload_namespace</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>A row for every namespace that has sidecars and traffic.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A namespace that should be in the mesh is missing.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Check sidecar injection for that namespace.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No traffic went through the mesh in the time window, the pods have
+no sidecar, or the proxies are not scraped. Only the first of the three
+is harmless.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-sidecar-injection</code>, <code>verify-sidecars</code>,
+<code>check-istio-metrics</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="istio-mtls-traffic">Istio mTLS traffic</h3>
+<pre class="promql"><code>sum by (connection_security_policy) (rate(istio_requests_total{reporter=&quot;destination&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Requests per second, split by how they arrived:
+<code>mutual_tls</code>, or <code>none</code> (plain text).</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It is the proof that mutual TLS is really used - a status page
+saying STRICT is only a setting.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Envoy proxies of Istio: every sidecar and every gateway
+(<code>istio_*</code> standard metrics).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The proxies have the numbers; the PodMonitor of
+<code>install-monitoring-config</code> makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>connection_security_policy</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Only <code>mutual_tls</code>, apart from callers you allow on
+purpose.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A row <code>none</code> with a rate above 0 in a namespace that
+should be STRICT.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Find the caller without a sidecar: add <code>source_workload</code>
+to the <code>by</code> list.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The label is only filled by the receiving side: keep
+<code>reporter="destination"</code>.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>verify-mtls</code>, <code>get-mtls-status</code>,
+<code>diagnose-mtls</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="istio-response-codes">Istio response codes</h3>
+<pre class="promql"><code>sum by (destination_service, response_code) (rate(istio_requests_total[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Requests per second for each service and HTTP status code.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>One look shows whether a service answers with 200, 401, 404 or 503 -
+and for how much of its traffic.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Envoy proxies of Istio: every sidecar and every gateway
+(<code>istio_*</code> standard metrics).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The proxies have the numbers; the PodMonitor of
+<code>install-monitoring-config</code> makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>destination_service</code>, <code>response_code</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Mostly 2xx and 3xx; 401 and 403 where people or programs are refused
+on purpose.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A growing share of 5xx; 404 after a routing change; 503 with no
+healthy pod behind the service.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Take the diagnose script for the status code you see.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No traffic went through the mesh in the time window, the pods have
+no sidecar, or the proxies are not scraped. Only the first of the three
+is harmless.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>diagnose-401</code>, <code>diagnose-403</code>,
+<code>diagnose-404</code>, <code>diagnose-503</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="istio-gateway-errors">Istio gateway errors</h3>
+<pre class="promql"><code>sum by (response_code, response_flags) (rate(istio_requests_total{reporter=&quot;source&quot;, source_workload_namespace=&quot;istio-ingress&quot;, response_code=~&quot;5..&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Server errors per second as seen by the ingress gateway, with
+Envoy's response flags (for example <code>UH</code> no healthy upstream,
+<code>NR</code> no route, <code>UF</code> upstream connection
+failure).</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>The gateway is what users hit first. Its flags say whether the
+route, the target or the connection failed.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Envoy proxies of Istio: every sidecar and every gateway
+(<code>istio_*</code> standard metrics).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The proxies have the numbers; the PodMonitor of
+<code>install-monitoring-config</code> makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>response_code</code>, <code>response_flags</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>No rows.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Any steady row. <code>NR</code>: routing problem. <code>UH</code>:
+no ready pod. <code>UF</code> or <code>URX</code>: connection or mTLS
+problem.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Follow the flag: routes, endpoints, or mTLS.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No rows is the good answer if the gateway has traffic. The namespace
+in the query is the default ISTIO_GATEWAY_NAMESPACE; change it if yours
+differs.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>diagnose-ingress-gateway</code>,
+<code>check-gateway-backends</code>,
+<code>get-ingress-gateway-logs</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="istio-destination-services">Istio destination services</h3>
+<pre class="promql"><code>topk(10, sum by (destination_service_name, destination_service_namespace) (rate(istio_requests_total{reporter=&quot;destination&quot;}[5m])))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The ten services that receive the most requests.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It shows what the platform is really used for, and where a problem
+would hurt most.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Envoy proxies of Istio: every sidecar and every gateway
+(<code>istio_*</code> standard metrics).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The proxies have the numbers; the PodMonitor of
+<code>install-monitoring-config</code> makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>destination_service_name</code>,
+<code>destination_service_namespace</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>The services you expect at the top.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A service you do not know, or a test tool at the top.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Find the callers of an unexpected service: group by
+<code>source_workload</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No traffic went through the mesh in the time window, the pods have
+no sidecar, or the proxies are not scraped. Only the first of the three
+is harmless.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-istio-proxies</code>, <code>get-kiali-status</code>,
+<code>get-network-summary</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="keycloak-metrics">Keycloak metrics</h3>
+<pre class="promql"><code>sum by (status) (rate(http_server_requests_seconds_count{pod=~&quot;keycloak-.*&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Requests per second answered by Keycloak, by HTTP status.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>Every login and every token passes here. Errors at Keycloak are
+errors for all applications.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>Keycloak (<code>/metrics</code> on its management port 9000,
+switched on by <code>metrics.enabled</code> in the chart).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. Keycloak has built-in metrics.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>status</code> (inside: <code>uri</code>, <code>method</code>,
+<code>outcome</code>, <code>pod</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Mostly 2xx and 3xx (logins redirect).</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A share of 5xx; a jump of 401 (wrong passwords, or an attack).</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Read Keycloak's log and its events.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>Metrics are switched off in the Keycloak chart, or the pod is not
+scraped.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-keycloak-metrics</code>, <code>get-keycloak-events</code>,
+<code>get-keycloak-errors</code>, <code>diagnose-keycloak</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="promql"><code>sum by (pod) (agroal_active_count{pod=~&quot;keycloak-.*&quot;}) / (sum by (pod) (agroal_active_count{pod=~&quot;keycloak-.*&quot;}) + sum by (pod) (agroal_available_count{pod=~&quot;keycloak-.*&quot;}))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The share of Keycloak's database connections that are in use.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>When all connections are busy, logins wait and then fail.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>Keycloak (<code>/metrics</code> on its management port 9000,
+switched on by <code>metrics.enabled</code> in the chart).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. Keycloak has built-in metrics.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>pod</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Well below 1.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Close to 1 for more than a moment.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Look at the database; raise the pool size only after you know why it
+is full.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>Metrics are switched off in the Keycloak chart, or the pod is not
+scraped.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-keycloak-database</code>,
+<code>get-postgresql-connections</code>,
+<code>diagnose-postgresql</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="java-jvm-memory">Java JVM memory</h3>
+<pre class="promql"><code>sum by (application, pod) (jvm_memory_used_bytes{area=&quot;heap&quot;}) / sum by (application, pod) (jvm_memory_max_bytes{area=&quot;heap&quot;})</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>How full the Java heap of each application pod is, from 0 to 1.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A heap that stays full makes the application spend its time
+collecting garbage, and finally fail with OutOfMemoryError.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Java applications themselves (Micrometer,
+<code>/actuator/prometheus</code> on management port 8081).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The ServiceMonitor of the <code>java-application</code> chart
+makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>application</code>, <code>pod</code> (inside:
+<code>area</code>, <code>id</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>A saw-tooth line that comes down after each collection.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A line that stays above 0.9, or whose low points climb.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Look at garbage collection (next query); raise the container memory
+limit - the heap follows it.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The application is not scraped (ServiceMonitor missing or not
+selected), or it received no requests yet. Check the target before you
+trust the silence.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-java-metrics</code>,
+<code>get-java-application-status</code>, <code>diagnose-oom</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="java-garbage-collection">Java garbage collection</h3>
+<pre class="promql"><code>sum by (application, pod) (rate(jvm_gc_pause_seconds_sum[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Seconds per second that each application pod is paused for garbage
+collection. 0.05 means five percent of the time.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>While the JVM is paused, no request is answered.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Java applications themselves (Micrometer,
+<code>/actuator/prometheus</code> on management port 8081).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The ServiceMonitor of the <code>java-application</code> chart
+makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>application</code>, <code>pod</code> (inside:
+<code>action</code>, <code>cause</code>, <code>gc</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Below 0.02.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0.1: the application spends a tenth of its time not
+working.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Compare with the heap query; give the pod more memory or find the
+leak.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The application is not scraped (ServiceMonitor missing or not
+selected), or it received no requests yet. Check the target before you
+trust the silence.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-java-metrics</code>,
+<code>get-java-application-errors</code>,
+<code>diagnose-java-startup</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="java-application-requests">Java application requests</h3>
+<pre class="promql"><code>sum by (application, uri, status) (rate(http_server_requests_seconds_count[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Requests per second for each application, path pattern and status,
+as counted by the application itself.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It is the application's own view - it also counts requests that did
+not come through the mesh.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Java applications themselves (Micrometer,
+<code>/actuator/prometheus</code> on management port 8081).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The ServiceMonitor of the <code>java-application</code> chart
+makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>application</code>, <code>uri</code>, <code>status</code>
+(inside: <code>method</code>, <code>outcome</code>,
+<code>exception</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>The paths you expect; <code>/actuator/*</code> is on another port
+and may be absent.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A path with many 5xx; a path that nobody should call.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Read the errors of that path in the log.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The application got no requests yet (counters appear with the first
+request), or it is not scraped. Check <code>up</code> for its
+target.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-java-metrics</code>,
+<code>get-java-application-logs</code>, <code>test-java-api</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="promql"><code>sum by (application) (rate(http_server_requests_seconds_sum[5m])) / sum by (application) (rate(http_server_requests_seconds_count[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The average time in seconds that each application needs to answer a
+request.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It shows a slowdown inside the application, apart from the
+network.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Java applications themselves (Micrometer,
+<code>/actuator/prometheus</code> on management port 8081).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The ServiceMonitor of the <code>java-application</code> chart
+makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>application</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Steady.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A climb without more traffic.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Check the database, calls to other services, and garbage collection.
+Percentiles need histograms: set
+<code>management.metrics.distribution.percentiles-histogram.http.server.requests=true</code>
+in the application.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The application is not scraped (ServiceMonitor missing or not
+selected), or it received no requests yet. Check the target before you
+trust the silence.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-java-metrics</code>,
+<code>check-distributed-tracing</code>,
+<code>get-java-application-status</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="java-application-exceptions">Java application exceptions</h3>
+<pre class="promql"><code>sum by (application, exception) (rate(http_server_requests_seconds_count{exception!=&quot;none&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Requests per second that ended with a Java exception, by exception
+class.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It names the kind of failure without reading a single log line.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Java applications themselves (Micrometer,
+<code>/actuator/prometheus</code> on management port 8081).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The ServiceMonitor of the <code>java-application</code> chart
+makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>application</code>, <code>exception</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>No rows.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Any steady row. The class name tells you where to look.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Search the log for that exception.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No rows is the good answer if the request query above shows
+traffic.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-java-application-errors</code>, <code>search-logs</code>,
+<code>get-application-errors</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="promql"><code>sum by (application) (rate(logback_events_total{level=&quot;error&quot;}[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>ERROR lines per second written to the log by each application.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>Errors that do not belong to a request (background jobs, start-up)
+show up only here.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The Java applications themselves (Micrometer,
+<code>/actuator/prometheus</code> on management port 8081).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. The ServiceMonitor of the <code>java-application</code> chart
+makes Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>application</code> (inside: <code>level</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>0.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0 for more than a moment.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Read the log.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The application is not scraped (ServiceMonitor missing or not
+selected), or it received no requests yet. Check the target before you
+trust the silence.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-java-application-errors</code>,
+<code>get-java-logs</code>, <code>summarize-errors</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="keda-scaler-activity">KEDA scaler activity</h3>
+<pre class="promql"><code>keda_scaler_active</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>For each trigger of each ScaledObject: 1 when KEDA sees work to do,
+0 when it sees none.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>When the value is 0 for all triggers, KEDA scales the workload to
+its minimum - possibly to zero.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The KEDA operator (<code>/metrics</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. KEDA's own metrics are switched on in
+<code>config/values/keda.yaml</code>; the monitors of
+<code>install-monitoring-config</code> make Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>scaledObject</code>, <code>scaler</code>, <code>metric</code>,
+<code>exported_namespace</code> (the namespace of the ScaledObject)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>1 while there is load, 0 when idle.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>0 while you know there is load: the trigger cannot see it.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Check the trigger's source (queue, query) and its sign-in.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>KEDA is not installed, its metrics are not scraped, or there is no
+ScaledObject at all.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-keda-scaler</code>, <code>describe-scaled-object</code>,
+<code>watch-keda-scaling</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="promql"><code>keda_scaler_metrics_value</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The number each trigger currently reads from its source: a queue
+length, the result of a query.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It is what KEDA compares with the target value. If it looks wrong,
+the scaling will be wrong.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The KEDA operator (<code>/metrics</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. KEDA's own metrics are switched on in
+<code>config/values/keda.yaml</code>; the monitors of
+<code>install-monitoring-config</code> make Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>scaledObject</code>, <code>scaler</code>, <code>metric</code>,
+<code>exported_namespace</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>A value that follows the load.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A value stuck at 0, or far from what the source shows.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Run the trigger's own query by hand and compare.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>KEDA is not installed, its metrics are not scraped, or there is no
+ScaledObject at all.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-keda-metrics</code>, <code>check-keda-metrics</code>,
+<code>query-prometheus</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="keda-errors">KEDA errors</h3>
+<pre class="promql"><code>sum by (scaledObject, exported_namespace) (rate(keda_scaled_object_errors_total[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Errors per second while KEDA handles each ScaledObject.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A ScaledObject with errors does not scale. The workload stays at
+whatever size it had.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The KEDA operator (<code>/metrics</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. KEDA's own metrics are switched on in
+<code>config/values/keda.yaml</code>; the monitors of
+<code>install-monitoring-config</code> make Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>scaledObject</code>, <code>exported_namespace</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>0 for all.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0 for more than a moment.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Read the conditions of the ScaledObject and the operator log.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>KEDA is not installed, its metrics are not scraped, or there is no
+ScaledObject at all.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-keda-errors</code>, <code>describe-scaled-object</code>,
+<code>diagnose-keda</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="promql"><code>sum by (scaledObject, scaler) (rate(keda_scaler_detail_errors_total[5m]))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Errors per second of each single trigger.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It tells you which trigger of a ScaledObject is failing.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The KEDA operator (<code>/metrics</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>None. KEDA's own metrics are switched on in
+<code>config/values/keda.yaml</code>; the monitors of
+<code>install-monitoring-config</code> make Prometheus read them.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>scaledObject</code>, <code>scaler</code> (inside:
+<code>metric</code>, <code>exported_namespace</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>0 for all.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0: that trigger cannot read its source.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Check address, sign-in (TriggerAuthentication) and network policy
+for that source.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>KEDA is not installed, its metrics are not scraped, or there is no
+ScaledObject at all.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-trigger-authentication</code>, <code>get-keda-logs</code>,
+<code>diagnose-keda</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="hpa-scaling">HPA scaling</h3>
+<pre class="promql"><code>kube_horizontalpodautoscaler_status_desired_replicas - kube_horizontalpodautoscaler_status_current_replicas</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>For each autoscaler: how many pods it wants more (positive) or fewer
+(negative) than it has.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>A difference that stays means the autoscaler cannot get what it asks
+for.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>horizontalpodautoscaler</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>0, with short excursions while scaling.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A positive value that stays: pods cannot be started.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Look for pending pods and at the capacity of the cluster.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>kube-state-metrics is not running or not scraped. Nothing can be
+concluded about the objects.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-hpa</code>, <code>describe-hpa</code>,
+<code>diagnose-hpa</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="promql"><code>kube_horizontalpodautoscaler_status_current_replicas == kube_horizontalpodautoscaler_spec_max_replicas</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Autoscalers that are at their upper limit.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>At the limit there is no room left. More load now means slower
+answers or errors.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>kube-state-metrics: it turns the state of Kubernetes objects into
+numbers.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>kube-state-metrics, installed as part of the monitoring stack by
+<code>install-prometheus</code>.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>horizontalpodautoscaler</code></td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>No rows most of the time.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>A row that stays during normal load.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Raise the limit on purpose, or make each pod handle more.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>No rows is the good answer. KEDA creates these autoscalers with the
+name <code>keda-hpa-</code> plus the ScaledObject name.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-hpa</code>, <code>get-autoscaling-events</code>,
+<code>generate-scaling-report</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="postgresql-metrics">PostgreSQL metrics</h3>
+<pre class="promql"><code>pg_up</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>1 when the exporter can talk to the database, 0 when it cannot.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>It is the database's "are you there?".</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The PostgreSQL exporter, a small helper that asks the database for
+its statistics.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>prometheus-postgres-exporter (optional; pinned in
+<code>config/versions.yaml</code>). Without it there are no
+<code>pg_*</code> metrics.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>pod</code> of the exporter</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>1.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>0.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Check the database pod and the exporter's sign-in.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The exporter is not installed or cannot log in to the database. The
+database may be fine or not - you cannot tell from here.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-postgresql-readiness</code>,
+<code>check-postgresql-connectivity</code>,
+<code>diagnose-postgresql</code></td>
+</tr>
+</tbody>
+</table>
+<pre class="promql"><code>sum by (datname) (pg_stat_database_numbackends) / scalar(max(pg_settings_max_connections))</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>The share of the allowed database connections that each database
+uses.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>When the limit is reached, new connections are refused - Keycloak
+then cannot log anyone in.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The PostgreSQL exporter, a small helper that asks the database for
+its statistics.</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>prometheus-postgres-exporter (optional; pinned in
+<code>config/versions.yaml</code>). Without it there are no
+<code>pg_*</code> metrics.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>datname</code> (the database)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>Well below 1.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Above 0.8.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Find who holds the connections; fix pool sizes before raising the
+limit.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>The exporter is not installed or cannot log in to the database. The
+database may be fine or not - you cannot tell from here.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>get-postgresql-connections</code>,
+<code>get-postgresql-status</code>,
+<code>check-keycloak-database</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="certificate-expiration">Certificate expiration</h3>
+<pre class="promql"><code>(certmanager_certificate_expiration_timestamp_seconds - time()) / 86400</code></pre>
+<table>
+<tbody>
+<tr class="odd">
+<td><strong>What it measures</strong></td>
+<td>Days until each certificate managed by cert-manager expires.</td>
+</tr>
+<tr class="even">
+<td><strong>Why it matters</strong></td>
+<td>An expired certificate at the gateway takes every application
+offline at the same moment.</td>
+</tr>
+<tr class="odd">
+<td><strong>Metric source</strong></td>
+<td>The cert-manager controller (<code>/metrics</code>).</td>
+</tr>
+<tr class="even">
+<td><strong>Exporter needed</strong></td>
+<td>cert-manager, installed with <code>install-cert-manager</code>.
+Certificates that cert-manager does not manage are NOT covered.</td>
+</tr>
+<tr class="odd">
+<td><strong>Labels in the result</strong></td>
+<td><code>namespace</code>, <code>name</code> (the Certificate)</td>
+</tr>
+<tr class="even">
+<td><strong>Expected result</strong></td>
+<td>More than 15 days; cert-manager renews well before the end.</td>
+</tr>
+<tr class="odd">
+<td><strong>Warning signs</strong></td>
+<td>Below 7 days: renewal is not working.</td>
+</tr>
+<tr class="even">
+<td><strong>What to do</strong></td>
+<td>Look at the Certificate and its requests; renew by hand if
+needed.</td>
+</tr>
+<tr class="odd">
+<td><strong>What "no data" means</strong></td>
+<td>cert-manager is not installed or not scraped, or the certificate was
+created by hand. Check hand-made certificates with
+<code>check-certificate-expiration</code>.</td>
+</tr>
+<tr class="even">
+<td><strong>Related scripts</strong></td>
+<td><code>check-certificate-expiration</code>,
+<code>get-certificate-requests</code>,
+<code>renew-certificate</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="troubleshooting-prometheus-itself">Troubleshooting Prometheus
+itself</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>What it usually means</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A target is DOWN</td>
+<td>The pod is gone, the port or path is wrong, a network policy or
+STRICT mTLS blocks the scrape</td>
+<td><code>check-prometheus-scraping</code></td>
+</tr>
+<tr class="even">
+<td>A ServiceMonitor exists, but there is no target</td>
+<td>Its labels do not match what Prometheus selects, or its selector
+matches no Service</td>
+<td><code>check-service-monitors</code></td>
+</tr>
+<tr class="odd">
+<td>A query returns nothing</td>
+<td>See "Before you trust any query" above</td>
+<td><code>check-prometheus-targets</code></td>
+</tr>
+<tr class="even">
+<td>Istio metrics are missing</td>
+<td>Pods have no sidecar, or the proxies are not scraped</td>
+<td><code>check-istio-metrics</code></td>
+</tr>
+<tr class="odd">
+<td>Java metrics are missing</td>
+<td>The management port is not scraped, or the application has had no
+requests</td>
+<td><code>check-java-metrics</code></td>
+</tr>
+<tr class="even">
+<td>KEDA metrics are missing</td>
+<td>Monitoring is switched off in the KEDA values</td>
+<td><code>check-keda-metrics</code></td>
+</tr>
+<tr class="odd">
+<td>Prometheus restarts or is slow</td>
+<td>Too many series (labels with endless values) or too little
+memory</td>
+<td><code>diagnose-prometheus</code></td>
+</tr>
+<tr class="even">
+<td>Alerts do not fire</td>
+<td>The rule is not loaded, or its query returns nothing</td>
+<td><code>get-prometheus-rules</code>,
+<code>get-prometheus-alerts</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="good-habits">Good habits</h2>
+<ul>
+<li>Use <code>rate()</code> on counters (names ending in
+<code>_total</code>, <code>_count</code>, <code>_sum</code>), never on
+gauges.</li>
+<li>The time window of <code>rate()</code> should be at least four times
+the scrape interval. With 30 seconds between scrapes, use
+<code>[2m]</code> or more.</li>
+<li>Sum first, then divide:
+<code>sum(rate(errors)) / sum(rate(all))</code>. Dividing first and
+averaging later gives wrong shares.</li>
+<li>Keep labels few. A label whose value is a user id or a full URL
+creates a new series for every value.</li>
+<li>Save a result you want to keep:
+<code>export-prometheus-results</code>.</li>
+</ul>
+<h2 id="official-links">Official links</h2>
+<ul>
+<li><a
+href="https://prometheus.io/docs/prometheus/latest/querying/basics/">https://prometheus.io/docs/prometheus/latest/querying/basics/</a></li>
+<li><a
+href="https://prometheus.io/docs/prometheus/latest/querying/functions/">https://prometheus.io/docs/prometheus/latest/querying/functions/</a></li>
+<li><a
+href="https://github.com/kubernetes/kube-state-metrics/tree/main/docs">https://github.com/kubernetes/kube-state-metrics/tree/main/docs</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/metrics/">https://istio.io/latest/docs/reference/config/metrics/</a></li>
+<li><a
+href="https://keda.sh/docs/latest/integrations/prometheus/">https://keda.sh/docs/latest/integrations/prometheus/</a></li>
+<li><a
+href="https://www.keycloak.org/observability/configuration-metrics">https://www.keycloak.org/observability/configuration-metrics</a></li>
+<li><a
+href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html">https://docs.spring.io/spring-boot/reference/actuator/metrics.html</a></li>
+<li><a
+href="https://cert-manager.io/docs/devops-tips/prometheus-metrics/">https://cert-manager.io/docs/devops-tips/prometheus-metrics/</a></li>
+</ul>
+<hr />
+<p>Back to <a
+href="../27-Prometheus-Queries.html">27-Prometheus-Queries.md</a> - <a
+href="../README.html">list of guides</a>.</p>
+</body>
+</html>

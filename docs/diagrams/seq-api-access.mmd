@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant W as java-web-client
+  participant G as Mesh sidecar
+  participant A as java-api-server
+  participant K as Keycloak
+  W->>G: GET /api/products with Bearer token
+  G->>A: forwards the request
+  A->>K: fetch signing keys once (JWKS)
+  K-->>A: public keys
+  Note over A: checks signature, issuer, audience, expiry
+  Note over A: maps roles to permissions
+  A-->>W: 200 with data, or 401 or 403

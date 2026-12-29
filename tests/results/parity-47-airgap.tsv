@@ -1,0 +1,17 @@
+get-version-matrix	47-airgap	local	0	0	OK	ok
+list-required-charts	47-airgap	local	0	0	OK	ok
+list-required-images	47-airgap	local	0	0	OK	ok
+list-required-tools	47-airgap	local	0	0	OK	ok
+download-required-tools	47-airgap	local	0	0	OK	ok
+download-required-charts	47-airgap	local	0	0	OK	ok
+download-required-images	47-airgap	local	0	0	OK	ok
+export-image-archives	47-airgap	local	0	0	OK	ok
+import-image-archives	47-airgap	local	2	2	OK	ok
+mirror-container-images	47-airgap	local	0	0	OK	ok
+mirror-helm-charts	47-airgap	local	-	-	SKIPPED-RUN	ok
+rewrite-image-references	47-airgap	local	0	0	OK	ok
+generate-offline-bundle	47-airgap	local	0	0	OK	ok
+validate-offline-bundle	47-airgap	local	2	2	OK	ok
+check-internal-registry	47-airgap	local	0	0	OK	ok
+check-internal-repositories	47-airgap	local	0	0	OK	ok
+install-offline-components	47-airgap	local	0	0	OK	ok

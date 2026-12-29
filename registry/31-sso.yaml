@@ -1,0 +1,919 @@
+category: 31-sso
+title: Single Sign-On
+concept: sso
+doc: docs/22-Single-Sign-On.md
+traits: [ns]
+nskey: DEMO_NAMESPACE
+about: |
+  Set up and test single sign-on (SSO) for the demonstration: sign in once at
+  Keycloak, be known in every application.
+
+  Two ways to sign users in are supported and documented:
+
+    Option A  Each web application signs users in itself (Spring Security,
+              OpenID Connect, Authorization Code flow with PKCE). This is what
+              java-web-client and java-admin do. Scripts: configure-sso,
+              configure-oidc-client, configure-oidc-resource-server.
+
+    Option B  The gateway signs users in for applications that have no login
+              code of their own. OAuth2 Proxy does the sign-in; Istio asks it
+              before every request (external authorization). Scripts:
+              install-oauth2-proxy, configure-external-authorization,
+              configure-gateway-authentication.
+
+  Two things that are often confused:
+    - CHECKING a token (Istio RequestAuthentication, Spring resource server)
+      only looks at a token that is already in the request. It never shows a
+      login page. It is right for APIs, which answer 401 or 403.
+    - SIGNING IN a person in a browser needs redirects to Keycloak, a session
+      and cookies. That is Option A or Option B, never RequestAuthentication
+      alone.
+
+  The tests sign the demonstration users in the same way a browser does
+  (Authorization Code flow with PKCE, run with curl inside a test pod). The
+  password grant stays switched off. Passwords and client secrets are read
+  from Kubernetes Secrets and travel on standard input only; tokens are
+  written to private files and never shown.
+docs:
+  - https://www.keycloak.org/securing-apps/oidc-layers
+  - https://docs.spring.io/spring-security/reference/servlet/oauth2/index.html
+  - https://istio.io/latest/docs/tasks/security/authorization/authz-custom/
+  - https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview
+
+shared:
+  realm: &realm "realm=@CFG:KEYCLOAK_REALM|name|Keycloak realm"
+  frompod: &frompod "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod that sends the requests (deploy-curl-test-pod; inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)"
+  maxtime: &maxtime "max-time=10|posint|Seconds to wait for an answer"
+  n:
+    pod: &pod "Requests are sent with curl from a test pod inside the cluster (deploy-curl-test-pod). With STRICT mutual TLS use a pod with a sidecar: deploy-mesh-test-pod and --from-pod tk-mesh-test."
+    nopw: &nopw "Passwords and client secrets are read from Kubernetes Secrets and sent on standard input; they never appear on a command line, in a log or in the output."
+    flow: &flow "Users are signed in with the Authorization Code flow with PKCE, exactly like a browser does. The password grant ('direct access grants') stays switched off."
+    tok: &tok "Tokens are short-lived (a few minutes by default). They are kept in private temporary files and deleted when the script ends."
+
+tpl:
+  forged-token: |
+    this.is-not.a-valid-token
+  expired-token: |
+    eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2tleWNsb2FrLmRlbW8ubG9jYWwvcmVhbG1zL2RlbW9yZWFsbSIsInN1YiI6ImV4cGlyZWQtZGVtby10b2tlbiIsImF1ZCI6ImphdmEtYXBpLXNlcnZlciIsImV4cCI6MTYwMDAwMDAwMCwiaWF0IjoxNTk5OTk5NzAwfQ.
+  authz-custom: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          %{k}: %{v|q} #*gateway-label
+      # CUSTOM = "ask the external authorizer first". Requests it refuses are
+      # answered by the authorizer itself (a redirect to the sign-in page).
+      action: CUSTOM
+      provider:
+        name: %{provider}
+      rules:
+        - to:
+            - operation:
+                hosts:
+                  - %{host|q}
+                  - "%{host}:*"
+                notPaths:
+                  - "/oauth2/*"
+                  - %{item|q} #*public-path
+  vs-auth: |
+    apiVersion: networking.istio.io/v1
+    kind: VirtualService
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      hosts:
+        - %{host|q}
+      gateways:
+        - %{CFG.ISTIO_GATEWAY_NAMESPACE}/%{CFG.ISTIO_GATEWAY_NAME}
+      http:
+        # Sign-in, callback and sign-out pages of OAuth2 Proxy. Must come first.
+        - name: sign-in
+          match:
+            - uri:
+                prefix: /oauth2/
+          route:
+            - destination:
+                host: oauth2-proxy.%{CFG.KEYCLOAK_NAMESPACE}.svc.%{DOMAIN}
+                port:
+                  number: 80
+        - name: application
+          route:
+            - destination:
+                host: %{service}.%{service-namespace}.svc.%{DOMAIN}
+                port:
+                  number: %{port|int}
+
+tasks:
+  configure-sso:
+    p: Prepare single sign-on for the demonstration applications (Option A) - client secrets, user passwords, realm, and a check.
+    a: [*realm]
+    op: change
+    b: |
+      steps-begin configure-sso
+      step secret-web "Client secret for java-web-client" create-keycloak-client-secret --client java-web-client --app-namespace ${NS}
+      step secret-admin "Client secret for java-admin" create-keycloak-client-secret --client java-admin --app-namespace ${NS}
+      step secret-service "Client secret for java-service-client" create-keycloak-client-secret --client java-service-client --app-namespace ${NS}
+      step user-passwords "Passwords of the demonstration users" create-keycloak-demo-users-secret
+      step realm "Realm with roles, groups, clients and users" install-keycloak-realm --realm ${realm}
+      step discovery "Check the addresses Keycloak publishes" check-oidc-discovery --namespace ${NS} --realm ${realm}
+      steps-end
+      if !dry-run
+        note "Next: deploy the applications (deploy-java-api-server, deploy-java-web-client, deploy-java-admin, deploy-java-service-client), then test-sso-login --namespace ${NS}."
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo", "--namespace demo --resume"]
+    noauto_ex: true
+    x: "Before a school year starts the front office prints the hall passes, writes the class lists and tells every teacher which pass to accept. This script is that preparation: it creates the secrets the applications share with Keycloak, the passwords of the demonstration users, and the realm with its roles, groups, clients and users."
+    notes:
+      - "Keycloak must be installed and running first (install-postgresql, install-keycloak)."
+      - "Safe to repeat: existing client secrets and passwords are kept, existing realm objects are not overwritten."
+      - "The generated values are stored in Kubernetes Secrets only. Nothing secret is printed."
+      - "--resume continues after the last step that worked; --start-at, --stop-after and --skip choose steps."
+    rel: [install-keycloak, install-keycloak-realm, create-keycloak-client-secret, configure-oidc-client, test-sso-login, generate-sso-report]
+
+  configure-oidc-client:
+    p: Make one sign-in client ready - its secret in Kubernetes and its redirect address in Keycloak.
+    a: ["client=java-web-client|enum:java-web-client,java-admin|Client to prepare", "host|host|Public host name of the application (default: APPLICATION_HOST, for java-admin ADMIN_HOST)", *realm]
+    op: change
+    traits: [kube, ns, change]
+    b: |
+      if !host
+        if client == java-admin
+          set host = ${CFG.ADMIN_HOST}
+        else
+          set host = ${CFG.APPLICATION_HOST}
+        end
+      end
+      call create-keycloak-client-secret --client ${client} --app-namespace ${NS}
+      call configure-keycloak-redirect-uri --realm ${realm} --client ${client} --redirect-uri https://${host}/login/oauth2/code/keycloak --web-origin https://${host} --root-url https://${host}
+      if !dry-run
+        note "Client ${client}: redirect address https://${host}/login/oauth2/code/keycloak. Check it with check-oidc-redirect --namespace ${NS} --client ${client}."
+      end
+    ex: ["--namespace demo --client java-web-client --dry-run", "--namespace demo --client java-web-client", "--namespace demo --client java-admin --host admin.example.com"]
+    noauto_ex: true
+    notes: ["The redirect address is exact: no wildcards. Keycloak sends the browser only to this address after sign-in.", "An existing client secret is kept. To replace it use rotate-keycloak-client-secret.", "Use it when an application moves to another host name."]
+    rel: [configure-sso, configure-keycloak-redirect-uri, create-keycloak-client-secret, check-oidc-redirect, deploy-java-web-client]
+
+  configure-oidc-resource-server:
+    p: Let the service mesh check access tokens for the API in addition to the application (an Istio RequestAuthentication).
+    a: ["app=java-api-server|k8sname|Application (resource server) whose requests carry tokens", *realm]
+    op: change
+    traits: [kube, ns, change]
+    b: |
+      if !ok k get customresourcedefinition requestauthentications.security.istio.io -o name
+        note "Istio is not installed. Nothing to configure: ${app} validates every token itself (signature, issuer, audience, expiry, roles)."
+      else
+        call create-request-authentication --namespace ${NS} --name ${app}-jwt --app ${app} --realm ${realm} --audience ${app}
+        if !dry-run
+          note "The sidecar of ${app} now refuses requests with a forged or expired token (401). Requests WITHOUT a token still pass the mesh: add a rule that requires one (allow-jwt-principal, allow-jwt-role) or install the security chart (install-istio-security --stage jwt)."
+          note "istiod must be able to download Keycloak's keys: allow-keycloak-jwks, then check-jwks --namespace ${NS}."
+        end
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo"]
+    noauto_ex: true
+    x: "The API already has its own guard who checks every badge. This adds a second guard at the hallway door (the sidecar) who turns away forged badges before they even reach the room. Two locks: if one is misconfigured, the other still holds."
+    notes: ["A RequestAuthentication only CHECKS tokens. It is not a login and never shows a sign-in page.", "The application keeps validating tokens itself; the mesh check is an extra layer.", "The issuer must match the tokens character by character (check-oidc-issuer)."]
+    rel: [create-request-authentication, allow-keycloak-jwks, allow-jwt-role, install-istio-security, check-oidc-issuer, check-jwks, test-api-authentication]
+
+  create-oauth2-proxy-secret:
+    p: Create the Secret OAuth2 Proxy needs - client id, client secret and a random cookie secret (Option B).
+    a: ["client=oauth2-proxy|name|Keycloak client the proxy signs in with"]
+    op: change
+    traits: [kube, ns, change]
+    nskey: KEYCLOAK_NAMESPACE
+    b: |
+      call create-keycloak-client-secret --client ${client} --name oauth2-proxy-oidc --app-namespace ${NS} --namespace ${NS}
+      if dry-run
+        note "PREVIEW: a random cookie secret (32 characters) would be added to Secret oauth2-proxy-oidc when it is missing."
+      else
+        let? has = tpl '{{with .data}}{{index . "cookie-secret"}}{{end}}' secret oauth2-proxy-oidc
+        if has
+          note "Secret oauth2-proxy-oidc already has a cookie secret; it is kept (replacing it would sign every user out)."
+        else
+          call rotate-secret --name oauth2-proxy-oidc --key cookie-secret --generate 32 --namespace ${NS}
+        end
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    notes: ["The cookie secret encrypts the session cookie of the proxy. It is generated in the cluster and never shown.", "The Keycloak client itself is created by install-oauth2-proxy's instructions (create-keycloak-client)."]
+    rel: [install-oauth2-proxy, create-keycloak-client, rotate-secret]
+
+  install-oauth2-proxy:
+    p: Install OAuth2 Proxy, the sign-in helper for the gateway (Option B), wired to the Keycloak realm.
+    a: ["cookie-domain|str|Domain of the session cookie (default: the parent domain of APPLICATION_HOST, for example demo.local)", *realm, no-wait]
+    op: change
+    nskey: KEYCLOAK_NAMESPACE
+    b: |
+      need-secret oauth2-proxy-oidc "Create it first: create-oauth2-proxy-secret"
+      if !cookie-domain
+        let cookie-domain = fn tk_parent_domain ${CFG.APPLICATION_HOST}
+      end
+      set issuer = https://${CFG.KEYCLOAK_HOST}/realms/${realm}
+      set internal = http://keycloak.${NS}.svc.${DOMAIN}:8080/realms/${realm}
+      helm-component oauth2_proxy --set=extraArgs.oidc-issuer-url=${issuer} --set-string=extraArgs.skip-oidc-discovery=true --set=extraArgs.login-url=${issuer}/protocol/openid-connect/auth --set=extraArgs.redeem-url=${internal}/protocol/openid-connect/token --set=extraArgs.oidc-jwks-url=${internal}/protocol/openid-connect/certs --set=extraArgs.cookie-domain=.${cookie-domain} --set=extraArgs.whitelist-domain=.${cookie-domain}
+      if !dry-run
+        note "Installed. The proxy needs a Keycloak client: create-keycloak-client --client oauth2-proxy --type confidential --secret-name oauth2-proxy-oidc --redirect-uri https://HOST/oauth2/callback (one redirect address per protected host)."
+        note "Next: configure-external-authorization, then configure-gateway-authentication --host HOST --service SERVICE."
+      end
+    ex: ["--dry-run", "", "--cookie-domain demo.local"]
+    noauto_ex: true
+    x: "Some rooms of the school have no teacher at the door to check passes. So a hall monitor is placed at the main entrance: whoever has no pass is walked to the front office (Keycloak) first. OAuth2 Proxy is that hall monitor."
+    notes:
+      - "Chart oauth2-proxy ${VER.oauth2_proxy.chart_version} (pinned in config/versions.yaml), values in config/values/oauth2_proxy.yaml."
+      - "The browser is sent to Keycloak's public address; the proxy itself fetches tokens and keys over the cluster-internal address."
+      - "Sign-in uses the Authorization Code flow with PKCE (S256). The session cookie is Secure, HttpOnly and SameSite=Lax."
+      - "The proxy is not exposed by itself. It is reached through the gateway only (configure-gateway-authentication)."
+    rel: [create-oauth2-proxy-secret, configure-external-authorization, configure-gateway-authentication, create-keycloak-client, get-oauth2-proxy-status]
+
+  get-oauth2-proxy-status:
+    p: Show whether OAuth2 Proxy is installed and ready, and whether the mesh knows it as an external authorizer.
+    op: read
+    nskey: KEYCLOAK_NAMESPACE
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "OAuth2 Proxy status"
+      if ok kn get deployment oauth2-proxy -o name
+        show "Image" tpl @images-of deployment oauth2-proxy
+        check "All pods are Ready" match '^([1-9][0-9]*)/\1$' 15 "The proxy is not ready. Typical reasons: the Secret oauth2-proxy-oidc lacks a key, or the cookie secret has the wrong length." "get-deployment-logs get-secret-keys" tpl @ready-of deployment oauth2-proxy
+        check "The Secret has client-id, client-secret and cookie-secret" match 'client-id.*client-secret.*cookie-secret' 14 "A key is missing in Secret oauth2-proxy-oidc." "create-oauth2-proxy-secret get-secret-keys" tpl '{{range $k, $v := .data}}{{$k}} {{end}}' secret oauth2-proxy-oidc
+      else
+        skip "OAuth2 Proxy" "not installed in this namespace (install-oauth2-proxy); only needed for sign-in at the gateway (Option B)"
+      end
+      if ok k get configmap istio --namespace=${CFG.ISTIO_NAMESPACE} -o name
+        wcheck "The mesh knows the external authorizer 'oauth2-proxy'" nonempty "" 14 "The mesh configuration has no extension provider named oauth2-proxy." "configure-external-authorization" grep 'name: *oauth2-proxy( |$)' ctpl '{{.data.mesh}}' configmap istio --namespace=${CFG.ISTIO_NAMESPACE}
+        evidence "Policies that send requests to an external authorizer (namespace/name: provider)" ctpl '{{range .items}}{{if eq (or .spec.action "ALLOW") "CUSTOM"}}{{.metadata.namespace}}/{{.metadata.name}}: {{.spec.provider.name}}{{"\n"}}{{end}}{{end}}' authorizationpolicies.security.istio.io --all-namespaces
+      else
+        skip "Mesh configuration" "Istio's ConfigMap was not found (no self-managed Istio)"
+      end
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["Secret values are never read; only the names of the keys."]
+    rel: [install-oauth2-proxy, configure-external-authorization, configure-gateway-authentication, diagnose-sso]
+
+  configure-external-authorization:
+    p: Register OAuth2 Proxy as an external authorizer in Istio's mesh configuration (Option B, step 2).
+    op: change
+    traits: [kube, nons, change]
+    b: |
+      if ok k get namespace aks-istio-system -o name
+        fail 16 "AKS manages Istio in this cluster. Its mesh configuration is changed through the shared ConfigMap of the add-on (see docs/08-Azure-AKS-Guide.md), not with Helm. Nothing was changed."
+      end
+      if !ok k get deployment oauth2-proxy --namespace=${CFG.KEYCLOAK_NAMESPACE} -o name
+        warn "OAuth2 Proxy is not installed yet (install-oauth2-proxy). The authorizer is registered anyway; it is only used once a policy refers to it."
+      end
+      call upgrade-istiod --values ${ROOT}/config/values/istiod.ext-authz.yaml
+      if !dry-run
+        note "Registered. Nothing is protected yet: configure-gateway-authentication --host HOST --service SERVICE creates the policy for one host."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    notes:
+      - "The provider is defined in config/values/istiod.ext-authz.yaml (service oauth2-proxy.identity.svc.cluster.local). Edit that file if your namespaces or cluster domain differ."
+      - "This upgrades the istiod Helm release. Sidecars and gateways pick the new mesh configuration up without a restart."
+      - "Registering a provider changes no traffic. Only an AuthorizationPolicy with action CUSTOM uses it."
+    rel: [install-oauth2-proxy, configure-gateway-authentication, upgrade-istiod, get-oauth2-proxy-status]
+
+  configure-gateway-authentication:
+    p: Protect one host at the gateway - every browser request must be signed in through OAuth2 Proxy (Option B, step 3).
+    a:
+      - "host+|host|Public host name to protect, for example kiali.demo.local"
+      - "service+|k8sname|Service that serves the host"
+      - "service-namespace|label|Namespace of that Service (default: MONITORING_NAMESPACE)"
+      - "port=80|port|Port of that Service"
+      - "public-path*|str|Path that stays public without sign-in; a trailing * matches a prefix (repeatable)"
+      - "name|k8sname|Name of the policy and the route (default: sign-in-HOST with dots replaced)"
+      - "provider=oauth2-proxy|name|External authorizer in the mesh configuration"
+      - "gateway-label*|kv|Label of the gateway pods (default: ISTIO_GATEWAY_SELECTOR)"
+      - "replace-route!|Replace an existing route of this host instead of stopping"
+    op: change
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      default gateway-label = ${CFG.ISTIO_GATEWAY_SELECTOR}
+      default service-namespace = ${CFG.MONITORING_NAMESPACE}
+      if !name
+        sh: OPT_NAME="sign-in-$(printf '%s' "$OPT_HOST" | tr '.' '-')"
+        ps: $global:TkOpt['name'] = 'sign-in-' + ([string]$global:TkOpt['host']).Replace('.', '-')
+      end
+      let? known = grep 'name: *${provider}( |$)' ctpl '{{.data.mesh}}' configmap istio --namespace=${CFG.ISTIO_NAMESPACE}
+      if !known
+        fail 6 "The mesh configuration has no external authorizer named '${provider}'. Run configure-external-authorization first."
+      end
+      if !ok k get deployment oauth2-proxy --namespace=${CFG.KEYCLOAK_NAMESPACE} -o name
+        fail 6 "OAuth2 Proxy is not installed in namespace ${CFG.KEYCLOAK_NAMESPACE}. Run create-oauth2-proxy-secret and install-oauth2-proxy first."
+      end
+      if !ok k get service ${service} --namespace=${service-namespace} -o name
+        fail 6 "Service ${service} was not found in namespace ${service-namespace}."
+      end
+      let? others = grepv '/${name}$' ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.hosts}}{{if eq . "${host}"}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' virtualservices.networking.istio.io --all-namespaces
+      if others and !replace-route
+        fail 17 "Another route already serves ${host}: ${others}. Two routes for one host compete, and the sign-in pages (/oauth2/) could be swallowed by the application route. Remove that route (delete-virtual-service, or the host entry of the istio-routing release) and run this again."
+      end
+      apply @vs-auth
+      apply @authz-custom
+      if !dry-run
+        note "Host ${host} now needs a sign-in. The Keycloak client of the proxy must allow the address https://${host}/oauth2/callback (configure-keycloak-redirect-uri --client oauth2-proxy)."
+        note "Test it: test-protected-page --host ${host}. Undo: delete-authorization-policy and delete-virtual-service with the name ${name} in namespace ${NS}."
+      end
+    ex:
+      - "--host kiali.demo.local --service kiali --service-namespace istio-system --port 20001 --dry-run"
+      - "--host kiali.demo.local --service kiali --service-namespace istio-system --port 20001"
+      - "--host grafana.demo.local --service monitoring-grafana --public-path /api/health"
+    noauto_ex: true
+    downtime: "None for other hosts. Visitors of the protected host are sent to the sign-in page at their next request."
+    x: "A guard is posted at one door of the building. From now on everybody who wants through that door is asked for a pass; people without one are walked to the front office and come back with a pass. The other doors stay as they were."
+    notes:
+      - "Two objects are created in the gateway namespace: a VirtualService with the sign-in route (/oauth2/) BEFORE the application route, and an AuthorizationPolicy with action CUSTOM for this host."
+      - "Use it for browser applications WITHOUT their own login (dashboards). java-web-client and java-admin sign users in themselves (Option A); protecting them here too would ask twice."
+      - "Never put an API behind it: APIs must answer 401 or 403, not a redirect to an HTML page. APIs use tokens (configure-oidc-resource-server)."
+      - "Health checks never pass the gateway, so they are not affected. List public paths with --public-path; /oauth2/* is always public (sign-in and callback)."
+      - "The script stops when another route serves the same host: competing routes give unpredictable results."
+    rel: [install-oauth2-proxy, configure-external-authorization, get-oauth2-proxy-status, test-protected-page, get-authorization-policies, get-virtual-services]
+
+  check-oidc-discovery:
+    p: Check the addresses and settings Keycloak publishes for a realm (the OpenID Connect discovery document).
+    a: [*realm]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set kns = ${CFG.KEYCLOAK_NAMESPACE}
+      set want = https://${CFG.KEYCLOAK_HOST}/realms/${realm}
+      report "OpenID Connect discovery"
+      field "Realm" "${realm}"
+      field "Expected" "${want}"
+      check "Keycloak answers and the realm exists" nonempty "" 6 "Keycloak did not return a discovery document for this realm. Is Keycloak running, and was the realm installed?" "get-keycloak-status install-keycloak-realm" fn tk_kc ${kns} oidc ${realm} issuer
+      check "The issuer is the public address" eq ${want} 8 "Tokens will carry another issuer than applications expect. Keycloak's hostname setting decides it." "check-oidc-issuer check-keycloak-hostname" fn tk_kc ${kns} oidc ${realm} issuer
+      check "The sign-in address is public (the browser opens it)" match '^${want}/protocol/openid-connect/auth$' 8 "The authorization address does not start with the public address." "check-keycloak-hostname" fn tk_kc ${kns} oidc ${realm} authorization_endpoint
+      show "Token address" fn tk_kc ${kns} oidc ${realm} token_endpoint
+      show "Key address (JWKS)" fn tk_kc ${kns} oidc ${realm} jwks_uri
+      check "A logout address is published (needed for single logout)" nonempty "" 8 "No end_session_endpoint: applications cannot end the Keycloak session at logout." "" fn tk_kc ${kns} oidc ${realm} end_session_endpoint
+      check "The realm publishes signing keys" nonempty "" 15 "No keys: nobody can verify tokens." "check-jwks" fn tk_kc ${kns} jwks ${realm}
+      endreport
+    ex: ["", "--realm demorealm --output json"]
+    noauto_ex: true
+    x: "The discovery document is the notice board of the front office: it lists where to sign in, where passes are issued and where the stamp can be checked. Every application reads the same board."
+    notes: ["The document is read inside the Keycloak pod, so this works without a route at the gateway.", "Address: ISSUER/.well-known/openid-configuration"]
+    rel: [check-oidc-issuer, check-jwks, check-keycloak-discovery, diagnose-oidc]
+
+  check-oidc-issuer:
+    p: Compare the issuer in three places - Keycloak, the applications and the mesh. They must be identical, character by character.
+    a: [*realm]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set kns = ${CFG.KEYCLOAK_NAMESPACE}
+      set want = https://${CFG.KEYCLOAK_HOST}/realms/${realm}
+      report "Issuer check"
+      field "Expected" "${want}"
+      check "Keycloak issues tokens with the expected issuer" eq ${want} 8 "Keycloak writes another issuer into its tokens. Its hostname setting (KC_HOSTNAME) decides the issuer." "check-keycloak-hostname check-oidc-discovery" fn tk_kc ${kns} oidc ${realm} issuer
+      evidence "Issuer configured in the applications (deployment: APP_OIDC_ISSUER_URI)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "APP_OIDC_ISSUER_URI"}}{{$n}}: {{.value}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' deployments
+      wcheck "No application expects another issuer" empty "" 8 "An application is configured with a different issuer and will refuse every token (401). Deploy it again (deploy-java-...) with the right KEYCLOAK_HOST and KEYCLOAK_REALM." "get-java-application-status" grepv ': ${want}$' tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "APP_OIDC_ISSUER_URI"}}{{$n}}: {{.value}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' deployments
+      if ok k get customresourcedefinition requestauthentications.security.istio.io -o name
+        evidence "Issuer accepted by the mesh (RequestAuthentication: issuer)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.jwtRules}}{{$n}}: {{.issuer}}{{"\n"}}{{end}}{{end}}' requestauthentications.security.istio.io
+        wcheck "No RequestAuthentication names another issuer" empty "" 8 "A RequestAuthentication in this namespace accepts a different issuer, so the sidecar answers 401 for real tokens." "create-request-authentication get-request-authentication" grepv ': ${want}$' tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.jwtRules}}{{$n}}: {{.issuer}}{{"\n"}}{{end}}{{end}}' requestauthentications.security.istio.io
+      else
+        skip "Mesh" "Istio is not installed"
+      end
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: ["http versus https, a trailing slash, another host name or another realm all make the issuer different.", "The issuer is the PUBLIC address even when applications fetch keys over an internal address."]
+    rel: [check-oidc-discovery, check-oidc-audience, check-keycloak-issuer, diagnose-jwt, diagnose-401]
+
+  check-oidc-audience:
+    p: Check that tokens for the API carry its name as audience, and that the API asks for it.
+    a: ["client=java-service-client|name|Client to fetch a token with (client credentials)", "audience=java-api-server|name|Audience the API requires", *realm, *frompod]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Audience check"
+      field "Audience" "${audience}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      evidence "Audience required by the applications (deployment: APP_OIDC_AUDIENCE)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "APP_OIDC_AUDIENCE"}}{{$n}}: {{.value}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' deployments
+      check "Keycloak issues a token to ${client}" ok "" 10 "No token. Check the client secret and that the client may use client credentials." "test-client-credentials sync-keycloak-client-secret" fn tk_token_client_to ${TMP}/aud.token ${realm} ${client} ${NS} ${NS} ${from-pod}
+      if ok fn tk_jwt_claim ${TMP}/aud.token aud
+        show "Audience in the token (aud)" fn tk_jwt_claim ${TMP}/aud.token aud
+        check "The token names ${audience} as audience" match '(^|[^A-Za-z0-9-])${audience}([^A-Za-z0-9-]|$)' 8 "The API will refuse this token (401): its 'aud' claim does not contain ${audience}. Add an audience mapper to the client." "configure-keycloak-audience decode-jwt" fn tk_jwt_claim ${TMP}/aud.token aud
+      else
+        skip "Audience in the token" "no token was issued"
+      end
+      endreport
+    ex: ["--namespace demo", "--namespace demo --client java-service-client --audience java-api-server --output json"]
+    noauto_ex: true
+    x: "A concert ticket says which hall it is for. A ticket for hall B does not get you into hall A, even though it is genuine. The audience is that line on the token: the API only accepts tokens made out to it."
+    notes: [*pod, *nopw, "Keycloak adds the audience with an 'audience' protocol mapper on the client (the realm of this toolkit does that for every client that calls the API)."]
+    rel: [configure-keycloak-audience, check-oidc-issuer, decode-jwt, test-api-authentication, diagnose-401]
+
+  check-oidc-redirect:
+    p: Check that an application sends visitors to the right Keycloak address, with PKCE, and that its redirect address is the registered one.
+    a: ["client=java-web-client|enum:java-web-client,java-admin|Sign-in client", "host|host|Public host name of the application (default: APPLICATION_HOST, for java-admin ADMIN_HOST)", *realm, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      if !host
+        if client == java-admin
+          set host = ${CFG.ADMIN_HOST}
+        else
+          set host = ${CFG.APPLICATION_HOST}
+        end
+      end
+      set kns = ${CFG.KEYCLOAK_NAMESPACE}
+      set app = http://${client}.${NS}.svc.${DOMAIN}:8080
+      set auth = https://${CFG.KEYCLOAK_HOST}/realms/${realm}/protocol/openid-connect/auth
+      report "Redirect check for ${client}"
+      field "Application" "${app}"
+      field "Registered" "https://${host}/login/oauth2/code/keycloak"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "Keycloak has the redirect address registered exactly" match '(^|[^A-Za-z0-9*])https://${host}/login/oauth2/code/keycloak([^A-Za-z0-9/*]|$)' 8 "The client in Keycloak does not list this redirect address. Keycloak then shows 'Invalid parameter: redirect_uri' instead of the login page." "configure-oidc-client configure-keycloak-redirect-uri describe-keycloak-client" fn tk_kc ${kns} get clients -r ${realm} -q clientId=${client} --fields redirectUris
+      wcheck "No wildcard redirect address is registered" nomatch '[*]' 8 "A wildcard redirect address lets an attacker receive sign-in codes. Register exact addresses only." "configure-keycloak-redirect-uri" fn tk_kc ${kns} get clients -r ${realm} -q clientId=${client} --fields redirectUris
+      check "The application sends visitors to its sign-in address" match '^30[0-9] .*/oauth2/authorization/keycloak$' 15 "A protected page did not answer with a redirect to /oauth2/authorization/keycloak. 000 = the application did not answer." "get-java-application-status get-java-application-logs" fn tk_pod_location ${NS} ${from-pod} ${app}/session ${max-time}
+      check "From there the browser is sent to Keycloak's PUBLIC address" match '^30[0-9] ${auth}[?]' 8 "The application redirects to another address than the public Keycloak address. Check APP_OIDC_ISSUER_URI of the deployment." "check-oidc-issuer" fn tk_pod_location ${NS} ${from-pod} ${app}/oauth2/authorization/keycloak ${max-time}
+      check "The sign-in request uses the Authorization Code flow" match 'response_type=code' 8 "The request does not ask for a code." "" fn tk_pod_location ${NS} ${from-pod} ${app}/oauth2/authorization/keycloak ${max-time}
+      check "The sign-in request uses PKCE with SHA-256" match 'code_challenge_method=S256' 8 "No PKCE challenge in the sign-in request." "" fn tk_pod_location ${NS} ${from-pod} ${app}/oauth2/authorization/keycloak ${max-time}
+      endreport
+    ex: ["--namespace demo", "--namespace demo --client java-admin", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: [*pod, "The application is asked directly (not through the gateway), so the redirect address it would send is built from the internal name. Through the gateway it is https://HOST/login/oauth2/code/keycloak; that needs the gateway on port 443.", "A redirect loop in the browser usually means a session cookie that is not accepted (http instead of https, or two replicas without sticky sessions)."]
+    rel: [configure-oidc-client, configure-keycloak-redirect-uri, check-oidc-issuer, test-sso-login, diagnose-sso]
+
+  check-jwks:
+    p: Check that Keycloak publishes its signing keys and that the applications and the mesh fetch them from an address they can reach.
+    a: [*realm, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set kns = ${CFG.KEYCLOAK_NAMESPACE}
+      set keys = http://keycloak.${kns}.svc.${DOMAIN}:8080/realms/${realm}/protocol/openid-connect/certs
+      report "Signing key (JWKS) check"
+      field "Key address" "${keys}"
+      check "The realm publishes signing keys" nonempty "" 15 "No keys were returned: nobody can verify tokens." "get-keycloak-status check-keycloak-jwks" fn tk_kc ${kns} jwks ${realm}
+      evidence "Key ids" fn tk_kc ${kns} jwks ${realm}
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "The keys can be downloaded from the application namespace (200)" eq 200 11 "Pods in namespace ${NS} cannot fetch the keys, so the API refuses every token (401). 000 = no connection: a NetworkPolicy, or STRICT mutual TLS on Keycloak while the caller has no sidecar." "allow-keycloak-jwks check-network-policy diagnose-401" fn tk_pod_http ${NS} ${from-pod} GET ${keys} "" ${max-time}
+      if ok k get customresourcedefinition requestauthentications.security.istio.io -o name
+        evidence "Key addresses the mesh uses (RequestAuthentication: jwksUri)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.jwtRules}}{{$n}}: {{or .jwksUri "(discovered from the issuer)"}}{{"\n"}}{{end}}{{end}}' requestauthentications.security.istio.io
+        wcheck "istiod may reach Keycloak's key port (a port-level mutual TLS exception exists)" nonempty "" 20 "istiod has no sidecar. Under STRICT mutual TLS it cannot download the keys from Keycloak, and the sidecars then refuse every token." "allow-keycloak-jwks get-peer-authentication" ctpl '{{range .items}}{{if .spec.portLevelMtls}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' peerauthentications.security.istio.io --namespace=${kns}
+      else
+        skip "Mesh" "Istio is not installed"
+      end
+      endreport
+    ex: ["--namespace demo", "--namespace demo --from-pod tk-mesh-test --output json"]
+    noauto_ex: true
+    x: "Every pass carries a stamp. To check a stamp you need a picture of the real one. The JWKS address is where Keycloak hangs up pictures of its stamps (public keys). If an application cannot get there, it cannot tell real passes from forged ones and refuses all."
+    notes: [*pod, "Public keys are not secret. Keycloak rotates them from time to time; applications fetch the new ones by themselves."]
+    rel: [allow-keycloak-jwks, check-keycloak-jwks, check-oidc-discovery, diagnose-jwt, diagnose-401]
+
+  get-access-token:
+    p: Fetch a token from Keycloak into a private file - for a program (client credentials) or for a demonstration user (browser-style sign-in).
+    a:
+      - "client|name|Client (default: java-service-client; with --user: java-web-client)"
+      - "user|name|Demonstration user to sign in (admin, developer, user1, viewer). Without it the client signs in for itself"
+      - "token=access|enum:access,id,refresh|Which token to save (id and refresh only with --user)"
+      - "token-file+|path|File to write the token to (created with private permissions)"
+      - "force!|Overwrite the file if it exists"
+      - *realm
+      - *frompod
+    op: read
+    fmt: text
+    b: |
+      if !ok kn get pod ${from-pod} -o name
+        fail 6 "Test pod ${from-pod} was not found in namespace ${NS}. Create it with deploy-curl-test-pod."
+      end
+      if user
+        default client = java-web-client
+        save-to ${token-file} fn tk_token_user ${realm} ${client} ${NS} ${user} ${NS} ${from-pod} ${token}
+      else
+        if token != access
+          fail 2 "A client that signs in for itself only receives an access token. Use --user for an id or refresh token."
+        end
+        default client = java-service-client
+        save-to ${token-file} fn tk_token_client ${realm} ${client} ${NS} ${NS} ${from-pod}
+      end
+      if token != refresh
+        show "Seconds until the token expires" fn tk_jwt_seconds_left ${token-file}
+      end
+      note "The token is in ${token-file} (readable only by you). Look inside with decode-jwt --token-file ${token-file}; use it with test-java-api --token-file ${token-file}. Delete the file when you are done."
+    ex:
+      - "--namespace demo --token-file ./output/service.token"
+      - "--namespace demo --user user1 --token-file ./output/user1.token"
+      - "--namespace demo --user admin --client java-admin --token-file ./output/admin.token --force"
+    noauto_ex: true
+    x: "This script goes to the front office for you and brings back a hall pass in a sealed envelope. It never reads the pass aloud. A program gets its pass by showing its own delivery card; a person gets one by signing in."
+    notes:
+      - *nopw
+      - *flow
+      - "The token is never printed. Treat the file like a password: whoever has it can call the API until it expires (a few minutes)."
+      - "The client secret comes from the Secret CLIENT-oidc in the namespace, the user password from keycloak-demo-users in Keycloak's namespace."
+      - "The request runs in the test pod (deploy-curl-test-pod); jq (and for --user openssl) is needed on this computer for the Bash version."
+    rel: [decode-jwt, test-java-api, test-client-credentials, test-oidc-login, deploy-curl-test-pod]
+
+  decode-jwt:
+    p: Show what is written in a token (issuer, user, roles, audience, expiry) without printing the token itself.
+    a: ["token-file+|file|File that holds the token (see get-access-token)"]
+    op: local
+    nokubectl: true
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "CLAIM,VALUE" fn tk_jwt_rows ${token-file}
+      note "The signature was NOT checked here: this only reads the token. Whether an application accepts it is tested by test-java-api and diagnose-jwt."
+    ex: ["--token-file ./output/user1.token", "--token-file ./output/service.token --output json"]
+    noauto_ex: true
+    x: "A token is a hall pass with three parts: a header, the text of the pass, and a stamp. The text is not secret writing, only packed (base64). This script unpacks the text and reads it to you - who issued the pass, for whom, for which room and until when."
+    notes: ["A token is signed, not encrypted: anybody who holds it can read its content. That is why tokens must not end up in logs or chats.", "The token text is never printed, only the claims inside.", "The Bash version needs jq."]
+    rel: [get-access-token, diagnose-jwt, check-oidc-audience, check-oidc-issuer]
+
+  test-client-credentials:
+    p: Test the sign-in of a program (OAuth 2.0 Client Credentials) from token request to a successful API call.
+    a: ["client=java-service-client|name|Client that signs in for itself", "api=java-api-server|k8sname|Service of the API", *realm, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set base = http://${api}.${NS}.svc.${DOMAIN}:8080
+      report "Client credentials test"
+      field "Client" "${client}"
+      field "API" "${base}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "The client secret exists in Kubernetes (Secret ${client}-oidc)" ok "" 6 "The Secret is missing in namespace ${NS}." "create-keycloak-client-secret configure-sso" kn get secret ${client}-oidc -o name
+      if ok kn get secret ${client}-oidc -o name
+        check "Keycloak issues an access token for the client" ok "" 10 "unauthorized_client or invalid_client: the secret in Kubernetes differs from the one in Keycloak, or the client may not use client credentials (service accounts)." "sync-keycloak-client-secret describe-keycloak-client" fn tk_token_client_to ${TMP}/cc.token ${realm} ${client} ${NS} ${NS} ${from-pod}
+      end
+      if ok fn tk_jwt_claim ${TMP}/cc.token iss
+        check "The token comes from the expected issuer" eq https://${CFG.KEYCLOAK_HOST}/realms/${realm} 8 "Another issuer than the applications expect." "check-oidc-issuer" fn tk_jwt_claim ${TMP}/cc.token iss
+        check "The token was issued to this client (azp)" eq ${client} 8 "Unexpected client in the token." "decode-jwt" fn tk_jwt_claim ${TMP}/cc.token azp
+        check "The token is meant for the API (aud)" match '(^|[^A-Za-z0-9-])${api}([^A-Za-z0-9-]|$)' 8 "The API will refuse the token: its audience does not contain ${api}." "configure-keycloak-audience check-oidc-audience" fn tk_jwt_claim ${TMP}/cc.token aud
+        check "The API accepts the token (GET /api/products: 200)" eq 200 15 "401 = the API does not accept the token (issuer, audience, keys). 403 = the service account lacks the role service-reader. 000 = the API did not answer." "test-java-api decode-jwt diagnose-401 diagnose-403" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/products ${TMP}/cc.token ${max-time}
+      else
+        skip "Token checks and API call" "no token was issued"
+      end
+      endreport
+    ex: ["--namespace demo", "--namespace demo --from-pod tk-mesh-test", "--namespace demo --output json"]
+    noauto_ex: true
+    x: "The delivery truck shows its own delivery card at the office, gets a day ticket and drives through the goods entrance. This test follows the truck: is the card accepted, is the ticket made out correctly, and does the gate open?"
+    notes: [*pod, *nopw, *tok]
+    rel: [test-service-account-access, get-access-token, sync-keycloak-client-secret, deploy-java-service-client, diagnose-oidc]
+
+  test-service-account-access:
+    p: Test what a program may and may not do - the service account reads products, but neither stock nor administration data.
+    a: ["client=java-service-client|name|Client (service account)", "api=java-api-server|k8sname|Service of the API", *realm, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set base = http://${api}.${NS}.svc.${DOMAIN}:8080
+      set app = http://${client}.${NS}.svc.${DOMAIN}:8080
+      report "Service account access test"
+      field "Client" "${client}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "Keycloak issues an access token for the client" ok "" 10 "No token. Run test-client-credentials for the details." "test-client-credentials" fn tk_token_client_to ${TMP}/sa.token ${realm} ${client} ${NS} ${NS} ${from-pod}
+      if ok fn tk_jwt_claim ${TMP}/sa.token iss
+        check "It may read products (200)" eq 200 15 "The service account should have the role service-reader." "describe-keycloak-client decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/products ${TMP}/sa.token ${max-time}
+        check "It may NOT read the stock (403)" eq 403 15 "200 means the service account has more rights than intended (role user or developer)." "describe-keycloak-client decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/inventory ${TMP}/sa.token ${max-time}
+        check "It may NOT read administration data (403)" eq 403 15 "200 means the service account has the role admin. Remove it." "describe-keycloak-client decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/admin/status ${TMP}/sa.token ${max-time}
+      else
+        skip "API calls with the token" "no token was issued"
+      end
+      if ok kn get deployment ${client} -o name
+        check "The application ${client} reaches the API with its own token (200)" eq 200 15 "502 = Keycloak or the API refused, 504 = no answer. Call /call/products yourself or read the logs for the report." "get-java-application-logs get-java-application-status" fn tk_pod_http ${NS} ${from-pod} GET ${app}/call/products "" 30
+        check "The application is refused where it has no right (reported as 502)" eq 502 15 "200 means the API allowed a call the service account should not be able to make." "get-java-application-logs" fn tk_pod_http ${NS} ${from-pod} GET ${app}/call/inventory "" 30
+      else
+        skip "Application ${client}" "not deployed in this namespace (deploy-java-service-client)"
+      end
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: [*pod, *nopw, "Least privilege: a program gets exactly the roles it needs. The service account of the demonstration has service-reader only."]
+    rel: [test-client-credentials, test-role-access, test-api-authorization, deploy-java-service-client]
+
+  test-oidc-login:
+    p: Sign one demonstration user in like a browser does and check the tokens Keycloak returns.
+    a: ["user=user1|name|Demonstration user (admin, developer, user1, viewer)", "client=java-web-client|enum:java-web-client,java-admin|Sign-in client", *realm, *frompod]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "OpenID Connect sign-in test"
+      field "User" "${user}"
+      field "Client" "${client}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "The sign-in works (Authorization Code flow with PKCE) and returns an ID token" ok "" 10 "The sign-in did not complete. The message above says at which step: no login form (client or redirect address), refused (password, disabled user), or no answer (Keycloak not reachable)." "check-oidc-redirect get-keycloak-user diagnose-sso" fn tk_token_user_to ${TMP}/login.id ${realm} ${client} ${NS} ${user} ${NS} ${from-pod} id
+      if ok fn tk_jwt_claim ${TMP}/login.id iss
+        check "The ID token comes from the expected issuer" eq https://${CFG.KEYCLOAK_HOST}/realms/${realm} 8 "Another issuer than the applications expect: they would refuse the sign-in." "check-oidc-issuer" fn tk_jwt_claim ${TMP}/login.id iss
+        check "The ID token is made out to the client (aud)" match '(^|[^A-Za-z0-9-])${client}([^A-Za-z0-9-]|$)' 8 "The audience of an ID token must be the client that asked." "decode-jwt" fn tk_jwt_claim ${TMP}/login.id aud
+        check "It names the user (preferred_username)" eq ${user} 8 "Unexpected user name in the token." "decode-jwt" fn tk_jwt_claim ${TMP}/login.id preferred_username
+        check "It carries the user's roles (claim roles)" nonempty "" 8 "No roles claim: the applications cannot tell what the user may do. The realm needs the 'roles' mapper for this client." "create-keycloak-protocol-mapper upgrade-keycloak-realm" fn tk_jwt_claim ${TMP}/login.id roles
+        show "Roles" fn tk_jwt_claim ${TMP}/login.id roles
+        show "Groups" fn tk_jwt_claim ${TMP}/login.id groups
+      else
+        skip "Token checks" "the sign-in did not return a token"
+      end
+      endreport
+    ex: ["--namespace demo", "--namespace demo --user admin --client java-admin", "--namespace demo --user viewer --output json"]
+    noauto_ex: true
+    notes: [*pod, *nopw, *flow, *tok, "The redirect address is never opened: the test only reads the one-time code Keycloak attaches to it and swaps it for tokens."]
+    rel: [test-sso-login, get-access-token, check-oidc-redirect, export-demo-user-credentials, diagnose-sso]
+
+  test-sso-login:
+    p: Test the whole sign-in journey - public page, redirect to Keycloak, sign-in, and a call to the API with the user's token.
+    a: ["user=user1|name|Demonstration user to sign in", *realm, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set web = http://java-web-client.${NS}.svc.${DOMAIN}:8080
+      set api = http://java-api-server.${NS}.svc.${DOMAIN}:8080
+      set auth = https://${CFG.KEYCLOAK_HOST}/realms/${realm}/protocol/openid-connect/auth
+      report "Single sign-on test"
+      field "User" "${user}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      if ok kn get deployment java-home -o name
+        check "1. The public home page needs no sign-in (200)" eq 200 15 "The home page must be reachable for everybody." "test-public-home get-java-application-status" fn tk_pod_http ${NS} ${from-pod} GET http://java-home.${NS}.svc.${DOMAIN}:8080/ "" ${max-time}
+      else
+        skip "1. The public home page" "java-home is not deployed"
+      end
+      check "2. A protected page of the web application redirects instead of showing content" match '^30[0-9] .*/oauth2/authorization/keycloak$' 15 "A protected page answered without a redirect to the sign-in address. 200 would mean it is not protected." "test-protected-page get-java-application-status" fn tk_pod_location ${NS} ${from-pod} ${web}/profile ${max-time}
+      check "3. The browser is sent to Keycloak (public address, code flow, PKCE)" match '^30[0-9] ${auth}[?].*code_challenge_method=S256' 8 "The redirect does not go to Keycloak's public authorization address with a PKCE challenge." "check-oidc-redirect check-oidc-issuer" fn tk_pod_location ${NS} ${from-pod} ${web}/oauth2/authorization/keycloak ${max-time}
+      check "4.-6. The user signs in at Keycloak and the code is swapped for tokens" ok "" 10 "The sign-in did not complete; the message above names the step." "test-oidc-login check-oidc-redirect diagnose-sso" fn tk_token_user_to ${TMP}/sso.token ${realm} java-web-client ${NS} ${user} ${NS} ${from-pod} access
+      if ok fn tk_jwt_claim ${TMP}/sso.token iss
+        check "8.-9. The API accepts the user's access token (GET /api/security/identity: 200)" eq 200 15 "401 = the API does not accept the token (issuer, audience, keys)." "test-java-api check-oidc-audience check-jwks diagnose-401" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/security/identity ${TMP}/sso.token ${max-time}
+        check "11. Business permissions hold: the token is refused for administration data unless the user is an administrator" match '^(200|403)$' 15 "Unexpected status for /api/admin/status." "test-role-access" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/admin/status ${TMP}/sso.token ${max-time}
+        check "12. The same user can sign in to the second application (java-admin) with the same Keycloak account" ok "" 10 "The sign-in through client java-admin did not complete." "test-oidc-login check-oidc-redirect" fn tk_token_user_to ${TMP}/sso2.token ${realm} java-admin ${NS} ${user} ${NS} ${from-pod} id
+      else
+        skip "8.-12. Calls with the user's token" "the sign-in did not return a token"
+      end
+      infoline "Not covered by this test (needs a real browser): step 7, the session cookie of the web application, and step 12 WITHOUT typing the password again (the browser reuses Keycloak's session cookie). Do it by hand as described in docs/22-Single-Sign-On.md, or run the browser test in tests/e2e."
+      endreport
+    ex: ["--namespace demo", "--namespace demo --user admin", "--namespace demo --from-pod tk-mesh-test --output json"]
+    noauto_ex: true
+    x: "A new student walks the whole way once: reads the notice board in the hall (public page), knocks at the classroom (protected page), is sent to the front office, signs in there, comes back with a hall pass, and uses the pass in the library next door (the API)."
+    notes: [*pod, *nopw, *flow, *tok, "The numbers are the steps of the sign-in journey in docs/22-Single-Sign-On.md.", "Step 10 (Istio workload policies) is tested by test-authorization-policy and verify-mtls."]
+    rel: [test-oidc-login, test-sso-logout, test-role-access, test-public-home, test-protected-page, check-oidc-redirect, diagnose-sso, generate-sso-report]
+
+  test-sso-logout:
+    p: Test that a logout really ends the Keycloak session - afterwards the refresh token is refused.
+    a: ["user=user1|name|Demonstration user to sign in and out", "client=java-web-client|enum:java-web-client,java-admin|Sign-in client", *realm, *frompod]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set kns = ${CFG.KEYCLOAK_NAMESPACE}
+      report "Single logout test"
+      field "User" "${user}"
+      field "Client" "${client}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "Keycloak publishes a logout address (end_session_endpoint)" nonempty "" 8 "Without it applications cannot end the Keycloak session." "check-oidc-discovery" fn tk_kc ${kns} oidc ${realm} end_session_endpoint
+      check "The applications are allowed to send the browser back after logout (post-logout address registered)" nonempty "" 8 "No post-logout redirect address is registered for the client: Keycloak shows its own page after logout instead of returning to the application." "describe-keycloak-client upgrade-keycloak-realm" fn tk_kc ${kns} get clients -r ${realm} -q clientId=${client} --fields attributes
+      check "Sign in, log out at Keycloak, try the refresh token again: it is refused" ok "" 8 "After the logout the session was still usable, or the sign-in or logout request failed (see the message above)." "get-keycloak-sessions logout-keycloak-user diagnose-sso" fn tk_sso_logout_check ${realm} ${client} ${NS} ${user} ${NS} ${from-pod}
+      infoline "What logout ends: (1) the session in the application (its cookie), (2) the single sign-on session in Keycloak. java-web-client and java-admin end both: POST /logout, then a redirect to Keycloak's logout address. An access token that was already issued stays valid until it expires (a few minutes) - keep token lifetimes short."
+      endreport
+    ex: ["--namespace demo", "--namespace demo --user admin --client java-admin --output json"]
+    noauto_ex: true
+    notes: [*pod, *nopw, *flow, "The test uses Keycloak's logout endpoint with the refresh token, as an application's back channel would. The browser part (cookies, redirect back to the application) needs a browser: see docs/22-Single-Sign-On.md and tests/e2e."]
+    rel: [test-sso-login, test-session-expiration, get-keycloak-sessions, logout-keycloak-user, check-oidc-discovery]
+
+  test-session-expiration:
+    p: Show every clock of a sign-in (session and token lifetimes) and check that they are sensible and that old tokens are refused.
+    a: [*realm, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set kns = ${CFG.KEYCLOAK_NAMESPACE}
+      set api = http://java-api-server.${NS}.svc.${DOMAIN}:8080
+      report "Session expiration"
+      show "Keycloak: access token lifetime (seconds)" fn tk_kc ${kns} get realms/${realm} --fields accessTokenLifespan
+      show "Keycloak: single sign-on session ends after idle time (seconds)" fn tk_kc ${kns} get realms/${realm} --fields ssoSessionIdleTimeout
+      show "Keycloak: single sign-on session ends at the latest after (seconds)" fn tk_kc ${kns} get realms/${realm} --fields ssoSessionMaxLifespan
+      evidence "Applications: session ends after idle time (deployment: APP_SESSION_TIMEOUT; none = the default, 30m for java-web-client and 15m for java-admin)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "APP_SESSION_TIMEOUT"}}{{$n}}: {{.value}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' deployments
+      wcheck "Access tokens live 15 minutes or less" match 'accessTokenLifespan[^0-9]*([0-9]|[0-9][0-9]|[1-8][0-9][0-9]|900)([^0-9]|$)' 8 "Long-lived access tokens stay usable long after a logout or a role change. A few minutes is usual; the applications renew them with the refresh token." "update-keycloak-realm" fn tk_kc ${kns} get realms/${realm} --fields accessTokenLifespan
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      render-to ${TMP}/expired.token @expired-token
+      check "The API refuses a token that is not valid any more (401)" eq 401 15 "The API accepted a token it must refuse." "test-java-api diagnose-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/products ${TMP}/expired.token ${max-time}
+      check "A page of the web application without a session redirects to sign-in" match '^30[0-9] ' 15 "A protected page answered without a session." "test-protected-page" fn tk_pod_location ${NS} ${from-pod} http://java-web-client.${NS}.svc.${DOMAIN}:8080/session ${max-time}
+      infoline "Waiting for a real session to run out takes as long as the timeout. To watch it: set APP_SESSION_TIMEOUT=2m on java-web-client, sign in with a browser and wait - a warning appears, then the next click leads to the start page with the notice 'Your session has ended'."
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    x: "Three clocks run after you sign in. The classroom forgets you when you sit still too long (application session). The hall pass has a time printed on it (access token). And the front office closes your file at the end of the day (single sign-on session). This script reads all three clocks."
+    notes: [*pod, "The 'expired' token used here is the fixed text of an unsigned, outdated token; it is not a secret and no real token.", "Rule of thumb: access token minutes, application session tens of minutes, single sign-on session hours."]
+    rel: [test-sso-logout, test-sso-login, get-keycloak-sessions, update-keycloak-realm]
+
+  test-api-authentication:
+    p: Test that the API tells callers apart - no token, a forged token, an outdated token and a real token.
+    a: ["api=java-api-server|k8sname|Service of the API", "path=/api/products|path-abs|Protected path to call", *realm, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set url = http://${api}.${NS}.svc.${DOMAIN}:8080${path}
+      report "API authentication test"
+      field "Request" "GET ${url}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      render-to ${TMP}/forged.token @forged-token
+      render-to ${TMP}/expired.token @expired-token
+      check "Without a token: refused (401, or 403 from a mesh policy)" match '^(401|403)$' 15 "The API answered without a token. 000 = no answer at all." "get-java-application-status get-authorization-policies" fn tk_pod_http ${NS} ${from-pod} GET ${url} "" ${max-time}
+      check "The answer without a token is not a redirect to a login page" nomatch '^30[0-9]' 15 "An API must answer 401 or 403. A redirect to an HTML login page breaks API clients; the API is probably behind a browser sign-in (Option B) by mistake." "get-authorization-policies get-virtual-services" fn tk_pod_location ${NS} ${from-pod} ${url} ${max-time}
+      check "With a forged token: refused (401)" eq 401 15 "A made-up token was not refused with 401." "check-jwks diagnose-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${url} ${TMP}/forged.token ${max-time}
+      check "With an outdated, unsigned token: refused (401)" eq 401 15 "An invalid token was not refused with 401." "diagnose-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${url} ${TMP}/expired.token ${max-time}
+      if ok kn get secret java-service-client-oidc -o name
+        check "Keycloak issues a real token (client java-service-client)" ok "" 10 "No token. Run test-client-credentials for the details." "test-client-credentials" fn tk_token_client_to ${TMP}/real.token ${realm} java-service-client ${NS} ${NS} ${from-pod}
+        if ok fn tk_jwt_claim ${TMP}/real.token iss
+          check "With the real token: accepted (not 401)" nomatch '^(401|000)$' 15 "The API refused a genuine token: issuer, audience or keys do not match." "check-oidc-issuer check-oidc-audience check-jwks diagnose-401" fn tk_pod_http ${NS} ${from-pod} GET ${url} ${TMP}/real.token ${max-time}
+        end
+      else
+        skip "With a real token" "Secret java-service-client-oidc is missing (configure-sso)"
+      end
+      endreport
+    ex: ["--namespace demo", "--namespace demo --path /api/inventory", "--namespace demo --from-pod tk-mesh-test --output json"]
+    noauto_ex: true
+    x: "Authentication answers one question: who are you? The guard is tested with four visitors: one with no badge, one with a badge drawn by hand, one with last year's badge, and one with a real badge. Only the last may be let in - what he may do inside is the next question (authorization)."
+    notes: [*pod, *nopw, "401 = 'I do not know who you are' (no or invalid token). 403 = 'I know you, but you may not do this'.", "The forged and the outdated token are fixed texts, not secrets."]
+    rel: [test-api-authorization, test-java-api, test-jwt-authentication, check-jwks, diagnose-401]
+
+  test-api-authorization:
+    p: Test that the API gives one user exactly the rights of the user's roles - reading, stock, and administration data.
+    a:
+      - "user=user1|name|Demonstration user to sign in"
+      - "expect-products=200|enum:200,403|Expected status of GET /api/products"
+      - "expect-inventory=200|enum:200,403|Expected status of GET /api/inventory"
+      - "expect-admin=403|enum:200,403|Expected status of GET /api/admin/status"
+      - *realm
+      - *frompod
+      - *maxtime
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set api = http://java-api-server.${NS}.svc.${DOMAIN}:8080
+      report "API authorization test"
+      field "User" "${user}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "The user signs in and receives an access token" ok "" 10 "The sign-in did not complete; the message above names the step." "test-oidc-login diagnose-sso" fn tk_token_user_to ${TMP}/authz.token ${realm} java-web-client ${NS} ${user} ${NS} ${from-pod} access
+      if ok fn tk_jwt_claim ${TMP}/authz.token iss
+        show "Roles in the token" fn tk_jwt_claim ${TMP}/authz.token roles
+        check "GET /api/products answers ${expect-products} (roles viewer, user, developer, admin may read)" eq ${expect-products} 15 "Unexpected status. 401 = the token is not accepted at all." "decode-jwt get-keycloak-user" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/products ${TMP}/authz.token ${max-time}
+        check "GET /api/inventory answers ${expect-inventory} (roles user, developer, admin)" eq ${expect-inventory} 15 "Unexpected status." "decode-jwt get-keycloak-user" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/inventory ${TMP}/authz.token ${max-time}
+        check "GET /api/admin/status answers ${expect-admin} (role admin only)" eq ${expect-admin} 15 "Unexpected status." "decode-jwt get-keycloak-user" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/admin/status ${TMP}/authz.token ${max-time}
+      else
+        skip "API calls" "the sign-in did not return a token"
+      end
+      endreport
+    ex:
+      - "--namespace demo"
+      - "--namespace demo --user viewer --expect-inventory 403"
+      - "--namespace demo --user admin --expect-admin 200"
+    noauto_ex: true
+    notes: [*pod, *nopw, *flow, "Only read requests are sent: the test changes no data.", "test-role-access runs this comparison for all four demonstration users at once."]
+    rel: [test-role-access, test-api-authentication, test-authorization-policy, get-keycloak-user, diagnose-403]
+
+  test-role-access:
+    p: Test the whole role table - sign in as admin, developer, user1 and viewer and compare what each may read with the design.
+    a: [*realm, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set api = http://java-api-server.${NS}.svc.${DOMAIN}:8080
+      report "Role-based access test"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "viewer signs in" ok "" 10 "The sign-in did not complete." "test-oidc-login" fn tk_token_user_to ${TMP}/viewer.token ${realm} java-web-client ${NS} viewer ${NS} ${from-pod} access
+      if ok fn tk_jwt_claim ${TMP}/viewer.token iss
+        check "viewer: products 200" eq 200 15 "The role viewer may read products." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/products ${TMP}/viewer.token ${max-time}
+        check "viewer: stock 403" eq 403 15 "The role viewer may NOT read the stock." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/inventory ${TMP}/viewer.token ${max-time}
+        check "viewer: administration 403" eq 403 15 "Only admin may read administration data." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/admin/status ${TMP}/viewer.token ${max-time}
+      end
+      check "user1 signs in" ok "" 10 "The sign-in did not complete." "test-oidc-login" fn tk_token_user_to ${TMP}/user1.token ${realm} java-web-client ${NS} user1 ${NS} ${from-pod} access
+      if ok fn tk_jwt_claim ${TMP}/user1.token iss
+        check "user1: products 200" eq 200 15 "The role user may read products." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/products ${TMP}/user1.token ${max-time}
+        check "user1: stock 200" eq 200 15 "The role user may read the stock." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/inventory ${TMP}/user1.token ${max-time}
+        check "user1: administration 403" eq 403 15 "Only admin may read administration data." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/admin/status ${TMP}/user1.token ${max-time}
+      end
+      check "developer signs in" ok "" 10 "The sign-in did not complete." "test-oidc-login" fn tk_token_user_to ${TMP}/developer.token ${realm} java-web-client ${NS} developer ${NS} ${from-pod} access
+      if ok fn tk_jwt_claim ${TMP}/developer.token iss
+        check "developer: products 200" eq 200 15 "The role developer may read products." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/products ${TMP}/developer.token ${max-time}
+        check "developer: stock 200" eq 200 15 "The role developer may read the stock." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/inventory ${TMP}/developer.token ${max-time}
+        check "developer: administration 403" eq 403 15 "Only admin may read administration data." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/admin/status ${TMP}/developer.token ${max-time}
+      end
+      check "admin signs in" ok "" 10 "The sign-in did not complete." "test-oidc-login" fn tk_token_user_to ${TMP}/admin.token ${realm} java-web-client ${NS} admin ${NS} ${from-pod} access
+      if ok fn tk_jwt_claim ${TMP}/admin.token iss
+        check "admin: products 200" eq 200 15 "The administrator may read products (explicit mapping in the API)." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/products ${TMP}/admin.token ${max-time}
+        check "admin: stock 200" eq 200 15 "The administrator may read the stock." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/inventory ${TMP}/admin.token ${max-time}
+        check "admin: administration 200" eq 200 15 "The administrator may read administration data." "decode-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${api}/api/admin/status ${TMP}/admin.token ${max-time}
+      end
+      if ok kn get deployment java-admin -o name
+        check "java-admin sends visitors without a session to the sign-in" match '^30[0-9] ' 15 "The administration application showed a protected page without a session." "get-java-application-status" fn tk_pod_location ${NS} ${from-pod} http://java-admin.${NS}.svc.${DOMAIN}:8080/dashboard ${max-time}
+      else
+        skip "java-admin" "not deployed in this namespace"
+      end
+      infoline "Writing is not tested here (it would change data): developer may create and update products, only admin may delete. The unit tests of java-api-server cover those rules (test-java-project --name java-api-server)."
+      endreport
+    ex: ["--namespace demo", "--namespace demo --from-pod tk-mesh-test", "--namespace demo --output html --output-file ./reports/role-access.html"]
+    noauto_ex: true
+    x: "Four students with four different passes try the same three doors: the classroom, the store room and the staff room. The list on the wall says who may enter where. This test checks every door for every pass against that list."
+    notes: [*pod, *nopw, *flow, *tok, "Expected table: products - everybody; stock - user, developer, admin; administration - admin only."]
+    rel: [test-api-authorization, test-sso-login, test-service-account-access, get-keycloak-user, diagnose-403]
+
+  test-public-home:
+    p: Test that the public home page and its assets need no sign-in, and that nothing else is served there.
+    a: ["service=java-home|k8sname|Service of the home page", *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set base = http://${service}.${NS}.svc.${DOMAIN}:8080
+      report "Public home page test"
+      field "Address" "${base}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "The home page is public (200)" eq 200 15 "000 = no answer; 403 = a mesh policy does not allow the caller (inside a mesh only the gateway may call the home page: test through the gateway with test-gateway-route)." "get-java-application-status get-authorization-policies" fn tk_pod_http ${NS} ${from-pod} GET ${base}/ "" ${max-time}
+      check "The home page does not redirect to a login" nomatch '^30[0-9]' 15 "The public page must not ask for a sign-in." "get-authorization-policies" fn tk_pod_location ${NS} ${from-pod} ${base}/ ${max-time}
+      check "Its style sheet is public (200)" eq 200 15 "A public page needs its assets to be public too." "" fn tk_pod_http ${NS} ${from-pod} GET ${base}/css/toolkit.css "" ${max-time}
+      check "Its script is public (200)" eq 200 15 "A public page needs its assets to be public too." "" fn tk_pod_http ${NS} ${from-pod} GET ${base}/js/toolkit.js "" ${max-time}
+      check "Anything else is refused (403)" eq 403 15 "Only the page and its assets should exist." "" fn tk_pod_http ${NS} ${from-pod} GET ${base}/internal/settings "" ${max-time}
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: [*pod, "Through the gateway test the same page with test-gateway-route --host HOME_HOST.", "Public on purpose: the home page, its style sheet, script and icon. Health checks are on the management port and never pass the gateway."]
+    rel: [test-protected-page, test-sso-login, deploy-java-home, test-gateway-route]
+
+  test-protected-page:
+    p: Test that a protected page is not shown without sign-in - the visitor is redirected to the sign-in instead.
+    a:
+      - "service=java-web-client|k8sname|Service of the application (direct test inside the cluster)"
+      - "path=/profile|path-abs|Protected path"
+      - "host|host|Test through the gateway instead: public host name (needs --address and usually --cacert on a test cluster)"
+      - *frompod
+      - *maxtime
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set url = http://${service}.${NS}.svc.${DOMAIN}:8080${path}
+      if host
+        set url = http://${CFG.ISTIO_GATEWAY_SERVICE}.${CFG.ISTIO_GATEWAY_NAMESPACE}.svc.${DOMAIN}${path}
+      end
+      report "Protected page test"
+      field "Request" "GET ${url}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      if host
+        infoline "Through the gateway Service with the host name ${host} is tested by test-gateway-route --host ${host} --path ${path} --expect-status 302. This check asks the gateway Service directly and can only see whether it answers."
+      end
+      check "Without a session the page is NOT shown (no 200)" nomatch '^200 ' 15 "The page answered with content although nobody is signed in: it is not protected." "get-java-application-status get-authorization-policies" fn tk_pod_location ${NS} ${from-pod} ${url} ${max-time}
+      check "The visitor is redirected to a sign-in (30x)" match '^30[0-9] ' 15 "No redirect. 000 = no answer, 401 or 403 = refused without offering a sign-in (right for an API, wrong for a web page)." "check-oidc-redirect diagnose-sso" fn tk_pod_location ${NS} ${from-pod} ${url} ${max-time}
+      show "Status and redirect target" fn tk_pod_location ${NS} ${from-pod} ${url} ${max-time}
+      endreport
+    ex: ["--namespace demo", "--namespace demo --service java-admin --path /dashboard", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: [*pod, "Option A (the application signs users in): the redirect goes to /oauth2/authorization/keycloak of the application. Option B (sign-in at the gateway): the redirect goes to /oauth2/start of OAuth2 Proxy.", "A web PAGE redirects to the sign-in; an API answers 401 or 403. Mixing the two up is the most common SSO mistake."]
+    rel: [test-public-home, test-sso-login, check-oidc-redirect, configure-gateway-authentication, test-gateway-route]
+
+  generate-sso-report:
+    p: Write one report about single sign-on - Keycloak addresses, issuer, keys, redirects, client credentials and the role table.
+    a: ["output-dir=./reports/sso|path|Folder for the report files (created when missing)", "skip-logins!|Leave out the tests that sign users in (faster; needed when the demonstration users were removed)", *realm, *frompod]
+    op: read
+    fmt: text
+    b: |
+      sh: mkdir -p "$OPT_OUTPUT_DIR" || tk_die 2 "Cannot create the folder: $OPT_OUTPUT_DIR"
+      ps: if (-not (Test-Path -LiteralPath $global:TkOpt['output-dir'])) { [void](New-Item -ItemType Directory -Force -Path $global:TkOpt['output-dir']) }
+      set failed = ""
+      trycall check-oidc-discovery --namespace ${NS} --realm ${realm} --output html --output-file ${output-dir}/01-discovery.html
+      if RC != 0
+        set failed = "${failed} discovery"
+      end
+      trycall check-oidc-issuer --namespace ${NS} --realm ${realm} --output html --output-file ${output-dir}/02-issuer.html
+      if RC != 0
+        set failed = "${failed} issuer"
+      end
+      trycall check-jwks --namespace ${NS} --realm ${realm} --from-pod ${from-pod} --output html --output-file ${output-dir}/03-keys.html
+      if RC != 0
+        set failed = "${failed} keys"
+      end
+      trycall check-oidc-redirect --namespace ${NS} --realm ${realm} --from-pod ${from-pod} --output html --output-file ${output-dir}/04-redirect.html
+      if RC != 0
+        set failed = "${failed} redirect"
+      end
+      trycall test-api-authentication --namespace ${NS} --realm ${realm} --from-pod ${from-pod} --output html --output-file ${output-dir}/05-api-authentication.html
+      if RC != 0
+        set failed = "${failed} api-authentication"
+      end
+      trycall test-client-credentials --namespace ${NS} --realm ${realm} --from-pod ${from-pod} --output html --output-file ${output-dir}/06-client-credentials.html
+      if RC != 0
+        set failed = "${failed} client-credentials"
+      end
+      if !skip-logins
+        trycall test-sso-login --namespace ${NS} --realm ${realm} --from-pod ${from-pod} --output html --output-file ${output-dir}/07-sign-in.html
+        if RC != 0
+          set failed = "${failed} sign-in"
+        end
+        trycall test-role-access --namespace ${NS} --realm ${realm} --from-pod ${from-pod} --output html --output-file ${output-dir}/08-role-access.html
+        if RC != 0
+          set failed = "${failed} role-access"
+        end
+        trycall test-sso-logout --namespace ${NS} --realm ${realm} --from-pod ${from-pod} --output html --output-file ${output-dir}/09-logout.html
+        if RC != 0
+          set failed = "${failed} logout"
+        end
+      end
+      say "Reports written to ${output-dir} (one HTML file per check)."
+      if failed
+        fail 19 "These checks reported problems:${failed}. Open the matching files for the details."
+      end
+      note "All checks passed."
+    ex: ["--namespace demo", "--namespace demo --output-dir ./reports/sso-2026-01 --skip-logins"]
+    noauto_ex: true
+    notes: [*pod, *nopw, "Each file is the output of one script of this category; run that script alone for a closer look.", "Exit code 19 means at least one check reported a problem; all reports are written anyway.", "The reports contain no passwords, client secrets or tokens."]
+    rel: [test-sso-login, test-role-access, check-oidc-discovery, generate-keycloak-report, generate-full-platform-report, diagnose-sso]

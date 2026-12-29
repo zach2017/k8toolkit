@@ -1,0 +1,33 @@
+# "helm test" pod: the gateway Service answers on its HTTP port (any status).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-test-gateway
+  labels:
+    {{- include "istio-gateway-config.labels" . | nindent 4 }}
+    tk.toolkit/test-pod: "true"
+    sidecar.istio.io/inject: "false"
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: curl
+      image: curlimages/curl:8.24.0
+      # Any HTTP answer (a redirect or 404 included) proves the listener is up.
+      command: ["curl", "--silent", "--show-error", "--max-time", "10", "--output", "/dev/null",
+                "--header", "Host: {{ index .Values.hosts 0 }}", "http://istio-ingressgateway.{{ .Release.Namespace }}.svc:{{ .Values.http.port }}/"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}

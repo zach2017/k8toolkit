@@ -1,0 +1,270 @@
+category: 39-backup
+title: Backup
+concept: backup
+doc: docs/31-Backup-and-Restore.md
+about: |
+  Save the configuration of a namespace (or a part of it) into a folder that
+  can be restored later - into the same place, another namespace or another
+  cluster.
+
+  Two very different things are called "backup":
+    1. MANIFEST backups - the Kubernetes objects: Deployments, Services,
+       ConfigMaps, routing rules, policies. Small text files. This is what
+       most scripts here make.
+    2. DATA backups - what applications have stored: the rows in a database,
+       the files in a volume. Manifests do not contain them. Use
+       backup-keycloak-database, backup-postgresql and backup-persistent-data.
+  You need both to rebuild a system.
+
+  What every manifest backup contains: a time stamp, the source cluster and
+  namespace, an inventory, a list of what each workload depends on, the
+  objects cleaned of cluster-generated fields, and SHA-256 checksums.
+
+  Secrets: by default only their NAMES and key names are recorded - never the
+  values. With --include-secrets the values are stored too, encrypted with a
+  passphrase (AES-256). The passphrase comes from a protected file or a hidden
+  prompt, never from the command line. Without it the Secrets cannot be read
+  back, so keep it somewhere safe and separate from the backup.
+
+  A backup folder is created with owner-only permissions. Treat it as
+  internal even without secret values: ConfigMaps and manifests describe your
+  system.
+docs:
+  - https://kubernetes.io/docs/concepts/cluster-administration/manage-deployment/
+  - https://kubernetes.io/docs/concepts/storage/volume-snapshots/
+  - https://helm.sh/docs/helm/helm_get_values/
+
+x-args:
+  outdir: &outdir "output-dir=./backups|path|Folder in which the backup folder is created"
+  selector: &selector "selector|str|Only objects with these labels, for example app.kubernetes.io/name=shop"
+  incl: &incl "include-secrets!|Also store the VALUES of Secrets - encrypted with a passphrase"
+  pwfile: &pwfile "passphrase-file|file|File that holds the passphrase for --include-secrets (default: ask without showing it)"
+  n:
+    names: &names "Secret values are not saved unless you add --include-secrets; then they are encrypted (AES-256, key derived from your passphrase with PBKDF2) and the passphrase is needed for a restore."
+    clean: &clean "Cluster-generated fields (uid, resourceVersion, status, the namespace, cluster IP addresses ...) are removed, so the files can be applied elsewhere. Objects owned by a controller, such as the HPA that KEDA creates, are left out."
+    nodata: &nodata "This saves configuration, not data. Database content and files in volumes need their own backup (backup-keycloak-database, backup-postgresql, backup-persistent-data)."
+    never: &never "A backup never overwrites an older one: each run makes a new folder with a time stamp."
+    jq: &jq "Needs jq on this computer (Linux, macOS and Windows alike); openssl as well for --include-secrets."
+
+tpl:
+  snapshot: |
+    apiVersion: snapshot.storage.k8s.io/v1
+    kind: VolumeSnapshot
+    metadata:
+      name: %{snapname}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        tk.toolkit/backup-of: %{pvc}
+    spec:
+      volumeSnapshotClassName: %{snapshot-class}
+      source:
+        persistentVolumeClaimName: %{pvc}
+
+tasks:
+  backup-namespace:
+    p: Back up the configuration of a whole namespace - workloads, Services, ConfigMaps, RBAC, Istio, KEDA, monitoring and certificate objects.
+    a: [*outdir, *selector, *incl, *pwfile]
+    op: read
+    b: |
+      backup-run ${output-dir}/namespace-${NS}-${STAMP} "namespace ${NS}" core,istio,keda,monitoring,certs ${selector} "" auto
+    ex: ["--namespace demo", "--namespace demo --include-secrets --passphrase-file ./secrets/backup-passphrase.txt", "--namespace demo --selector app.kubernetes.io/part-of=k8s-platform-toolkit --output-dir /mnt/backups"]
+    noauto_ex: true
+    x: "A manifest backup is a photo of the shop's floor plan and price list - enough to set the same shop up again, but it does not contain the goods on the shelves (the data)."
+    notes: [*names, *clean, *nodata, *never, "Helm releases are saved as the objects they created. To reinstall with Helm instead, also run backup-helm-release for each release.", *jq]
+    rel: [validate-backup, restore-namespace, backup-helm-release, backup-keycloak-database, backup-persistent-data, verify-restore]
+
+  backup-application:
+    p: Back up everything that belongs to one application - every object that carries its name label.
+    a: ["name+|k8sname|Application name (the value of the label app.kubernetes.io/name)", *outdir, *incl, *pwfile]
+    op: read
+    b: |
+      backup-run ${output-dir}/application-${name}-${NS}-${STAMP} "application ${name}" core,istio,keda,monitoring app.kubernetes.io/name=${name} "" auto
+    ex: ["--namespace demo --name java-api-server"]
+    noauto_ex: true
+    notes: ["Objects are chosen by the label app.kubernetes.io/name=NAME, which the toolkit's charts put on everything they create. Objects without that label (a shared ConfigMap, a routing rule from another chart) are not included: dependencies.tsv tells you what else the workload needs.", *names, *clean, *nodata, *jq]
+    rel: [backup-namespace, backup-deployment, backup-helm-release, restore-application, validate-backup]
+
+  backup-persistent-data:
+    p: Take volume snapshots of PersistentVolumeClaims - only when the cluster's storage supports snapshots; otherwise explain what to do instead.
+    a: ["pvc|k8sname|Claim to snapshot (default: every claim in the namespace)", "snapshot-class|k8sname|VolumeSnapshotClass to use (default: found automatically when there is exactly one for the driver)"]
+    op: change
+    b: |
+      let? claims = tpl '{{range .items}}{{.metadata.name}}{{"\n"}}{{end}}' persistentvolumeclaims
+      if !claims
+        fail 6 "No PersistentVolumeClaim in namespace ${NS}: there is no volume data to back up."
+      end
+      if pvc
+        if !ok kn get persistentvolumeclaim ${pvc} -o name
+          fail 6 "PersistentVolumeClaim ${pvc} was not found in namespace ${NS}."
+        end
+        set claims = ${pvc}
+      end
+      note "Volume data and manifests are different things: this script deals with the DATA inside volumes."
+      if !ok k get customresourcedefinition volumesnapshots.snapshot.storage.k8s.io -o name
+        note "This cluster has no volume snapshot support (the VolumeSnapshot CRDs are not installed)."
+        note "Kind and Docker Desktop use simple local storage that cannot take snapshots."
+        note "What to do instead:"
+        note "  - Databases: take a logical dump (backup-keycloak-database, backup-postgresql). That is the reliable way anyway."
+        note "  - Files: copy them out of the pod while the application is stopped (kubectl cp), or use a backup tool such as Velero."
+        fail 16 "Volume snapshots are not supported by this cluster. Nothing was done."
+      end
+      let? classes = ctpl '{{range .items}}{{.metadata.name}}{{"\n"}}{{end}}' volumesnapshotclasses.snapshot.storage.k8s.io
+      if !classes
+        fail 16 "The snapshot CRDs exist, but there is no VolumeSnapshotClass: the storage driver of this cluster is not set up for snapshots. Nothing was done."
+      end
+      if !snapshot-class
+        let n = count ctpl '{{range .items}}{{.metadata.name}}{{"\n"}}{{end}}' volumesnapshotclasses.snapshot.storage.k8s.io
+        if n != 1
+          fail 2 "There are ${n} VolumeSnapshotClasses. Choose one with --snapshot-class: ${classes}"
+        end
+        set snapshot-class = ${classes}
+      end
+      warn "A snapshot of a volume that is in use is only 'crash-consistent': like pulling the plug. For a database, prefer a dump, or stop the application first."
+      each claims
+        set pvc = ${_}
+        set snapname = backup-${_}-${STAMPLOWER}
+        apply @snapshot
+      end
+      if !dry-run
+        note "Requested. Snapshots are ready when READYTOUSE is true: kubectl get volumesnapshots --namespace ${NS}"
+        note "Cloud snapshots cost money until you delete them (delete the VolumeSnapshot object)."
+      end
+    ex: ["--namespace database --dry-run", "--namespace database --pvc data-postgresql-0 --snapshot-class csi-azuredisk-vsc"]
+    noauto_ex: true
+    notes:
+      - "Snapshot support is discovered first; nothing is attempted on storage that cannot do it."
+      - "On Azure AKS the disk CSI driver supports snapshots; each snapshot is an Azure resource that is billed until it is deleted."
+      - "A snapshot lives in the same storage system as the volume. It protects against mistakes, not against losing the storage account or the cluster's region."
+      - "Restoring: create a new PersistentVolumeClaim with dataSource pointing at the VolumeSnapshot (see docs/31-Backup-and-Restore.md). The toolkit does not do this automatically, because it replaces live data."
+    rel: [backup-keycloak-database, backup-postgresql, get-persistent-volume-claims, get-storage-classes, backup-namespace]
+
+  backup-helm-release:
+    p: Save what is needed to reinstall a Helm release - chart name and version, and the values it was installed with.
+    a: ["release+|k8sname|Helm release name", *outdir, "include-secrets!|Also store the unmasked values - encrypted with a passphrase", *pwfile]
+    op: read
+    b: |
+      backup-helm ${output-dir}/helm-${release}-${NS}-${STAMP} ${release}
+    ex: ["--namespace demo --release java-api-server", "--namespace identity --release keycloak --include-secrets --passphrase-file ./secrets/backup-passphrase.txt"]
+    noauto_ex: true
+    deps: [helm, jq]
+    notes:
+      - "Saved: helm/RELEASE/release.json (chart, chart version, application version, revision) and the user-supplied values."
+      - "Values whose key looks like a password, token or key are replaced by *** in the readable copy. If anything was masked, a restore needs the encrypted copy (--include-secrets) or your own values file."
+      - "The toolkit's own charts keep passwords out of values (they reference Secrets), so their values are saved complete."
+      - "Helm does not record where a chart came from. A restore asks you for the chart (a folder, or REPOSITORY/CHART)."
+      - *never
+    rel: [restore-helm-release, get-helm-release-values, backup-namespace, validate-backup]
+
+  backup-keycloak-realm:
+    p: Export a Keycloak realm's configuration (settings, clients without secrets, roles, groups) into the backup folder.
+    a: ["realm=@CFG:KEYCLOAK_REALM|str|Realm to export", "output-dir=./backups/keycloak|path|Folder for the export files", "include-users!|Also export the user list (names and attributes, never passwords)"]
+    op: read
+    nskey: KEYCLOAK_NAMESPACE
+    fmt: text
+    b: |
+      call export-keycloak-realm --namespace ${NS} --realm ${realm} --output-dir ${output-dir}/realm-${realm}-${STAMP} ?include-users:--include-users [--context=${CTX}]
+      note "This is a configuration export. Users' passwords, sessions and client secrets are NOT in it: they live in the database (backup-keycloak-database) and in Kubernetes Secrets."
+    ex: ["", "--realm demorealm --include-users"]
+    noauto_ex: true
+    notes: ["Client secrets are replaced by ********** by Keycloak itself. After a restore, set them again from the Kubernetes Secrets (sync-keycloak-client-secret).", "For a complete, restorable copy of Keycloak - users, credentials, sessions - back up its database."]
+    rel: [export-keycloak-realm, backup-keycloak-database, restore-keycloak-realm, backup-keycloak]
+
+  backup-keycloak-database:
+    p: Dump Keycloak's PostgreSQL database into a local file - the complete, restorable state of Keycloak.
+    a: ["database=@CFG:POSTGRES_DATABASE|str|Database name", "output-dir=./backups/keycloak|path|Folder for the dump file"]
+    op: read
+    nskey: POSTGRES_NAMESPACE
+    fmt: text
+    b: |
+      call backup-postgresql --namespace ${NS} --database ${database} --output-dir ${output-dir} [--context=${CTX}]
+      warn "The dump contains password hashes, client secrets and personal data of every user. Store it encrypted and restrict who can read it."
+    ex: ["", "--output-dir /mnt/backups/keycloak"]
+    noauto_ex: true
+    notes: ["This is a DATA backup (pg_dump, custom format), not a manifest backup. Restore it with restore-keycloak-database.", "The dump is taken while Keycloak runs; pg_dump gives a consistent picture of one moment.", "The file is written with owner-only permissions. The toolkit does not encrypt it: use your organisation's encrypted storage."]
+    rel: [backup-postgresql, restore-keycloak-database, backup-keycloak-realm, backup-keycloak]
+
+  validate-backup:
+    p: Check a backup folder - all files present and unchanged (checksums), readable, and what it contains.
+    a: ["backup-dir+|path|Backup folder to check"]
+    op: read
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Backup validation"
+      field "Backup folder" "${backup-dir}"
+      check "The backup is complete and unchanged" empty "" 8 "The backup failed its integrity check. Do not restore from it without understanding why." "backup-namespace" fn tk_backup_validate ${backup-dir}
+      evidence "What it contains" fn tk_backup_summary ${backup-dir}
+      endreport
+    ex: ["--backup-dir ./backups/namespace-demo-20261228T180000Z", "--backup-dir ./backups/namespace-demo-20261228T180000Z --output json"]
+    noauto_ex: true
+    deps: [jq]
+    notes: ["Checksums prove that the files are the ones the backup wrote; they do not prove who wrote them. Keep backups where only trusted people can change them.", "The only real proof of a backup is a restore: try one into a scratch namespace (restore-namespace --namespace scratch ...).", "No cluster is needed for this check."]
+    rel: [backup-namespace, restore-namespace, verify-restore]
+
+families:
+  - rows:
+      - {what: deployment, opt: deployment, kind: "40:deployments.apps", title: "one Deployment", argd: "Deployment to back up", ex1: "grocery-api"}
+      - {what: service, opt: service, kind: "30:services", title: "one Service", argd: "Service to back up", ex1: "grocery-api"}
+    tasks:
+      "backup-<<what>>":
+        p: "Back up <<title>> as a portable manifest."
+        a: ["<<opt>>+|k8sname|<<argd>>", *outdir]
+        op: read
+        b: |
+          backup-run ${output-dir}/<<what>>-${<<opt>>}-${NS}-${STAMP} "<<what>> ${<<opt>>}" <<kind>> "" ${<<opt>>} none
+        ex: ["--namespace demo --<<opt>> <<ex1>>", "--namespace demo --<<opt>> <<ex1>> --output-dir /mnt/backups"]
+        noauto_ex: true
+        notes: [*clean, "dependencies.tsv in the backup lists the ConfigMaps, Secrets, volumes and service account a workload needs; they are NOT included here. Use backup-application or backup-namespace for the whole set.", *never, *jq]
+        rel: ["restore-<<what>>", backup-application, backup-namespace, validate-backup]
+  - rows:
+      - {what: configmaps, groups: "20:configmaps", sec: none, title: "the ConfigMaps of a namespace", tip: "ConfigMaps are meant for non-secret settings, but people do put passwords in them. Review before you share a backup."}
+      - {what: istio-configuration, groups: istio, sec: none, title: "the Istio configuration of a namespace (gateways, routes, destination rules, security policies, telemetry)", tip: "Mesh-wide objects live in the Istio root namespace (istio-system): back that namespace up as well. Gateway objects live in the gateway's namespace (istio-ingress)."}
+      - {what: keda-configuration, groups: keda, sec: none, title: "the KEDA configuration of a namespace (ScaledObjects, ScaledJobs, TriggerAuthentications)", tip: "TriggerAuthentications only point at Secrets; the Secrets themselves are not included (backup-secrets)."}
+    tasks:
+      "backup-<<what>>":
+        p: "Back up <<title>>."
+        a: [*outdir, *selector]
+        op: read
+        b: |
+          backup-run ${output-dir}/<<what>>-${NS}-${STAMP} "<<what>> of ${NS}" <<groups>> ${selector} "" <<sec>>
+        ex: ["--namespace demo"]
+        noauto_ex: true
+        notes: ["<<tip>>", *clean, *never, *jq]
+        rel: ["restore-<<what>>", backup-namespace, validate-backup]
+  - rows:
+      - {x: 1}
+    tasks:
+      backup-secrets:
+        p: Record which Secrets a namespace has (names and key names) - and, only on request, their values in encrypted form.
+        a: [*outdir, *selector, *incl, *pwfile]
+        op: read
+        b: |
+          backup-run ${output-dir}/secrets-${NS}-${STAMP} "secrets of ${NS}" none ${selector} "" auto
+        ex: ["--namespace demo", "--namespace demo --include-secrets --passphrase-file ./secrets/backup-passphrase.txt"]
+        noauto_ex: true
+        x: "By default this writes down which keys exist, not the keys themselves - like a list of who has a locker, without the combinations."
+        notes:
+          - *names
+          - "Plain-text secret values never touch the disk: they go from the cluster through memory straight into the encrypted file."
+          - "Helm's own release records and service-account tokens are left out: they belong to the cluster, not to your application."
+          - "Better than backing Secrets up: keep them in a secret manager (Azure Key Vault with External Secrets) and recreate them from there."
+          - "Lose the passphrase and the values are gone. Store it separately from the backup."
+          - *jq
+        rel: [restore-secrets, backup-namespace, validate-backup, get-secrets]
+      backup-rbac:
+        p: Back up the access rules of a namespace - ServiceAccounts, Roles and RoleBindings (and labelled ClusterRoles on request).
+        a: [*outdir, *selector, "include-cluster-rbac!|Also save ClusterRoles and ClusterRoleBindings that match --selector"]
+        op: read
+        b: |
+          if include-cluster-rbac
+            if !selector
+              fail 2 "--include-cluster-rbac needs --selector: a cluster has hundreds of built-in ClusterRoles that must not be copied around. Label your own and select them."
+            end
+            backup-run ${output-dir}/rbac-${NS}-${STAMP} "rbac of ${NS} with cluster roles" clusterrbac,rbac ${selector} "" none
+          else
+            backup-run ${output-dir}/rbac-${NS}-${STAMP} "rbac of ${NS}" rbac ${selector} "" none
+          end
+        ex: ["--namespace demo", "--namespace demo --include-cluster-rbac --selector app.kubernetes.io/managed-by=k8s-platform-toolkit"]
+        noauto_ex: true
+        notes: ["The 'default' service account is left out; every namespace gets its own.", "A RoleBinding can name users and groups of YOUR identity system; in another cluster those names may mean other people. Review before restoring elsewhere.", *clean, *never, *jq]
+        rel: [restore-rbac, backup-namespace, get-role-bindings, validate-backup]

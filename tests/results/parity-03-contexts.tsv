@@ -1,0 +1,7 @@
+get-current-context	03-contexts	local	0	0	OK	ok
+list-contexts	03-contexts	local	0	0	OK	ok
+describe-context	03-contexts	local	0	0	OK	ok
+switch-context	03-contexts	local	-	-	SKIPPED-RUN	ok
+validate-context	03-contexts	read-only	0	0	OK	ok
+backup-kubeconfig	03-contexts	local	0	0	OK	ok
+list-clusters	03-contexts	local	0	0	OK	ok

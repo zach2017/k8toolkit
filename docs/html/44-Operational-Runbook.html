@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Operational Runbook - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="operational-runbook">Operational Runbook</h1>
+<blockquote>
+<p>The routine work of running the platform: daily checks, weekly
+checks, and what to do for the usual requests.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>A runbook is the list of things an operator does regularly, and the
+steps for the requests that come again and again: restart this, scale
+that, a certificate is about to expire, a user cannot log in.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Routine work that lives in one person's head stops when that person
+is on holiday. Written down, anyone on the team can do it the same
+way.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><strong>Every day:</strong> is the cluster healthy, is anything
+failing, did anything restart? <strong>Every week:</strong>
+certificates, versions, capacity, backups. <strong>On request:</strong>
+the standard changes below, each with a preview first.</p>
+<p>Reports can be written as Markdown or HTML and kept as a record: what
+the platform looked like before and after a change.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A report is like the end-of-term summary for the principal: the
+important facts on one page.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Troubleshooting flow</strong></p>
+<figure><img src="img/troubleshooting-flow.png" alt="Diagram: Troubleshooting flow"><figcaption>Troubleshooting flow</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> and <code>helm</code>; rights that fit your
+role (reading for the checks, more for the changes).</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Daily: <code>get-cluster-health</code>,
+<code>get-recent-errors</code>, <code>get-unhealthy-pods</code>.</li>
+<li>Weekly: <code>check-certificate-expiration</code>,
+<code>check-version-compatibility</code>,
+<code>get-cluster-capacity</code>, <code>validate-backup</code> on the
+newest backup.</li>
+<li>Restart safely: <code>restart-deployment</code>. Scale:
+<code>scale-deployment</code>. Roll back:
+<code>rollback-deployment</code> or
+<code>rollback-helm-release</code>.</li>
+<li>Node maintenance: <code>cordon-node</code>, <code>drain-node</code>,
+later <code>uncordon-node</code>.</li>
+<li>A user cannot sign in: <code>get-keycloak-user</code>,
+<code>get-keycloak-events</code>.</li>
+<li>Keep a record: <code>generate-full-platform-report</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>DEFAULT_TIMEOUT</code></td>
+<td><code>300</code></td>
+<td>How long change scripts wait for a rollout.</td>
+</tr>
+<tr class="even">
+<td><code>OUTPUT_FORMAT</code></td>
+<td><code>table</code></td>
+<td>Default output format of reports.</td>
+</tr>
+<tr class="odd">
+<td><code>PROTECTED_CONTEXTS</code></td>
+<td><code>*prod*,*production*</code></td>
+<td>Contexts in which destructive scripts refuse to run.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check the health endpoints of the API server, the nodes and the core
+add-ons</td>
+<td><code>./scripts/02-cluster/get-cluster-health.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-health.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show what went wrong recently in a namespace (warning events,
+containers in error states, failed pods, restarts)</td>
+<td><code>./scripts/09-errors/get-recent-errors.sh --namespace demo</code></td>
+<td><code>scripts\09-errors\get-recent-errors.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List pods that are not healthy (not Running or Succeeded, or Running
+but not Ready)</td>
+<td><code>./scripts/07-pods/get-unhealthy-pods.sh --namespace demo</code></td>
+<td><code>scripts\07-pods\get-unhealthy-pods.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Check every TLS certificate of a namespace for expiry - TLS Secrets
+and cert-manager Certificates</td>
+<td><code>./scripts/38-certificates/check-certificate-expiration.sh --namespace istio-ingress</code></td>
+<td><code>scripts\38-certificates\check-certificate-expiration.bat --namespace istio-ingress</code></td>
+</tr>
+<tr class="odd">
+<td>List CPU, memory and pod capacity of every node, and what is left
+for workloads</td>
+<td><code>./scripts/02-cluster/get-cluster-capacity.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-capacity.bat</code></td>
+</tr>
+<tr class="even">
+<td>Restart every pod of a Deployment one after another (rolling
+restart)</td>
+<td><code>./scripts/06-deployments/restart-deployment.sh --namespace demo --name grocery-api</code></td>
+<td><code>scripts\06-deployments\restart-deployment.bat --namespace demo --name grocery-api</code></td>
+</tr>
+<tr class="odd">
+<td>Set the number of replicas of a Deployment</td>
+<td><code>./scripts/06-deployments/scale-deployment.sh --namespace demo --name grocery-api --replicas 3</code></td>
+<td><code>scripts\06-deployments\scale-deployment.bat --namespace demo --name grocery-api --replicas 3</code></td>
+</tr>
+<tr class="even">
+<td>Return a Deployment to its previous revision (or to a chosen
+one)</td>
+<td><code>./scripts/06-deployments/rollback-deployment.sh --namespace demo --name grocery-api</code></td>
+<td><code>scripts\06-deployments\rollback-deployment.bat --namespace demo --name grocery-api</code></td>
+</tr>
+<tr class="odd">
+<td>Safely move pods off a node for maintenance, respecting
+PodDisruptionBudgets</td>
+<td><code>./scripts/05-nodes/drain-node.sh --node worker-1 --dry-run</code></td>
+<td><code>scripts\05-nodes\drain-node.bat --node worker-1 --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>List the latest stored sign-in events of a realm (logins, failed
+logins, token errors)</td>
+<td><code>./scripts/25-keycloak-realms/get-keycloak-events.sh</code></td>
+<td><code>scripts\25-keycloak-realms\get-keycloak-events.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Replace the value of one key of a Secret with a new value from a
+file, a hidden prompt or a random generator</td>
+<td><code>./scripts/14-secrets/rotate-secret.sh --namespace demo --name demo-credentials --key password --value-file ./secrets/new-password.txt</code></td>
+<td><code>scripts\14-secrets\rotate-secret.bat --namespace demo --name demo-credentials --key password --value-file .\secrets/new-password.txt</code></td>
+</tr>
+<tr class="even">
+<td>Write the complete set of reports as HTML pages with an index -
+cluster, namespace, network, storage, security, Istio, mutual TLS,
+Keycloak and KEDA</td>
+<td><code>./scripts/44-reporting/generate-full-platform-report.sh --namespace demo</code></td>
+<td><code>scripts\44-reporting\generate-full-platform-report.bat --namespace demo</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="get-cluster-health"><code>get-cluster-health</code></h3>
+<p>Check the health endpoints of the API server, the nodes and the core
+add-ons.</p>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof. This script reads the current cluster parts and
+shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/readyz</code></li>
+<li><code>kubectl get --raw=/livez</code></li>
+<li><code>kubectl get nodes -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get apiservices -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployments --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-health.sh --output json</code></li>
+</ul>
+<h3 id="get-recent-errors"><code>get-recent-errors</code></h3>
+<p>Show what went wrong recently in a namespace (warning events,
+containers in error states, failed pods, restarts).</p>
+<p>Errors are the incident reports of the store: something went wrong
+and somebody wrote down what they saw. This script reads the current
+errors and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get events --field-selector=type=Warning --sort-by=.lastTimestamp -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/09-errors/get-recent-errors.sh --namespace demo --since 2h --output json</code></li>
+</ul>
+<h3 id="get-unhealthy-pods"><code>get-unhealthy-pods</code></h3>
+<p>List pods that are not healthy (not Running or Succeeded, or Running
+but not Ready).</p>
+<p>A pod is like one employee at a workstation: the place where the work
+actually happens. This script reads the current pods and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/07-pods/get-unhealthy-pods.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="check-certificate-expiration"><code>check-certificate-expiration</code></h3>
+<p>Check every TLS certificate of a namespace for expiry - TLS Secrets
+and cert-manager Certificates.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script inspects the
+certificates and tells you PASS or FAIL for each thing it looked at. It
+only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition certificates.cert-manager.io -o name</code></li>
+<li><code>kubectl get certificates.cert-manager.io -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/check-certificate-expiration.sh --namespace demo --min-days 60 --output json</code></li>
+</ul>
+<h3 id="get-cluster-capacity"><code>get-cluster-capacity</code></h3>
+<p>List CPU, memory and pod capacity of every node, and what is left for
+workloads.</p>
+<p>A node is like one work area of the store with its own counters and
+power outlets; employees (pods) are placed on it. This script reads the
+current nodes and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get nodes [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-capacity.sh --output json</code></li>
+</ul>
+<h3 id="restart-deployment"><code>restart-deployment</code></h3>
+<p>Restart every pod of a Deployment one after another (rolling
+restart).</p>
+<p>A Deployment is like the staffing plan for one counter: it says how
+many employees should be working and which uniform (image) they wear.
+This script replaces the running copies one at a time with fresh
+ones.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl rollout restart deployment/&lt;name&gt;</code></li>
+<li><code>kubectl rollout status deployment/&lt;name&gt; --timeout=&lt;timeout&gt;s</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/06-deployments/restart-deployment.sh --namespace demo --name grocery-api --dry-run</code></li>
+</ul>
+<h3 id="scale-deployment"><code>scale-deployment</code></h3>
+<p>Set the number of replicas of a Deployment.</p>
+<p>A Deployment is like the staffing plan for one counter: it says how
+many employees should be working and which uniform (image) they wear.
+This script changes how many copies are running.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get horizontalpodautoscalers -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get scaledobject.keda.sh &lt;name&gt; -o name</code></li>
+<li><code>kubectl scale deployment/&lt;name&gt; --replicas=&lt;replicas&gt; (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl rollout status deployment/&lt;name&gt; --timeout=&lt;timeout&gt;s</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/06-deployments/scale-deployment.sh --namespace demo --name grocery-api --replicas 3 --dry-run</code></li>
+</ul>
+<h3 id="rollback-deployment"><code>rollback-deployment</code></h3>
+<p>Return a Deployment to its previous revision (or to a chosen
+one).</p>
+<p>A Deployment is like the staffing plan for one counter: it says how
+many employees should be working and which uniform (image) they wear.
+This script goes back to an earlier version of the deployments.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl rollout undo deployment/&lt;name&gt; [--to-revision=&lt;to-revision&gt;] (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl rollout status deployment/&lt;name&gt; --timeout=&lt;timeout&gt;s</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/06-deployments/rollback-deployment.sh --namespace demo --name grocery-api --dry-run</code></li>
+</ul>
+<h3 id="drain-node"><code>drain-node</code></h3>
+<p>Safely move pods off a node for maintenance, respecting
+PodDisruptionBudgets.</p>
+<p>A node is like one work area of the store. Draining it politely asks
+everyone working there to move to another area so the floor can be
+repaired. A staffing rule (a PodDisruptionBudget) can say 'never fewer
+than two cashiers at once'; the drain obeys such rules and waits instead
+of breaking them. Notes left on a desk (emptyDir data) do not move with
+the person.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get node &lt;node&gt; -o name</code></li>
+<li><code>kubectl get pods --all-namespaces --field-selector=spec.nodeName=&lt;node&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get poddisruptionbudgets --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl drain &lt;node&gt; [--ignore-daemonsets] [--delete-emptydir-data] [--force] [--grace-period=&lt;grace-period&gt;] --timeout=&lt;timeout&gt;s (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/05-nodes/drain-node.sh --node worker-1 --timeout 10m --yes</code></li>
+</ul>
+<h3 id="get-keycloak-events"><code>get-keycloak-events</code></h3>
+<p>List the latest stored sign-in events of a realm (logins, failed
+logins, token errors).</p>
+<p>Events are the visitor log of the ID office: who came to which
+counter, when, and who was turned away and why.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/get-keycloak-events.sh --limit 100 --output json</code></li>
+</ul>
+<h3 id="rotate-secret"><code>rotate-secret</code></h3>
+<p>Replace the value of one key of a Secret with a new value from a
+file, a hidden prompt or a random generator.</p>
+<p>Rotating a secret is changing the lock on the drawer: you put in a
+new key and take the old one out of use. Remember that everyone who used
+the old key - the application, the database - must be given the new one,
+or they are locked out.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret &lt;name&gt; -o name</code></li>
+<li><code>kubectl get secret &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/secret-patch.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/14-secrets/rotate-secret.sh --namespace demo --name demo-credentials --key api-key --generate 40 --dry-run</code></li>
+</ul>
+<h3
+id="generate-full-platform-report"><code>generate-full-platform-report</code></h3>
+<p>Write the complete set of reports as HTML pages with an index -
+cluster, namespace, network, storage, security, Istio, mutual TLS,
+Keycloak and KEDA.</p>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page. This script collects information about
+the reports and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>mkdir -p &lt;dir&gt;</code></li>
+<li><code>toolkit script: generate-cluster-health-report --output html --output-file &lt;dir&gt;/cluster-health.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-namespace-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/namespace.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-error-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/errors.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-network-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/network.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-storage-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/storage.html [--context=&lt;ctx&gt;]</code></li>
+<li>... and 5 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/44-reporting/generate-full-platform-report.sh --namespace demo --output-dir /tmp/reports</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-cluster-health</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-recent-errors</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-unhealthy-pods</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, READY,
+STATUS, RESTARTS, NODE, IP, AGE. With --output json, yaml, csv, markdown
+or html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>check-certificate-expiration</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-cluster-capacity</code></td>
+<td>A table with one row per item. Columns: NODE, CPU, CPU-ALLOCATABLE,
+MEMORY, MEMORY-ALLOCATABLE, PODS, EPHEMERAL-STORAGE. With --output json,
+yaml, csv, markdown or html the same rows are printed in that
+format.</td>
+</tr>
+<tr class="even">
+<td><code>restart-deployment</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>scale-deployment</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>rollback-deployment</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>drain-node</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>get-keycloak-events</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>rotate-secret</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>generate-full-platform-report</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/02-cluster/get-cluster-health.sh</code> - Check the
+health endpoints of the API server, the nodes and the core add-ons.</li>
+<li><code>./scripts/09-errors/get-recent-errors.sh --namespace demo</code>
+- Show what went wrong recently in a namespace (warning events,
+containers in error states, failed pods, restarts).</li>
+<li><code>./scripts/44-reporting/generate-cluster-health-report.sh --output-file ./reports/cluster-health.md</code>
+- Write a health report of the whole cluster - nodes, system components,
+workloads and warnings.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Making a change without a record.</td>
+<td>Save a report before and after:
+<code>--output html --output-file</code>.</td>
+</tr>
+<tr class="even">
+<td>Draining a node by force.</td>
+<td><code>drain-node</code> respects PodDisruptionBudgets and does not
+delete local data. If it stops, read why.</td>
+</tr>
+<tr class="odd">
+<td>Restarting Keycloak at peak time.</td>
+<td>Sessions may be lost. Plan it, and run more than one replica.</td>
+</tr>
+<tr class="even">
+<td>Fixing by hand what a chart owns.</td>
+<td>Change the values and upgrade, so that the fix survives.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Something broke after a change.</td>
+<td><code>rollback-helm-release</code></td>
+</tr>
+<tr class="even">
+<td>A node misbehaves.</td>
+<td><code>diagnose-node</code></td>
+</tr>
+<tr class="odd">
+<td>Users report errors.</td>
+<td><code>get-recent-errors</code></td>
+</tr>
+<tr class="even">
+<td>A user cannot sign in.</td>
+<td><code>diagnose-sso</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Every change script prints the target context and namespace first.
+Read them.</li>
+<li>Use your own account, so that the audit log shows who did what.</li>
+<li>Rotate secrets and certificates on a schedule, not only after an
+incident.</li>
+<li>Draining never bypasses PodDisruptionBudgets automatically.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Routine checks leave nothing behind. Reports are files where you
+saved them.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#auditing-and-events">https://www.keycloak.org/docs/latest/server_admin/#auditing-and-events</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment">https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/components/">https://kubernetes.io/docs/concepts/overview/components/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-cluster/">https://kubernetes.io/docs/tasks/debug/debug-cluster/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/using-api/health-checks/">https://kubernetes.io/docs/reference/using-api/health-checks/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-application/">https://kubernetes.io/docs/tasks/debug/debug-application/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_events/">https://kubernetes.io/docs/reference/kubectl/generated/kubectl_events/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/pods/">https://kubernetes.io/docs/concepts/workloads/pods/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/">https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/">https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="45-Hands-On-Labs.html">Hands-On Labs</a> - Back to the
+<a href="README.html">list of guides</a>.</p>
+</body>
+</html>

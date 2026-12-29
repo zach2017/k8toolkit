@@ -1,0 +1,10 @@
+run-basic-demo	46-demos	change	-	-	SKIPPED-RUN	ok
+run-istio-demo	46-demos	change	-	-	SKIPPED-RUN	ok
+run-keycloak-demo	46-demos	change	-	-	SKIPPED-RUN	ok
+run-sso-demo	46-demos	change	-	-	SKIPPED-RUN	ok
+run-mtls-demo	46-demos	change	-	-	SKIPPED-RUN	ok
+run-keda-demo	46-demos	change	-	-	SKIPPED-RUN	ok
+run-monitoring-demo	46-demos	change	-	-	SKIPPED-RUN	ok
+run-complete-demo	46-demos	change	-	-	SKIPPED-RUN	ok
+verify-complete-demo	46-demos	read-only	15	15	OK	ok
+cleanup-complete-demo	46-demos	destructive	-	-	SKIPPED-RUN	ok

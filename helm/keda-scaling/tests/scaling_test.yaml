@@ -1,0 +1,50 @@
+suite: scaling
+templates:
+  - templates/scaledobjects.yaml
+values:
+  - values-test.yaml
+tests:
+  - it: scales the API between its limits and names the Deployment
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.scaleTargetRef.name
+          value: java-api-server
+      - equal:
+          path: spec.minReplicaCount
+          value: 1
+      - equal:
+          path: spec.maxReplicaCount
+          value: 5
+  - it: has a fallback so that a broken metric source does not mean guessing
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.fallback.replicas
+          value: 2
+  - it: fills the Prometheus address and namespace into the trigger
+    documentIndex: 0
+    release:
+      namespace: demo
+    asserts:
+      - equal:
+          path: spec.triggers[0].metadata.serverAddress
+          value: http://prometheus-operated.monitoring.svc.cluster.local:9090
+      - matchRegex:
+          path: spec.triggers[0].metadata.query
+          pattern: destination_workload_namespace="demo"
+  - it: reads trigger credentials from a Secret
+    documentIndex: 1
+    asserts:
+      - isKind:
+          of: TriggerAuthentication
+      - equal:
+          path: spec.secretTargetRef[0].name
+          value: rabbitmq-connection
+  - it: refuses two ScaledObjects for one workload
+    set:
+      scaledObjects:
+        - {name: a, target: {name: java-api-server}, maxReplicas: 3, triggers: [{type: cpu, metricType: Utilization, metadata: {value: "70"}}]}
+        - {name: b, target: {name: java-api-server}, maxReplicas: 3, triggers: [{type: cpu, metricType: Utilization, metadata: {value: "70"}}]}
+    asserts:
+      - failedTemplate: {}

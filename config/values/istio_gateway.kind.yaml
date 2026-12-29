@@ -1,0 +1,20 @@
+# Kind has no cloud load balancer. A NodePort Service works on every Kind
+# cluster; reach it with port-forward-ingress-gateway, or through host ports
+# when the cluster was created with extraPortMappings to 30080 / 30443.
+service:
+  type: NodePort
+  ports:
+    - name: status-port
+      port: 15021
+      protocol: TCP
+      targetPort: 15021
+    - name: http2
+      port: 80
+      protocol: TCP
+      targetPort: 80
+      nodePort: 30080
+    - name: https
+      port: 443
+      protocol: TCP
+      targetPort: 443
+      nodePort: 30443

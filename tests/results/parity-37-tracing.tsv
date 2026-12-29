@@ -1,0 +1,11 @@
+install-jaeger	37-tracing	change	-	-	SKIPPED-RUN	ok
+uninstall-jaeger	37-tracing	destructive	0	0	OK	ok
+get-jaeger-status	37-tracing	read-only	15	15	OK	ok
+port-forward-jaeger	37-tracing	local	-	-	SKIPPED-RUN	ok
+install-opentelemetry	37-tracing	change	-	-	SKIPPED-RUN	ok
+uninstall-opentelemetry	37-tracing	destructive	0	0	OK	ok
+get-opentelemetry-status	37-tracing	read-only	15	15	OK	ok
+enable-istio-tracing	37-tracing	change	0	0	OK	ok
+disable-istio-tracing	37-tracing	change	0	0	OK	ok
+configure-java-tracing	37-tracing	change	0	0	OK	ok
+check-distributed-tracing	37-tracing	read-only	15	15	OK	ok

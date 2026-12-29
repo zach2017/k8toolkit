@@ -1,0 +1,44 @@
+{{- if eq .Values.api "gateway-api" }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Values.gatewayName }}
+  labels:
+    {{- include "istio-gateway-config.labels" . | nindent 4 }}
+spec:
+  gatewayClassName: {{ .Values.gatewayClassName }}
+  listeners:
+    {{- range $i, $host := .Values.hosts }}
+    {{- if $.Values.http.enabled }}
+    - name: http-{{ $i }}
+      hostname: {{ $host | quote }}
+      port: {{ $.Values.http.port }}
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: {{ $.Values.allowedRoutes }}
+          {{- if eq $.Values.allowedRoutes "Selector" }}
+          selector:
+            {{- toYaml $.Values.allowedRoutesSelector | nindent 12 }}
+          {{- end }}
+    {{- end }}
+    {{- if $.Values.https.enabled }}
+    - name: https-{{ $i }}
+      hostname: {{ $host | quote }}
+      port: {{ $.Values.https.port }}
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: {{ $.Values.https.credentialName }}
+      allowedRoutes:
+        namespaces:
+          from: {{ $.Values.allowedRoutes }}
+          {{- if eq $.Values.allowedRoutes "Selector" }}
+          selector:
+            {{- toYaml $.Values.allowedRoutesSelector | nindent 12 }}
+          {{- end }}
+    {{- end }}
+    {{- end }}
+{{- end }}

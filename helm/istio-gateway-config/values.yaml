@@ -1,0 +1,57 @@
+# =============================================================================
+# istio-gateway-config - default values.
+# Install this release into the namespace of the ingress gateway pods
+# (istio-ingress, or aks-istio-ingress for the AKS add-on): the TLS Secret must
+# live next to the gateway pods.
+# =============================================================================
+nameOverride: ""
+
+# -- "istio": an Istio Gateway object (networking.istio.io).
+#    "gateway-api": a Kubernetes Gateway API Gateway (gateway.networking.k8s.io);
+#    Istio then creates and manages its own gateway Deployment for it.
+api: istio
+
+# -- Name of the Gateway object. Routes refer to it as NAMESPACE/NAME.
+gatewayName: demo-gateway
+
+# -- Labels of the gateway pods this configuration applies to (api: istio).
+#    AKS add-on: {istio: aks-istio-ingressgateway-external}
+selector:
+  istio: ingressgateway
+
+# -- GatewayClass to use (api: gateway-api).
+gatewayClassName: istio
+
+# -- Host names served by the gateway. No wildcard "*": list real names.
+hosts:
+  - home.demo.local
+  - app.demo.local
+  - api.demo.local
+  - admin.demo.local
+  - keycloak.demo.local
+
+http:
+  enabled: true
+  port: 80
+  # -- Answer plain HTTP with a redirect to HTTPS.
+  redirectToHttps: true
+
+https:
+  enabled: true
+  port: 443
+  # -- TLS Secret (keys tls.crt, tls.key) in the gateway namespace. Create it
+  #    with scripts/38-certificates/create-gateway-tls-secret.sh.
+  credentialName: demo-tls
+  minProtocolVersion: TLSV1_2
+
+# -- Hosts whose TLS is NOT ended at the gateway: the encrypted stream is
+#    passed to the backend untouched (used for application-managed mTLS).
+passthrough:
+  enabled: false
+  port: 443
+  hosts: []
+
+# -- Namespaces whose routes may attach to this gateway (api: gateway-api):
+#    "All", "Same" or "Selector" (then set allowedRoutesSelector).
+allowedRoutes: All
+allowedRoutesSelector: {}

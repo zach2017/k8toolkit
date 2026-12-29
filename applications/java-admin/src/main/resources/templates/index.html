@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Start')}"><title>Start</title></head>
+<body th:attr="data-session-seconds=${ui.sessionSeconds()}">
+<a class="skip" href="#main">Skip to the content</a>
+<header th:replace="~{fragments :: topbar('start')}"></header>
+<div th:replace="~{fragments :: sessionwarning}"></div>
+<main class="inner" id="main">
+  <div class="notice warn" th:if="${notice == 'expired'}">Your session has ended, so you were signed out here. Sign in again to continue.</div>
+  <div class="notice bad" th:if="${notice == 'failed'}">Signing in did not work. Try again. If it keeps failing, ask the operator to run
+    <code>diagnose-sso</code>.</div>
+
+  <h1>Administration</h1>
+  <p class="lead">These pages are for administrators: users with the role <span class="tag">admin</span> in Keycloak
+    (members of the group <em>administrators</em>).</p>
+
+  <div th:unless="${ui.signedIn()}">
+    <p><a class="btn" th:href="@{/dashboard}" href="/dashboard">Sign in as administrator</a></p>
+    <p class="muted">You sign in at Keycloak. If you are already signed in to another application of the demonstration,
+      you are not asked for your password again (single sign-on).</p>
+  </div>
+
+  <div th:if="${ui.signedIn() and ui.admin()}">
+    <div class="grid">
+      <section class="card"><h3>Health</h3><p>Are the applications running? What does the API report?</p>
+        <a class="btn secondary small" th:href="@{/dashboard}" href="/dashboard">Open</a></section>
+      <section class="card"><h3>Identity</h3><p>Who you are and what your token allows.</p>
+        <a class="btn secondary small" th:href="@{/identity}" href="/identity">Open</a></section>
+      <section class="card"><h3>Security events</h3><p>Sign-ins, sign-outs and refused attempts.</p>
+        <a class="btn secondary small" th:href="@{/events}" href="/events">Open</a></section>
+    </div>
+  </div>
+
+  <div class="notice bad" th:if="${ui.signedIn() and !ui.admin()}">
+    You are signed in as <strong th:text="${ui.username()}">user1</strong>, but you do not have the role admin.
+    The administration pages stay closed for you.
+  </div>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

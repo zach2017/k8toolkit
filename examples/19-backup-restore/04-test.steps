@@ -1,0 +1,12 @@
+# example: 19-backup-restore
+# step: 04-test
+# title: Test
+# about: Exercises the example "backup and restore" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+restore-namespace {NS} --backup-dir {LATEST:./backups/example-19} --if-exists skip --dry-run
+verify-restore {NS} --backup-dir {LATEST:./backups/example-19}

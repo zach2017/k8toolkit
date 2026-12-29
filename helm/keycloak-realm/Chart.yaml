@@ -1,0 +1,12 @@
+apiVersion: v2
+name: keycloak-realm
+description: Idempotent configuration of a Keycloak realm (roles, groups, clients, mappers, users) through a Job that uses the Keycloak admin CLI
+type: application
+version: 1.0.0
+appVersion: "26.8.4"
+kubeVersion: ">=1.30.0-0"
+keywords: [keycloak, realm, oidc, configuration]
+maintainers:
+  - name: Kubernetes Platform Toolkit
+annotations:
+  toolkit/category: identity

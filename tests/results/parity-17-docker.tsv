@@ -1,0 +1,15 @@
+get-docker-status	17-docker	local	4	4	OK	ok
+get-docker-version	17-docker	local	0	0	OK	ok
+get-docker-images	17-docker	local	1	1	OK	ok
+get-docker-containers	17-docker	local	1	1	OK	ok
+get-docker-networks	17-docker	local	1	1	OK	ok
+get-docker-disk-usage	17-docker	local	1	1	OK	ok
+build-docker-image	17-docker	local	1	1	OK	ok
+build-multiarch-image	17-docker	local	-	-	SKIPPED-RUN	ok
+tag-docker-image	17-docker	local	1	1	OK	ok
+push-docker-image	17-docker	local	-	-	SKIPPED-RUN	ok
+pull-docker-image	17-docker	local	-	-	SKIPPED-RUN	ok
+save-docker-image	17-docker	local	1	1	OK	ok
+load-docker-image	17-docker	local	2	2	OK	ok
+inspect-docker-image	17-docker	local	6	6	OK	ok
+get-image-digest	17-docker	local	-	-	SKIPPED-RUN	ok

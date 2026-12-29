@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Azure Cost Considerations - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="azure-cost-considerations">Azure Cost Considerations</h1>
+<blockquote>
+<p>What costs money on Azure when you run the demonstration, how to see
+it, and how not to leave it running.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>On Azure you pay for what exists, by the hour: virtual machines (the
+nodes), disks, public IP addresses, load balancers, the container
+registry, log storage. The demonstration can create several of
+these.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>A test cluster that is forgotten over a holiday can cost more than
+the whole project. Most surprise bills come from a few things that were
+created in seconds and never deleted.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The toolkit itself <strong>creates no Azure resources</strong>. But
+Kubernetes does, when you ask for certain objects: a Service of type
+LoadBalancer creates a public IP and load balancer rules; a
+PersistentVolumeClaim creates a managed disk; more replicas can make the
+cluster autoscaler add nodes.</p>
+<p>Scripts that may lead to charges say so in their help under SAFETY.
+The AKS scripts show what exists: node pools and their sizes, load
+balancers, public IPs, disks.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Your Azure account is like the head-office badge that lets you into
+the stores your company owns.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Your Azure account is like the district staff badge that lets you
+into the schools you work for.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Azure AKS networking</strong></p>
+<figure><img src="img/aks-networking.png" alt="Diagram: Azure AKS networking"><figcaption>Azure AKS networking</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Azure CLI, signed in, with read access to the resource group.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>See what you have: <code>get-aks-node-pools</code>,
+<code>get-aks-loadbalancers</code>,
+<code>get-aks-public-ips</code>.</li>
+<li>See the volumes: <code>get-persistent-volume-claims</code> and
+<code>get-aks-storage-classes</code>.</li>
+<li>Prefer the cheap way to reach a service:
+<code>port-forward-service</code> instead of a public load
+balancer.</li>
+<li>After testing: <code>cleanup-complete-demo</code>, then check again
+that load balancers and disks are gone.</li>
+<li>Stopping or deleting the cluster itself is done in Azure, by
+you.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>AZURE_SUBSCRIPTION_ID</code></td>
+<td><code>(empty)</code></td>
+<td>Subscription that is billed.</td>
+</tr>
+<tr class="even">
+<td><code>AZURE_RESOURCE_GROUP</code></td>
+<td><code>(empty)</code></td>
+<td>Resource group of the cluster.</td>
+</tr>
+<tr class="odd">
+<td><code>AZURE_AKS_CLUSTER</code></td>
+<td><code>(empty)</code></td>
+<td>Cluster name.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>List the node pools of an AKS cluster with size, count, autoscaling
+and version</td>
+<td><code>./scripts/19-azure-aks/get-aks-node-pools.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-node-pools.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="even">
+<td>Show how many nodes and pods each node pool can hold and how the
+cluster autoscaler is set</td>
+<td><code>./scripts/19-azure-aks/get-aks-node-pool-capacity.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-node-pool-capacity.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="odd">
+<td>List the Azure load balancers of an AKS cluster and the Kubernetes
+Services that use them</td>
+<td><code>./scripts/19-azure-aks/get-aks-loadbalancers.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-loadbalancers.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="even">
+<td>List the public IP addresses in the node resource group of an AKS
+cluster</td>
+<td><code>./scripts/19-azure-aks/get-aks-public-ips.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-public-ips.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="odd">
+<td>List the storage classes of an AKS cluster and explain the built-in
+Azure ones</td>
+<td><code>./scripts/19-azure-aks/get-aks-storage-classes.sh</code></td>
+<td><code>scripts\19-azure-aks\get-aks-storage-classes.bat</code></td>
+</tr>
+<tr class="even">
+<td>List PersistentVolumeClaims with status, bound volume, size and
+storage class</td>
+<td><code>./scripts/12-storage/get-persistent-volume-claims.sh --namespace demo</code></td>
+<td><code>scripts\12-storage\get-persistent-volume-claims.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Show whether managed Prometheus, Container insights and managed
+Grafana are connected to an AKS cluster</td>
+<td><code>./scripts/19-azure-aks/get-aks-monitoring-status.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-monitoring-status.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="even">
+<td>Produce one report about an AKS cluster (Azure settings, add-ons,
+identity, network and the view from kubectl)</td>
+<td><code>./scripts/19-azure-aks/generate-aks-report.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\generate-aks-report.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="get-aks-node-pools"><code>get-aks-node-pools</code></h3>
+<p>List the node pools of an AKS cluster with size, count, autoscaling
+and version.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks nodepool list --resource-group=&lt;resource-group&gt; --cluster-name=&lt;cluster&gt; --query [].{name:name,mode:mode,vmSize:vmSize,count:count,autoscale:enableAutoScaling,min:minCount,max:maxCount,version:orchestratorVersion,os:osSku,priority:scaleSetPriority,zones:availabilityZones,state:provisioningState}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-node-pools.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3
+id="get-aks-node-pool-capacity"><code>get-aks-node-pool-capacity</code></h3>
+<p>Show how many nodes and pods each node pool can hold and how the
+cluster autoscaler is set.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks nodepool list --resource-group=&lt;resource-group&gt; --cluster-name=&lt;cluster&gt; --query [].{name:name,vmSize:vmSize,nodes:count,minNodes:minCount,maxNodes:maxCount,autoscale:enableAutoScaling,maxPodsPerNode:maxPods,osDiskGB:osDiskSizeGb,zones:availabilityZones}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-node-pool-capacity.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3 id="get-aks-loadbalancers"><code>get-aks-loadbalancers</code></h3>
+<p>List the Azure load balancers of an AKS cluster and the Kubernetes
+Services that use them.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query nodeResourceGroup -o tsv</code></li>
+<li><code>az network lb list --resource-group=&lt;noderg&gt; --query [].[name,sku.name] -o tsv</code></li>
+<li><code>kubectl get services --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-loadbalancers.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3 id="get-aks-public-ips"><code>get-aks-public-ips</code></h3>
+<p>List the public IP addresses in the node resource group of an AKS
+cluster.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query nodeResourceGroup -o tsv</code></li>
+<li><code>az network public-ip list --resource-group=&lt;noderg&gt; --query [].{name:name,address:ipAddress,sku:sku.name,allocation:publicIPAllocationMethod,zones:zones,dnsName:dnsSettings.fqdn}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-public-ips.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3
+id="get-aks-storage-classes"><code>get-aks-storage-classes</code></h3>
+<p>List the storage classes of an AKS cluster and explain the built-in
+Azure ones.</p>
+<p>Persistent storage is like the stock room: what is put there is still
+there tomorrow, even when the staff changes. This script reads the
+current volumes and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get storageclasses -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-storage-classes.sh --output json</code></li>
+</ul>
+<h3
+id="get-persistent-volume-claims"><code>get-persistent-volume-claims</code></h3>
+<p>List PersistentVolumeClaims with status, bound volume, size and
+storage class.</p>
+<p>Persistent storage is like the stock room: what is put there is still
+there tomorrow, even when the staff changes. This script reads the
+current volumes and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get persistentvolumeclaims [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/12-storage/get-persistent-volume-claims.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="get-aks-monitoring-status"><code>get-aks-monitoring-status</code></h3>
+<p>Show whether managed Prometheus, Container insights and managed
+Grafana are connected to an AKS cluster.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query azureMonitorProfile.metrics.enabled -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query addonProfiles.omsagent.enabled -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query addonProfiles.omsagent.config.logAnalyticsWorkspaceResourceID -o tsv</code></li>
+<li><code>kubectl get daemonsets,deployments --namespace=kube-system --selector=rsName=ama-metrics -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get daemonsets,deployments --namespace=kube-system --selector=component=ama-logs-agent -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-monitoring-status.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3 id="generate-aks-report"><code>generate-aks-report</code></h3>
+<p>Produce one report about an AKS cluster (Azure settings, add-ons,
+identity, network and the view from kubectl).</p>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page. This script collects information about
+the reports and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az account show --query name -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query provisioningState -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query powerState.code -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query location -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query kubernetesVersion -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query sku.tier -o tsv</code></li>
+<li>... and 17 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/generate-aks-report.sh --resource-group rg-demo --cluster aks-demo --output html --output-file ./output/aks-report.html</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-aks-node-pools</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-aks-node-pool-capacity</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-aks-loadbalancers</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-aks-public-ips</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-aks-storage-classes</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-persistent-volume-claims</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, STATUS,
+VOLUME, REQUESTED, CAPACITY, ACCESS-MODES, STORAGECLASS, AGE. With
+--output json, yaml, csv, markdown or html the same rows are printed in
+that format.</td>
+</tr>
+<tr class="odd">
+<td><code>get-aks-monitoring-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>generate-aks-report</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/19-azure-aks/get-aks-loadbalancers.sh --resource-group rg-demo --cluster aks-demo</code>
+- List the Azure load balancers of an AKS cluster and the Kubernetes
+Services that use them.</li>
+<li><code>./scripts/19-azure-aks/get-aks-public-ips.sh --resource-group rg-demo --cluster aks-demo</code>
+- List the public IP addresses in the node resource group of an AKS
+cluster.</li>
+<li><code>./scripts/12-storage/get-persistent-volume-claims.sh --namespace demo</code>
+- List PersistentVolumeClaims with status, bound volume, size and
+storage class.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A LoadBalancer Service for every application.</td>
+<td>One gateway with one address serves all hosts.</td>
+</tr>
+<tr class="even">
+<td>Deleting the namespace and thinking the disks are gone.</td>
+<td>It depends on the reclaim policy of the storage class. Check
+<code>get-persistent-volumes</code>.</td>
+</tr>
+<tr class="odd">
+<td>Leaving monitoring add-ons collecting logs.</td>
+<td>Log storage is billed by volume. Look at
+<code>get-aks-monitoring-status</code>.</td>
+</tr>
+<tr class="even">
+<td>Large node sizes for a demonstration.</td>
+<td>The demonstration needs about 8 GB of memory in total. Two or three
+small nodes are enough.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>You do not know what is running.</td>
+<td><code>generate-aks-report</code></td>
+</tr>
+<tr class="even">
+<td>Public addresses are left over.</td>
+<td><code>get-aks-public-ips</code></td>
+</tr>
+<tr class="odd">
+<td>Disks are left over.</td>
+<td><code>get-persistent-volumes</code></td>
+</tr>
+<tr class="even">
+<td>The cluster grew by itself.</td>
+<td><code>get-aks-node-pool-status</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The toolkit never creates, resizes or deletes Azure infrastructure,
+and never changes subscriptions, identities or role assignments.</li>
+<li>A public IP is also a door. Fewer public addresses means lower cost
+and less to defend.</li>
+<li>Use budgets and alerts in Azure Cost Management; the toolkit does
+not replace them.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Azure prices change and depend on region and agreement: use the Azure
+pricing calculator for numbers. This guide names what is billed, not how
+much.</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo --dry-run</code>
+- Remove what the complete demonstration installed - by default only in
+the demonstration namespace.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets">https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/best-practices-cost">https://learn.microsoft.com/azure/aks/best-practices-cost</a></li>
+<li><a
+href="https://azure.microsoft.com/pricing/calculator/">https://azure.microsoft.com/pricing/calculator/</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/free-standard-pricing-tiers">https://learn.microsoft.com/azure/aks/free-standard-pricing-tiers</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/">https://learn.microsoft.com/azure/aks/</a></li>
+<li><a
+href="https://learn.microsoft.com/cli/azure/aks">https://learn.microsoft.com/cli/azure/aks</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/concepts-identity">https://learn.microsoft.com/azure/aks/concepts-identity</a></li>
+<li><a
+href="https://azure.github.io/kubelogin/">https://azure.github.io/kubelogin/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/storage/persistent-volumes/">https://kubernetes.io/docs/concepts/storage/persistent-volumes/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/storage/storage-classes/">https://kubernetes.io/docs/concepts/storage/storage-classes/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="43-Disaster-Recovery.html">Disaster Recovery</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

@@ -1,0 +1,66 @@
+# =============================================================================
+# monitoring - default values.
+# Needs the Prometheus operator (kube-prometheus-stack; install-prometheus).
+# Install this release into the monitoring namespace.
+#
+# How metrics reach Prometheus in this platform:
+#   * Pods WITH an Istio sidecar: Prometheus scrapes port 15020 of the pod.
+#     The sidecar answers with its own (Envoy) metrics AND the application's
+#     metrics, which it collects locally ("metrics merging"). Port 15020 needs
+#     no mesh certificate, so this works with STRICT mutual TLS.
+#   * istiod, KEDA, kube-state-metrics, the kubelet: scraped directly.
+#   * Pods WITHOUT a sidecar (PostgreSQL exporter ...): scraped directly.
+# =============================================================================
+nameOverride: ""
+
+# -- Labels added to every ServiceMonitor, PodMonitor and PrometheusRule so
+#    that Prometheus selects them. kube-prometheus-stack selects on
+#    "release: <its release name>" unless it was told to select everything.
+selectorLabels:
+  release: monitoring
+
+istio:
+  # -- Envoy sidecars and gateways, including merged application metrics.
+  sidecars:
+    enabled: true
+    interval: 15s
+  # -- The control plane (istiod).
+  controlPlane:
+    enabled: true
+    interval: 15s
+
+keda:
+  # -- Scrape the KEDA operator. The KEDA chart must expose its metrics
+  #    (config/values/keda.yaml sets prometheus.operator.enabled=true).
+  enabled: true
+  namespace: keda
+  interval: 30s
+
+# -- Direct scraping of pods that have NO sidecar. Each entry: name,
+#    namespaces, labels (pod selector), port (name) and path.
+directPodMonitors: []
+#  - name: postgres-exporter
+#    namespaces: [database]
+#    labels: {app.kubernetes.io/name: prometheus-postgres-exporter}
+#    port: http
+#    path: /metrics
+
+rules:
+  enabled: true
+  # -- Namespaces the application alerts look at (regular expression).
+  applicationNamespaces: "demo|identity|database"
+  thresholds:
+    podRestartsPerHour: 3
+    http5xxRatio: 0.05
+    latencyP95Seconds: 2
+    certificateExpiryDays: 14
+    cpuThrottlingRatio: 0.5
+    memoryLimitRatio: 0.9
+
+dashboards:
+  enabled: true
+  # -- Label the Grafana sidecar looks for (kube-prometheus-stack default).
+  label: grafana_dashboard
+  labelValue: "1"
+  # -- Grafana folder for the dashboards.
+  folder: Platform Toolkit

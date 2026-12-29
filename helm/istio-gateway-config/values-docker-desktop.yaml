@@ -1,0 +1,3 @@
+# Docker Desktop Kubernetes: the Helm-installed gateway (istio=ingressgateway).
+selector:
+  istio: ingressgateway

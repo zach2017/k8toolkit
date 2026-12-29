@@ -1,0 +1,50 @@
+{{- if .Values.stages.authorization }}
+{{- $root := . }}
+{{- range .Values.authorization.policies }}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "istio-security.labels" $root | nindent 4 }}
+spec:
+  {{- with .labels }}
+  selector:
+    matchLabels:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+  action: {{ default "ALLOW" .action }}
+  rules:
+    {{- toYaml .rules | nindent 4 }}
+{{- end }}
+{{- if .Values.authorization.allowMetricsAndProbes }}
+---
+# Health probes and metrics scraping on the management ports.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-metrics-and-probes
+  labels:
+    {{- include "istio-security.labels" . | nindent 4 }}
+spec:
+  action: ALLOW
+  rules:
+    - to:
+        - operation:
+            ports:
+              {{- toYaml .Values.authorization.managementPorts | nindent 14 }}
+{{- end }}
+{{- if .Values.stages.defaultDeny }}
+---
+# Default deny: an ALLOW policy with no rules matches nothing, so every
+# request that no other ALLOW policy permits is refused with HTTP 403.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: default-deny
+  labels:
+    {{- include "istio-security.labels" . | nindent 4 }}
+spec: {}
+{{- end }}
+{{- end }}

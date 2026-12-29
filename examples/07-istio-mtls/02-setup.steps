@@ -1,0 +1,14 @@
+# example: 07-istio-mtls
+# step: 02-setup
+# title: Set up
+# about: Creates what the example "mutual tls in the mesh" is about.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+enable-mtls-permissive {NS}
+deploy-mesh-test-pod {NS}
+deploy-nonmesh-test-pod
+enable-mtls-strict {NS}

@@ -1,0 +1,292 @@
+category: 41-security
+title: Security Checks
+concept: security
+doc: docs/32-Security-Best-Practices.md
+about: |
+  Find risky workload settings (privileged containers, root users, host access,
+  extra capabilities, missing limits and probes), compare namespaces with the
+  Kubernetes Pod Security Standards, and review network isolation and public
+  exposure. Every script here is read-only: it reports and explains, and never
+  changes a workload.
+docs:
+  - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+  - https://kubernetes.io/docs/concepts/security/pod-security-admission/
+  - https://kubernetes.io/docs/concepts/security/security-checklist/
+
+tpl:
+  psa-labels: '{{with .metadata.labels}}enforce={{or (index . "pod-security.kubernetes.io/enforce") "(not set)"}} audit={{or (index . "pod-security.kubernetes.io/audit") "(not set)"}} warn={{or (index . "pod-security.kubernetes.io/warn") "(not set)"}}{{else}}enforce=(not set) audit=(not set) warn=(not set){{end}}'
+  psa-enforce: '{{with .metadata.labels}}{{with index . "pod-security.kubernetes.io/enforce"}}{{.}}{{end}}{{end}}'
+  privileged: '{{range $p := .items}}{{range $p.spec.initContainers}}{{if .securityContext.privileged}}{{$p.metadata.namespace}}/{{$p.metadata.name}}/{{.name}} (init){{"\n"}}{{end}}{{end}}{{range $p.spec.containers}}{{if .securityContext.privileged}}{{$p.metadata.namespace}}/{{$p.metadata.name}}/{{.name}}{{"\n"}}{{end}}{{end}}{{end}}'
+  host-access: '{{range .items}}{{if or .spec.hostNetwork .spec.hostPID .spec.hostIPC}}{{.metadata.namespace}}/{{.metadata.name}}:{{if .spec.hostNetwork}} hostNetwork{{end}}{{if .spec.hostPID}} hostPID{{end}}{{if .spec.hostIPC}} hostIPC{{end}}{{"\n"}}{{end}}{{end}}'
+  host-paths: '{{range $p := .items}}{{range $p.spec.volumes}}{{with .hostPath}}{{$p.metadata.namespace}}/{{$p.metadata.name}}: {{.path}}{{"\n"}}{{end}}{{end}}{{end}}'
+  may-run-as-root: '{{range $p := .items}}{{if ne $p.status.phase "Succeeded"}}{{range $p.spec.containers}}{{$cu := printf "%v" .securityContext.runAsUser}}{{$safe := false}}{{if .securityContext.runAsNonRoot}}{{$safe = true}}{{end}}{{if and (ne $cu "<nil>") (ne $cu "<no value>") (ne $cu "0")}}{{$safe = true}}{{end}}{{if or (eq $cu "<nil>") (eq $cu "<no value>")}}{{if $p.spec.securityContext.runAsNonRoot}}{{$safe = true}}{{end}}{{if $p.spec.securityContext.runAsUser}}{{$safe = true}}{{end}}{{end}}{{if not $safe}}{{$p.metadata.namespace}}/{{$p.metadata.name}}/{{.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  priv-escalation: '{{range $p := .items}}{{if ne $p.status.phase "Succeeded"}}{{range $p.spec.containers}}{{if ne (printf "%v" .securityContext.allowPrivilegeEscalation) "false"}}{{$p.metadata.namespace}}/{{$p.metadata.name}}/{{.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  added-caps: '{{range $p := .items}}{{range $p.spec.containers}}{{if .securityContext.capabilities.add}}{{$p.metadata.namespace}}/{{$p.metadata.name}}/{{.name}}: {{range .securityContext.capabilities.add}}{{.}} {{end}}{{"\n"}}{{end}}{{end}}{{end}}'
+  no-mem-limit: '{{range $p := .items}}{{if ne $p.status.phase "Succeeded"}}{{range $p.spec.containers}}{{if not .resources.limits.memory}}{{$p.metadata.namespace}}/{{$p.metadata.name}}/{{.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  default-sa-token: '{{range .items}}{{if ne .status.phase "Succeeded"}}{{if eq (or .spec.serviceAccountName "default") "default"}}{{if ne (printf "%v" .spec.automountServiceAccountToken) "false"}}{{.metadata.namespace}}/{{.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  default-deny-ingress: '{{range .items}}{{if and (not .spec.podSelector.matchLabels) (not .spec.podSelector.matchExpressions) (not .spec.ingress)}}{{range .spec.policyTypes}}{{if eq . "Ingress"}}x{{end}}{{end}}{{end}}{{end}}'
+  default-deny-egress: '{{range .items}}{{if and (not .spec.podSelector.matchLabels) (not .spec.podSelector.matchExpressions) (not .spec.egress)}}{{range .spec.policyTypes}}{{if eq . "Egress"}}x{{end}}{{end}}{{end}}{{end}}'
+  public-lb: '{{range .items}}{{if eq .spec.type "LoadBalancer"}}{{$int := ""}}{{with .metadata.annotations}}{{$int = index . "service.beta.kubernetes.io/azure-load-balancer-internal"}}{{end}}{{if ne (printf "%v" $int) "true"}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .status.loadBalancer.ingress}}{{or .ip .hostname}} {{end}}ports {{range .spec.ports}}{{.port}} {{end}}{{"\n"}}{{end}}{{end}}{{end}}'
+  internal-lb: '{{range .items}}{{if eq .spec.type "LoadBalancer"}}{{$int := ""}}{{with .metadata.annotations}}{{$int = index . "service.beta.kubernetes.io/azure-load-balancer-internal"}}{{end}}{{if eq (printf "%v" $int) "true"}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .status.loadBalancer.ingress}}{{or .ip .hostname}} {{end}}{{"\n"}}{{end}}{{end}}{{end}}'
+  nodeports: '{{range .items}}{{if eq .spec.type "NodePort"}}{{.metadata.namespace}}/{{.metadata.name}}: node ports {{range .spec.ports}}{{.nodePort}} {{end}}{{"\n"}}{{end}}{{end}}'
+  ingress-hosts: '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .spec.rules}}{{or .host "*"}} {{end}}{{"\n"}}{{end}}'
+  istio-gw-hosts: '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .spec.servers}}{{range .hosts}}{{.}} {{end}}({{.port.protocol}} {{.port.number}}) {{end}}{{"\n"}}{{end}}'
+  wildcard-gw: '{{range .items}}{{$n := .metadata.name}}{{$ns := .metadata.namespace}}{{range .spec.servers}}{{range .hosts}}{{if eq . "*"}}{{$ns}}/{{$n}} accepts every host name{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  cluster-admins: '{{range .items}}{{if eq .roleRef.name "cluster-admin"}}{{$b := .metadata.name}}{{range .subjects}}{{if ne (printf "%.7s" .name) "system:"}}{{.kind}} {{if .namespace}}{{.namespace}}/{{end}}{{.name}} (binding {{$b}}){{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  wildcard-roles: '{{range .items}}{{if ne (printf "%.7s" .metadata.name) "system:"}}{{$n := .metadata.name}}{{$w := false}}{{range .rules}}{{range .verbs}}{{if eq . "*"}}{{range $.items}}{{end}}{{$w = true}}{{end}}{{end}}{{end}}{{if and $w (ne $n "cluster-admin") (ne $n "admin") (ne $n "edit")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}'
+  peer-auth: '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: mode {{or .spec.mtls.mode "(inherited)"}}{{if .spec.selector}} (workload-specific){{end}}{{"\n"}}{{end}}'
+  authz-names: '{{range .items}}{{.metadata.name}}: action {{or .spec.action "ALLOW"}}{{"\n"}}{{end}}'
+  env-secret-like: '{{range $p := .items}}{{range $p.spec.containers}}{{$c := .name}}{{range .env}}{{if .value}}{{$n := printf "%s" .name}}{{if or (eq (printf "%.8s" $n) "PASSWORD") (eq $n "DB_PASSWORD" "SECRET" "CLIENT_SECRET" "API_KEY" "TOKEN" "SPRING_DATASOURCE_PASSWORD" "KC_DB_PASSWORD" "KEYCLOAK_ADMIN_PASSWORD" "KC_BOOTSTRAP_ADMIN_PASSWORD" "POSTGRES_PASSWORD")}}{{$p.metadata.namespace}}/{{$p.metadata.name}}/{{$c}}: {{$n}} is a plain-text value{{"\n"}}{{end}}{{end}}{{end}}{{end}}{{end}}'
+
+x-cols:
+  base: &ctr
+    NAMESPACE: $p.metadata.namespace
+    POD: $p.metadata.name
+    CONTAINER: .name
+
+tasks:
+  get-privileged-pods:
+    p: List containers that run in privileged mode (full access to the node).
+    list: pods
+    sub: [.spec.initContainers, .spec.containers]
+    where: .securityContext.privileged
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      IMAGE: .image
+      SERVICE-ACCOUNT: $p.spec.serviceAccountName
+      NODE: $p.spec.nodeName
+    x: "A privileged container is an employee with the master key to the whole building, not only to their own counter. A few infrastructure pods truly need it (network plugins, storage drivers). An ordinary application never does."
+    expect: ["One row per privileged container, including init containers. 'No resources found' is the good answer for application namespaces."]
+    notes: ["System namespaces (kube-system, istio-system with the CNI plugin) legitimately contain privileged pods.", "The Pod Security 'baseline' level forbids privileged containers."]
+    rel: [get-root-containers, get-unrestricted-capabilities, check-pod-security-standards, generate-security-report]
+
+  get-root-containers:
+    p: List containers that are allowed to run as the root user.
+    list: pods
+    sub: [.spec.initContainers, .spec.containers]
+    rowpre: '{{$cu := printf "%v" .securityContext.runAsUser}}{{$safe := false}}{{$why := "no runAsNonRoot and no non-zero runAsUser"}}{{if .securityContext.runAsNonRoot}}{{$safe = true}}{{end}}{{if and (ne $cu "<nil>") (ne $cu "<no value>") (ne $cu "0")}}{{$safe = true}}{{end}}{{if eq $cu "0"}}{{$why = "runAsUser is 0 (root)"}}{{end}}{{if or (eq $cu "<nil>") (eq $cu "<no value>")}}{{if $p.spec.securityContext.runAsNonRoot}}{{$safe = true}}{{end}}{{if $p.spec.securityContext.runAsUser}}{{$safe = true}}{{end}}{{end}}'
+    where: not $safe
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      RUN-AS-USER: '={{with .securityContext}}{{.runAsUser}}{{end}}'
+      POD-RUN-AS-USER: '={{with $p.spec.securityContext}}{{.runAsUser}}{{end}}'
+      WHY: $why
+    notes: ["'Allowed to run as root' means nothing forces a non-root user; the image decides. Many images still run as non-root by their own choice.", "Fix: set runAsNonRoot: true (and a numeric runAsUser) in the pod or container securityContext. The toolkit's Helm charts do this."]
+    rel: [get-pod-security-context, get-privileged-pods, check-pod-security-standards]
+
+  get-host-network-pods:
+    p: List pods that share the node's network, process or IPC namespace.
+    list: pods
+    where: or .spec.hostNetwork .spec.hostPID .spec.hostIPC
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      HOST-NETWORK: .spec.hostNetwork
+      HOST-PID: .spec.hostPID
+      HOST-IPC: .spec.hostIPC
+      HOST-PORTS: '={{range .spec.containers}}{{range .ports}}{{if .hostPort}}{{.hostPort}} {{end}}{{end}}{{end}}'
+      NODE: .spec.nodeName
+    notes: ["A hostNetwork pod bypasses NetworkPolicies and is not part of the Istio mesh.", "Expected for node-level system components; unexpected for applications."]
+    rel: [get-host-path-volumes, get-privileged-pods, check-network-isolation]
+
+  get-host-path-volumes:
+    p: List pods that mount a folder of the node's own file system (hostPath).
+    list: pods
+    sub: .spec.volumes
+    where: .hostPath
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      VOLUME: .name
+      HOST-PATH: .hostPath.path
+      TYPE: .hostPath.type
+      NODE: $p.spec.nodeName
+    notes: ["A hostPath mount lets a pod read or change files of the node. Sensitive paths include /, /etc, /var/run and the container runtime socket.", "The Pod Security 'baseline' level forbids hostPath volumes."]
+    rel: [get-pod-volume-mounts, get-privileged-pods, check-pod-security-standards]
+
+  get-unrestricted-capabilities:
+    p: List containers that add Linux capabilities, keep the default set, or allow privilege escalation.
+    list: pods
+    sub: [.spec.initContainers, .spec.containers]
+    rowpre: '{{$dropAll := false}}{{range .securityContext.capabilities.drop}}{{if eq . "ALL"}}{{$dropAll = true}}{{end}}{{end}}{{$esc := printf "%v" .securityContext.allowPrivilegeEscalation}}'
+    where: or (not $dropAll) .securityContext.capabilities.add (ne $esc "false")
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      ADDED: '={{range .securityContext.capabilities.add}}{{.}} {{end}}'
+      DROPS-ALL: $dropAll
+      PRIVILEGE-ESCALATION: '={{if eq $esc "false"}}blocked{{else}}allowed{{end}}'
+    x: "Linux capabilities are individual special powers, such as 'may change network settings'. A container starts with a default bundle of them. The safe habit is to drop them all and add back only what the program truly needs - usually nothing."
+    notes: ["The 'restricted' Pod Security level requires: drop ALL, add at most NET_BIND_SERVICE, and allowPrivilegeEscalation: false.", "Istio sidecars injected without the CNI plugin need NET_ADMIN and NET_RAW in their init container."]
+    rel: [get-privileged-pods, get-root-containers, check-pod-security-standards]
+
+  get-pods-without-limits:
+    p: List containers that lack CPU or memory requests or a memory limit.
+    list: pods
+    sub: .spec.containers
+    where: and (ne $p.status.phase "Succeeded") (or (not .resources.requests.cpu) (not .resources.requests.memory) (not .resources.limits.memory))
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      CPU-REQUEST: .resources.requests.cpu
+      MEMORY-REQUEST: .resources.requests.memory
+      CPU-LIMIT: .resources.limits.cpu
+      MEMORY-LIMIT: .resources.limits.memory
+      QOS: $p.status.qosClass
+    notes: ["Without requests the scheduler packs pods blindly and CPU/memory autoscaling cannot work. Without a memory limit one container can exhaust its node.", "A missing CPU limit is not reported: CPU limits cause throttling and are optional by design."]
+    rel: [check-deployment-resources, get-pod-resource-usage, set-namespace-limit-range, get-namespace-quota]
+
+  get-pods-without-probes:
+    p: List containers that have no readiness probe or no liveness probe.
+    list: pods
+    sub: .spec.containers
+    where: and (ne $p.status.phase "Succeeded") (or (not .readinessProbe) (not .livenessProbe))
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      STARTUP: '={{if .startupProbe}}yes{{else}}-{{end}}'
+      READINESS: '={{if .readinessProbe}}yes{{else}}MISSING{{end}}'
+      LIVENESS: '={{if .livenessProbe}}yes{{else}}MISSING{{end}}'
+    notes: ["No readiness probe: traffic reaches the container before the application is ready. No liveness probe: a hung application is never restarted.", "Pods of finished Jobs are not listed."]
+    rel: [get-pod-probes, check-deployment-readiness, check-deployment-liveness, diagnose-probe-failure]
+
+  check-pod-security-standards:
+    p: Compare the pods of a namespace with the Kubernetes Pod Security Standards (baseline and restricted).
+    a: ["level=restricted|enum:baseline,restricted|Level to test the existing pods against"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Pod Security Standards check"
+      field "Namespace" "${NS}"
+      field "Level tested" "${level}"
+      show "Pod Security Admission labels of the namespace" ctpl @psa-labels namespace ${NS}
+      wcheck "The namespace enforces a Pod Security level" nonempty "" 8 "No 'enforce' label: any pod, even a privileged one, can be created here. Add one with label-namespace or create-namespace --pod-security." "label-namespace create-namespace describe-namespace" ctpl @psa-enforce namespace ${NS}
+      section "What the API server says (server-side dry run, nothing is changed)"
+      wcheck "Existing pods satisfy the '${level}' level" nomatch "violat" 8 "The API server reports that existing pods would violate this level. The pods are named below." "get-privileged-pods get-root-containers get-unrestricted-capabilities" witherr k label --dry-run=server --overwrite namespace ${NS} pod-security.kubernetes.io/enforce=${level}
+      section "Baseline rules (must never be broken by an application)"
+      check "No privileged containers" empty "" 8 "Privileged containers have full access to the node." "get-privileged-pods" tpl @privileged pods
+      check "No host network, PID or IPC" empty "" 8 "These pods share namespaces with the node." "get-host-network-pods" tpl @host-access pods
+      check "No hostPath volumes" empty "" 8 "These pods mount folders of the node." "get-host-path-volumes" tpl @host-paths pods
+      section "Restricted rules (recommended for applications)"
+      wcheck "Every container is forced to run as non-root" empty "" 8 "Nothing stops these containers from running as root." "get-root-containers" tpl @may-run-as-root pods
+      wcheck "Privilege escalation is blocked everywhere" empty "" 8 "allowPrivilegeEscalation is not set to false for these containers." "get-unrestricted-capabilities" tpl @priv-escalation pods
+      wcheck "No container adds capabilities" empty "" 8 "These containers add Linux capabilities." "get-unrestricted-capabilities" tpl @added-caps pods
+      endreport
+    ex: ["--namespace demo", "--namespace demo --level baseline", "--namespace demo --output json --fail-on-warning"]
+    noauto_ex: true
+    perms: ["get namespaces", "list pods", "patch namespaces (only for the server-side dry run; without it that check is reported as UNKNOWN)"]
+    x: "The Pod Security Standards are three levels of house rules for pods: privileged (anything goes), baseline (no obviously dangerous settings) and restricted (current best practice). A namespace can enforce a level with a label, and Kubernetes then refuses pods that break the rules."
+    notes: ["The dry run asks the API server to pretend to set the enforce label. Its warnings name the pods that would violate the level. Nothing is changed.", "Namespaces with Istio sidecars need the Istio CNI plugin (or ambient mode) to meet the restricted level, because the classic init container needs NET_ADMIN."]
+    rel: [check-namespace-security, get-privileged-pods, get-root-containers, label-namespace]
+
+  check-namespace-security:
+    p: Review the security settings of one namespace (pod security, network isolation, quotas, service accounts, plain-text secrets).
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Namespace security check"
+      field "Namespace" "${NS}"
+      show "Pod Security Admission labels" ctpl @psa-labels namespace ${NS}
+      wcheck "The namespace enforces a Pod Security level" nonempty "" 8 "No 'enforce' label is set." "check-pod-security-standards label-namespace" ctpl @psa-enforce namespace ${NS}
+      check "No privileged containers" empty "" 8 "Privileged containers have full access to the node." "get-privileged-pods" tpl @privileged pods
+      check "No host network, PID or IPC" empty "" 8 "These pods share namespaces with the node." "get-host-network-pods" tpl @host-access pods
+      wcheck "Every container is forced to run as non-root" empty "" 8 "Nothing stops these containers from running as root." "get-root-containers" tpl @may-run-as-root pods
+      wcheck "Every container has a memory limit" empty "" 8 "A container without a memory limit can exhaust its node." "get-pods-without-limits set-namespace-limit-range" tpl @no-mem-limit pods
+      wcheck "A default-deny NetworkPolicy for incoming traffic exists" nonempty "" 8 "Every pod here accepts connections from the whole cluster." "create-network-policy check-network-isolation" tpl @default-deny-ingress networkpolicies
+      wcheck "A ResourceQuota exists" nonempty "" 8 "Nothing limits how much CPU, memory or how many pods this namespace may use." "set-namespace-quota get-namespace-quota" tpl @names resourcequotas
+      wcheck "No pod uses the default ServiceAccount with an API token" empty "" 8 "These pods share one identity and carry a Kubernetes API token they probably do not need. Give each application its own ServiceAccount and switch token mounting off." "create-service-account get-pod-service-account" tpl @default-sa-token pods
+      wcheck "No password-like environment variable holds a plain-text value" empty "" 8 "A secret written directly into a pod specification can be read by everyone who may view pods. Use a Secret (create-secret-from-env) and reference it. Only the variable NAMES are shown here." "create-secret-from-env get-pod-yaml" tpl @env-secret-like pods
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json", "--namespace demo --fail-on-warning"]
+    noauto_ex: true
+    notes: ["Warnings are recommendations; failures are settings an application should never need.", "Variable values are never printed, only their names."]
+    rel: [check-pod-security-standards, check-network-isolation, generate-security-report, get-namespace-quota]
+
+  check-network-isolation:
+    p: Review how well a namespace is isolated on the network (NetworkPolicies, Istio mTLS and authorization, exposed Services).
+    concept: network-policy
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Network isolation check"
+      field "Namespace" "${NS}"
+      section "Kubernetes NetworkPolicies (layer 3/4)"
+      stat "NetworkPolicies" network_policies count tpl @names networkpolicies
+      wcheck "Default-deny for incoming traffic" nonempty "" 8 "Without it every pod in the cluster can open connections to the pods here." "create-network-policy" tpl @default-deny-ingress networkpolicies
+      wcheck "Default-deny for outgoing traffic" nonempty "" 8 "Without it the pods here can connect anywhere, including the internet. (Remember to allow DNS when you add it.)" "create-network-policy" tpl @default-deny-egress networkpolicies
+      section "Istio (layer 7, only when Istio is installed)"
+      evidence "PeerAuthentication (mTLS mode)" tpl @peer-auth peerauthentications.security.istio.io
+      stat "AuthorizationPolicies" authorization_policies count tpl @names authorizationpolicies.security.istio.io
+      evidence "AuthorizationPolicies" tpl @authz-names authorizationpolicies.security.istio.io
+      show "Sidecar injection label of the namespace" ctpl '{{with .metadata.labels}}istio-injection={{or (index . "istio-injection") "(not set)"}} istio.io/rev={{or (index . "istio.io/rev") "(not set)"}} dataplane-mode={{or (index . "istio.io/dataplane-mode") "(not set)"}}{{end}}' namespace ${NS}
+      section "Exposure"
+      wcheck "No Service of this namespace is exposed outside the cluster" empty "" 8 "These Services are reachable from outside the cluster. Applications are normally exposed through the Istio ingress gateway instead." "check-public-services get-service-external-ip" join tpl @public-lb services -- tpl @nodeports services
+      wcheck "No pod uses the node's network" empty "" 8 "hostNetwork pods bypass NetworkPolicies and the mesh." "get-host-network-pods" tpl @host-access pods
+      infoline "Policies are rules on paper until the network plugin enforces them. Prove the behaviour with deploy-nonmesh-test-pod and check-service-connectivity, or with verify-mtls."
+      endreport
+    notes: ["UNKNOWN for the Istio lines means Istio is not installed or you may not read those objects.", "NetworkPolicy and Istio authorization are different layers; strong setups use both."]
+    rel: [check-network-policy, get-mtls-status, check-authorization-policies, check-public-services, verify-mtls]
+
+  check-public-services:
+    p: List everything that is reachable from outside the cluster (load balancers, node ports, Ingress and gateway hosts).
+    traits: [allns]
+    concept: service
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Public exposure check"
+      field "Scope" "${NS}"
+      wcheck "No LoadBalancer Service with a public address" empty "" 8 "These Services have (or will get) an address outside the cluster. One public entry point - the ingress gateway - is normal; anything else deserves a reason." "get-service-external-ip get-ingress-gateway-status" tpl @public-lb services
+      evidence "Internal load balancers (private address only)" tpl @internal-lb services
+      wcheck "No NodePort Service" empty "" 8 "NodePort Services open a port on every node." "get-service-external-ip update-service" tpl @nodeports services
+      evidence "Ingress hosts" tpl @ingress-hosts ingresses
+      evidence "Istio Gateway hosts" tpl @istio-gw-hosts gateways.networking.istio.io
+      wcheck "No Istio Gateway accepts every host name (*)" empty "" 8 "A wildcard host answers for any name that reaches the gateway. List the real host names instead." "get-istio-gateways check-gateway-routes" tpl @wildcard-gw gateways.networking.istio.io
+      infoline "Administration UIs (Grafana, Kiali, Prometheus, the Keycloak admin console) should not be on this list. Use the port-forward-* scripts to reach them."
+      endreport
+    ex: ["--all-namespaces", "--namespace istio-ingress", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["'Public' here means reachable from outside the cluster. Whether that is the internet or only your company network depends on the load balancer and firewall."]
+    rel: [get-service-external-ip, check-loadbalancer-status, get-istio-gateways, check-network-isolation]
+
+  generate-security-report:
+    p: Produce one security report for the whole cluster (risky workloads, RBAC, exposure, isolation).
+    traits: [nons]
+    concept: report
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set all-namespaces = true
+      report "Cluster security report"
+      field "Cluster" "${SERVER}"
+      section "Workloads"
+      stat "Pods" pods count tpl @names pods
+      stat "Privileged containers" privileged_containers count tpl @privileged pods
+      stat "Pods with host network, PID or IPC" host_access_pods count tpl @host-access pods
+      stat "hostPath mounts" hostpath_mounts count tpl @host-paths pods
+      stat "Containers that may run as root" may_run_as_root count tpl @may-run-as-root pods
+      stat "Containers without a memory limit" no_memory_limit count tpl @no-mem-limit pods
+      evidence "Privileged containers (expected only in system namespaces)" tpl @privileged pods
+      wcheck "No password-like environment variable holds a plain-text value" empty "" 8 "Secrets written into pod specifications are visible to everyone who may view pods. Only variable names are shown." "check-namespace-security create-secret-from-env" tpl @env-secret-like pods
+      section "Kubernetes RBAC"
+      wcheck "cluster-admin is granted to few, known subjects" lines-le 3 8 "Every subject listed can do anything in the cluster. Review the list and remove what is not needed." "get-cluster-role-bindings" ctpl @cluster-admins clusterrolebindings
+      evidence "Custom ClusterRoles that use wildcard verbs" ctpl @wildcard-roles clusterroles
+      section "Exposure"
+      wcheck "No unexpected public load balancers" lines-le 1 8 "More than one Service has a public address. Normally only the ingress gateway does." "check-public-services" tpl @public-lb services
+      evidence "NodePort Services" tpl @nodeports services
+      section "Isolation"
+      stat "NetworkPolicies" network_policies count tpl @names networkpolicies
+      stat "Istio PeerAuthentication objects" peer_authentications count tpl @names peerauthentications.security.istio.io
+      stat "Istio AuthorizationPolicy objects" authorization_policies count tpl @names authorizationpolicies.security.istio.io
+      evidence "Mesh-wide and namespace mTLS modes" tpl @peer-auth peerauthentications.security.istio.io
+      section "Reminders"
+      infoline "Kubernetes Secrets are base64 encoded, not encrypted. Check encryption at rest with your platform (AKS: enabled by default for etcd)."
+      infoline "This report reads configuration. It does not scan images for vulnerabilities and it does not test the network. Use an image scanner and verify-mtls / check-network-isolation for that."
+      endreport
+    ex: ["", "--output html --output-file ./output/security-report.html", "--output json --fail-on-warning"]
+    noauto_ex: true
+    perms: ["list pods, services, networkpolicies in all namespaces", "list clusterroles, clusterrolebindings", "list Istio security objects (optional; shown as UNKNOWN otherwise)"]
+    notes: ["Counts for system namespaces are included: privileged pods in kube-system are normal.", "Run check-namespace-security for a per-namespace view."]
+    rel: [check-namespace-security, check-public-services, get-cluster-security-summary, check-pod-security-standards]

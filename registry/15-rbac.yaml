@@ -1,0 +1,314 @@
+category: 15-rbac
+title: Kubernetes RBAC
+concept: rbac
+doc: docs/32-Security-Best-Practices.md
+about: |
+  Inspect and create ServiceAccounts, Roles, ClusterRoles and their bindings,
+  and answer the question "may this user or service account do that?".
+  Kubernetes RBAC controls access to the Kubernetes API only. Application
+  roles (who may use which feature of the demo applications) live in Keycloak,
+  and workload-to-workload rules live in Istio AuthorizationPolicies.
+docs:
+  - https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+  - https://kubernetes.io/docs/reference/access-authn-authz/authorization/
+  - https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+
+tpl:
+  sa-manifest: |
+    apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        %{k}: %{v|q}                          #*label
+      annotations:                            #?annotation
+        %{k}: %{v|q}                          #*annotation
+    automountServiceAccountToken: false       #?no-automount
+    imagePullSecrets:                         #?image-pull-secret
+      - name: %{image-pull-secret}            #?image-pull-secret
+  rule-rows: '{{range .rules}}{{range .apiGroups}}{{if eq . ""}}core{{else}}{{.}}{{end}} {{end}}{{"\t"}}{{range .resources}}{{.}} {{end}}{{range .nonResourceURLs}}{{.}} {{end}}{{"\t"}}{{range .verbs}}{{.}} {{end}}{{"\t"}}{{range .resourceNames}}{{.}} {{end}}{{"\n"}}{{end}}'
+  role-rows: '{{range .items}}{{.metadata.namespace}}{{"\t"}}{{.metadata.name}}{{"\t"}}{{len (or .rules (slice "" 0 0))}}{{"\t"}}{{$w := ""}}{{range .rules}}{{range .verbs}}{{if eq . "*"}}{{$w = "yes"}}{{end}}{{end}}{{range .resources}}{{if eq . "*"}}{{$w = "yes"}}{{end}}{{end}}{{end}}{{$w}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}'
+  whoami-user: '{{.status.userInfo.username}}'
+  whoami-groups: '{{range .status.userInfo.groups}}{{.}}{{"\n"}}{{end}}'
+
+
+tasks:
+  get-service-accounts:
+    p: List ServiceAccounts with their image pull secrets and token automount setting.
+    list: serviceaccounts
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      AUTOMOUNT-TOKEN: .automountServiceAccountToken
+      IMAGE-PULL-SECRETS: '={{range .imagePullSecrets}}{{.name}} {{end}}'
+      WORKLOAD-IDENTITY: '={{with .metadata.annotations}}{{index . "azure.workload.identity/client-id"}}{{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    x: "A ServiceAccount is a staff badge for a program instead of a person. Each pod wears one badge. With Istio the badge also becomes the pod's identity in mutual TLS, so 'which ServiceAccount does this pod use' matters twice: for the Kubernetes API and for the service mesh."
+    notes: ["An empty AUTOMOUNT-TOKEN means the default (true): pods get an API token mounted. Applications that never call the Kubernetes API do not need one."]
+    rel: [create-service-account, get-pod-service-account, check-service-account-permission, get-role-bindings]
+
+  create-service-account:
+    p: Create or update a ServiceAccount.
+    a:
+      - "name+|k8sname|ServiceAccount name"
+      - "no-automount!|Do not mount an API token into pods that use this account"
+      - "image-pull-secret|k8sname|Registry Secret that pods using this account may pull with"
+      - label
+      - annotation
+    b: apply @sa-manifest
+    ex: ["--namespace demo --name grocery-api --no-automount", "--namespace demo --name grocery-api --annotation azure.workload.identity/client-id=00000000-0000-0000-0000-000000000000 --dry-run"]
+    noauto_ex: true
+    notes: ["A new ServiceAccount has no permissions until a RoleBinding names it.", "Give every application its own ServiceAccount: Istio authorization rules identify workloads by it."]
+    rel: [get-service-accounts, create-role-binding, check-service-account-permission, allow-service-account]
+
+  get-roles:
+    p: List Roles of a namespace, or show the rules of one Role.
+    a: ["name|k8sname|Show the rules of this Role"]
+    traits: [allns]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      if name
+        table "API-GROUPS,RESOURCES,VERBS,RESOURCE-NAMES" tpl @rule-rows role ${name}
+      else
+        table "NAMESPACE,NAME,RULES,WILDCARDS,AGE:age" tpl @role-rows roles
+      end
+    ex: ["--namespace demo", "--namespace demo --name tk-read-only-developer", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["WILDCARDS yes means a rule uses * for verbs or resources - more than least privilege usually needs.", "A Role grants nothing until a RoleBinding points at it."]
+    rel: [get-role-bindings, create-role, get-cluster-roles, get-effective-permissions]
+
+  get-cluster-roles:
+    p: "List ClusterRoles (without the built-in 'system:' roles by default), or show the rules of one."
+    a: ["name|str|Show the rules of this ClusterRole", "include-system!|Also list the built-in roles whose names start with system:"]
+    traits: [nons]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      if name
+        table "API-GROUPS,RESOURCES,VERBS,RESOURCE-NAMES" ctpl @rule-rows clusterrole ${name}
+      elif include-system
+        table "NAME,RULES,WILDCARDS,AGGREGATED,AGE:age" ctpl '{{range .items}}{{.metadata.name}}{{"\t"}}{{len (or .rules (slice "" 0 0))}}{{"\t"}}{{$w := ""}}{{range .rules}}{{range .verbs}}{{if eq . "*"}}{{$w = "yes"}}{{end}}{{end}}{{range .resources}}{{if eq . "*"}}{{$w = "yes"}}{{end}}{{end}}{{end}}{{$w}}{{"\t"}}{{with .aggregationRule}}yes{{end}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}' clusterroles
+      else
+        table "NAME,RULES,WILDCARDS,AGGREGATED,AGE:age" ctpl '{{range .items}}{{if ne (printf "%.7s" .metadata.name) "system:"}}{{.metadata.name}}{{"\t"}}{{len (or .rules (slice "" 0 0))}}{{"\t"}}{{$w := ""}}{{range .rules}}{{range .verbs}}{{if eq . "*"}}{{$w = "yes"}}{{end}}{{end}}{{range .resources}}{{if eq . "*"}}{{$w = "yes"}}{{end}}{{end}}{{end}}{{$w}}{{"\t"}}{{with .aggregationRule}}yes{{end}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}{{end}}' clusterroles
+      end
+    ex: ["", "--name view", "--include-system --output csv"]
+    noauto_ex: true
+    notes: ["The built-in roles view, edit, admin and cluster-admin exist in every cluster.", "cluster-admin allows everything. Bind it to as few subjects as possible."]
+    rel: [get-cluster-role-bindings, create-cluster-role, get-roles]
+
+  get-role-bindings:
+    p: List RoleBindings with the role they grant and the users, groups and service accounts that receive it.
+    list: rolebindings
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      ROLE: '={{.roleRef.kind}}/{{.roleRef.name}}'
+      SUBJECTS: '={{range .subjects}}{{.kind}}:{{if .namespace}}{{.namespace}}/{{end}}{{.name}} {{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    notes: ["A RoleBinding to a ClusterRole grants that role's permissions only inside the binding's namespace."]
+    rel: [get-roles, create-role-binding, get-cluster-role-bindings, check-user-permission]
+
+  get-cluster-role-bindings:
+    p: "List ClusterRoleBindings (without the built-in 'system:' bindings by default) and their subjects."
+    a: ["include-system!|Also list the built-in bindings whose names start with system:", "role|str|Only bindings that grant this ClusterRole, for example cluster-admin"]
+    traits: [nons]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      if role
+        table "NAME,ROLE,SUBJECTS,AGE:age" ctpl '{{range .items}}{{if eq .roleRef.name "${role}"}}{{.metadata.name}}{{"\t"}}{{.roleRef.name}}{{"\t"}}{{range .subjects}}{{.kind}}:{{if .namespace}}{{.namespace}}/{{end}}{{.name}} {{end}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}{{end}}' clusterrolebindings
+      elif include-system
+        table "NAME,ROLE,SUBJECTS,AGE:age" ctpl '{{range .items}}{{.metadata.name}}{{"\t"}}{{.roleRef.name}}{{"\t"}}{{range .subjects}}{{.kind}}:{{if .namespace}}{{.namespace}}/{{end}}{{.name}} {{end}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}' clusterrolebindings
+      else
+        table "NAME,ROLE,SUBJECTS,AGE:age" ctpl '{{range .items}}{{if ne (printf "%.7s" .metadata.name) "system:"}}{{.metadata.name}}{{"\t"}}{{.roleRef.name}}{{"\t"}}{{range .subjects}}{{.kind}}:{{if .namespace}}{{.namespace}}/{{end}}{{.name}} {{end}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}{{end}}' clusterrolebindings
+      end
+    ex: ["", "--role cluster-admin", "--include-system --output json"]
+    noauto_ex: true
+    w: ["You are reviewing who has cluster-wide permissions.", "Before granting cluster-admin to anyone: see who already has it."]
+    rel: [get-cluster-roles, create-cluster-role-binding, generate-security-report]
+
+  create-role:
+    p: Create or update a Role that allows chosen verbs on chosen resources in one namespace.
+    a:
+      - "name+|k8sname|Role name"
+      - "verb+*|enum:get,list,watch,create,update,patch,delete,deletecollection,impersonate,bind,escalate,use,approve,sign|Allowed action (repeatable): get, list, watch, create, update, patch, delete ..."
+      - "resource+*|str|Resource the verbs apply to (repeatable), for example pods, deployments.apps, pods/log"
+      - "resource-name*|str|Limit the rule to objects with this name (repeatable)"
+    b: |
+      ensure "Create or update role/${name}" role ${name} *verb:--verb=${_} *resource:--resource=${_} *resource-name:--resource-name=${_}
+      note "The Role grants nothing by itself. Bind it with create-role-binding."
+    ex: ["--namespace demo --name pod-reader --verb get --verb list --verb watch --resource pods --resource pods/log", "--namespace demo --name config-editor --verb get --verb update --resource configmaps --resource-name demo-config --dry-run"]
+    noauto_ex: true
+    x: "A Role is a job description: 'may look at pods and read their logs'. It names actions (verbs) and things (resources). Nobody has the job until a RoleBinding hires someone into it."
+    notes: ["Wildcards (*) are not accepted here on purpose. Least privilege means listing what is needed.", "Name a resource of an API group as resource.group, for example deployments.apps or virtualservices.networking.istio.io.", "Ready-made least-privilege roles are in manifests/rbac (apply-rbac-persona)."]
+    rel: [create-role-binding, get-roles, apply-rbac-persona, check-user-permission]
+
+  create-role-binding:
+    p: Give a Role (or a ClusterRole, limited to one namespace) to users, groups or service accounts.
+    a:
+      - "name+|k8sname|RoleBinding name"
+      - "role|k8sname|Role of this namespace to grant"
+      - "cluster-role|str|ClusterRole to grant inside this namespace (for example view or edit)"
+      - "user*|str|User name as the cluster knows it (repeatable)"
+      - "group*|str|Group name (repeatable); for AKS with Entra ID this is the group object ID"
+      - "service-account*|str|Service account as NAMESPACE:NAME (repeatable)"
+    b: |
+      oneof role cluster-role
+      if !user and !group and !service-account
+        fail 2 "Give at least one subject: --user, --group or --service-account NAMESPACE:NAME."
+      end
+      if cluster-role == cluster-admin
+        warn "Granting cluster-admin inside a namespace gives full control of that namespace, including its Secrets and RBAC."
+      end
+      ensure "Create or update rolebinding/${name}" rolebinding ${name} [--role=${role}] [--clusterrole=${cluster-role}] *user:--user=${_} *group:--group=${_} *service-account:--serviceaccount=${_}
+    ex: ["--namespace demo --name jane-read-only --role tk-read-only-developer --user jane@example.com", "--namespace demo --name ci-deployer --role tk-deployment-automation --service-account demo:ci-deployer --dry-run", "--namespace demo --name developers-view --cluster-role view --group developers"]
+    noauto_ex: true
+    notes: ["The role of an existing binding cannot be changed; delete the binding and create it again.", "User and group names are whatever your cluster's sign-in system sends. On AKS with Microsoft Entra ID, users are object IDs or UPNs and groups are object IDs."]
+    rel: [create-role, get-role-bindings, check-user-permission, check-service-account-permission]
+
+  create-cluster-role:
+    p: Create or update a ClusterRole (cluster-wide job description).
+    a:
+      - "name+|str|ClusterRole name"
+      - "verb+*|enum:get,list,watch,create,update,patch,delete,deletecollection,impersonate,bind,escalate,use,approve,sign|Allowed action (repeatable)"
+      - "resource*|str|Resource the verbs apply to (repeatable), for example nodes, namespaces, pods"
+      - "non-resource-url*|str|Non-resource URL path such as /metrics (repeatable)"
+      - "resource-name*|str|Limit the rule to objects with this name (repeatable)"
+    admin: yes
+    b: |
+      if !resource and !non-resource-url
+        fail 2 "Give --resource and/or --non-resource-url."
+      end
+      censure "Create or update clusterrole/${name}" clusterrole ${name} *verb:--verb=${_} *resource:--resource=${_} *resource-name:--resource-name=${_} *non-resource-url:--non-resource-url=${_}
+      note "The ClusterRole grants nothing by itself. Bind it with create-cluster-role-binding (whole cluster) or create-role-binding (one namespace)."
+    ex: ["--name node-viewer --verb get --verb list --verb watch --resource nodes", "--name metrics-reader --verb get --non-resource-url /metrics --dry-run"]
+    noauto_ex: true
+    notes: ["Prefer a namespaced Role whenever the work happens in one namespace.", "Wildcards (*) are not accepted here on purpose."]
+    rel: [create-cluster-role-binding, get-cluster-roles, create-role]
+
+  create-cluster-role-binding:
+    p: Give a ClusterRole to users, groups or service accounts for the WHOLE cluster.
+    a:
+      - "name+|str|ClusterRoleBinding name"
+      - "cluster-role+|str|ClusterRole to grant"
+      - "user*|str|User name as the cluster knows it (repeatable)"
+      - "group*|str|Group name (repeatable)"
+      - "service-account*|str|Service account as NAMESPACE:NAME (repeatable)"
+    admin: yes
+    traits: [confirm]
+    b: |
+      if !user and !group and !service-account
+        fail 2 "Give at least one subject: --user, --group or --service-account NAMESPACE:NAME."
+      end
+      if cluster-role == cluster-admin
+        warn "cluster-admin allows EVERYTHING in the cluster: reading every Secret, deleting every namespace, changing RBAC."
+        confirm "Grant cluster-admin for the whole cluster with binding '${name}'?"
+      end
+      censure "Create or update clusterrolebinding/${name}" clusterrolebinding ${name} --clusterrole=${cluster-role} *user:--user=${_} *group:--group=${_} *service-account:--serviceaccount=${_}
+    ex: ["--name monitoring-reader --cluster-role tk-monitoring-reader --service-account monitoring:prometheus", "--name platform-admins --cluster-role cluster-admin --group platform-admins --dry-run"]
+    noauto_ex: true
+    risk: high
+    notes: ["A cluster-wide binding applies to every namespace, including ones created later. Use create-role-binding when one namespace is enough.", "Granting cluster-admin always asks for confirmation (or --yes)."]
+    rel: [get-cluster-role-bindings, create-cluster-role, create-role-binding, generate-security-report]
+
+  apply-rbac-persona:
+    p: Install one of the toolkit's ready-made least-privilege Roles into a namespace.
+    a: ["persona+|enum:read-only-developer,application-operator,namespace-administrator,monitoring-service-account,deployment-automation,keycloak-configuration-job,diagnostic-workload,backup-operator|Which role to install"]
+    b: |
+      mutate "Apply the '${persona}' role from manifests/rbac" apply -f ${ROOT}/manifests/rbac/${persona}.yaml --field-manager=k8s-platform-toolkit
+      note "The role is installed but nobody has it yet. Grant it with create-role-binding (monitoring-service-account: create-cluster-role-binding)."
+    ex: ["--namespace demo --persona read-only-developer", "--namespace demo --persona deployment-automation --dry-run"]
+    noauto_ex: true
+    perms: ["get, create, patch roles (clusterroles for monitoring-service-account)"]
+    x: "Instead of writing a job description from scratch, pick one from the folder of standard ones: 'may look but not touch', 'may restart and scale', 'runs the backups'. Each is written to allow only what that job needs."
+    notes: ["The manifests are plain YAML in manifests/rbac; read them before use and adjust them to your needs.", "monitoring-service-account is a ClusterRole and needs cluster administrator permissions to install.", "These roles control the Kubernetes API only. Application roles are defined in Keycloak."]
+    rel: [create-role-binding, get-roles, check-user-permission, check-user-permission]
+
+  check-user-permission:
+    p: Ask the cluster whether a user (optionally with groups) may perform one action.
+    a:
+      - "user+|str|User name to test"
+      - "group*|str|Group the user is in (repeatable)"
+      - "verb+|enum:get,list,watch,create,update,patch,delete,deletecollection,impersonate,bind,escalate,use,approve,sign|Action to test, for example get, list, create, delete"
+      - "resource+|str|Resource, for example pods, secrets, deployments.apps, pods/log"
+      - "name|str|Test access to one named object"
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "User permission check"
+      field "User" "${user}"
+      field "Namespace" "${NS}"
+      field "Action" "${verb} ${resource} ${name}"
+      check "The action is allowed by Kubernetes RBAC" eq "yes" 5 "RBAC does not allow this. No Role or ClusterRole bound to the user (or its groups) grants the verb on the resource in this namespace." "get-role-bindings get-effective-permissions create-role-binding" kn auth can-i ${verb} ${resource} ?name:${name} --as=${user} *group:--as-group=${_}
+      infoline "This answers a Kubernetes API question only. Whether the user may use an application is decided by Keycloak roles and Istio policies."
+      endreport
+    ex: ["--namespace demo --user jane@example.com --verb get --resource pods", "--namespace demo --user jane@example.com --verb get --resource secrets", "--namespace demo --user jane@example.com --group developers --verb delete --resource deployments.apps --output json"]
+    noauto_ex: true
+    perms: ["impersonate users and groups (cluster administrators have it)"]
+    notes: ["The check uses impersonation. If you may not impersonate, the result is UNKNOWN - that is about YOUR permissions, not the user's.", "Exit code 5 means the action is denied."]
+    rel: [check-service-account-permission, get-effective-permissions, check-current-user, get-role-bindings]
+
+  check-service-account-permission:
+    p: Ask the cluster whether a service account may perform one action.
+    a:
+      - "service-account+|k8sname|ServiceAccount name"
+      - "service-account-namespace|label|Namespace of the ServiceAccount (default: --namespace)"
+      - "verb+|enum:get,list,watch,create,update,patch,delete,deletecollection,impersonate,bind,escalate,use,approve,sign|Action to test"
+      - "resource+|str|Resource, for example pods, secrets, configmaps"
+      - "name|str|Test access to one named object"
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      default service-account-namespace = ${NS}
+      report "Service account permission check"
+      field "ServiceAccount" "${service-account-namespace}/${service-account}"
+      field "Namespace" "${NS}"
+      field "Action" "${verb} ${resource} ${name}"
+      wcheck "The ServiceAccount exists" ok "" 6 "No such ServiceAccount. Kubernetes still answers the permission question for the name, but no pod can use it." "get-service-accounts create-service-account" k get serviceaccount ${service-account} --namespace=${service-account-namespace} -o name
+      check "The action is allowed by Kubernetes RBAC" eq "yes" 5 "RBAC does not allow this for the service account." "get-role-bindings create-role-binding get-effective-permissions" kn auth can-i ${verb} ${resource} ?name:${name} --as=system:serviceaccount:${service-account-namespace}:${service-account}
+      endreport
+    ex: ["--namespace demo --service-account grocery-api --verb get --resource secrets", "--namespace demo --service-account default --verb list --resource pods --output json"]
+    noauto_ex: true
+    perms: ["impersonate serviceaccounts (cluster administrators have it)"]
+    notes: ["Most applications never call the Kubernetes API. For them the best answer to every question here is 'no'."]
+    rel: [check-user-permission, get-service-accounts, get-pod-service-account, get-effective-permissions]
+
+  check-current-user:
+    p: Show who the cluster thinks you are and what you may do.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Current user"
+      field "Context" "${CTX}"
+      field "Namespace" "${NS}"
+      show "User name" ktpl @whoami-user auth whoami
+      evidence "Groups" ktpl @whoami-groups auth whoami
+      section "What you may do in namespace ${NS}"
+      show "List pods" kn auth can-i list pods
+      show "Read pod logs" kn auth can-i get pods/log
+      show "Run commands in pods (exec)" kn auth can-i create pods/exec
+      show "Create deployments" kn auth can-i create deployments.apps
+      show "Read Secrets" kn auth can-i get secrets
+      show "Create role bindings" kn auth can-i create rolebindings.rbac.authorization.k8s.io
+      section "What you may do in the whole cluster"
+      show "List nodes" k auth can-i list nodes --all-namespaces
+      show "Create namespaces" k auth can-i create namespaces --all-namespaces
+      show "Install CRDs" k auth can-i create customresourcedefinitions.apiextensions.k8s.io --all-namespaces
+      show "Create cluster role bindings" k auth can-i create clusterrolebindings.rbac.authorization.k8s.io --all-namespaces
+      endreport
+    notes: ["'no' answers are information, not failures. Many toolkit scripts work with read-only access.", "'kubectl auth whoami' needs Kubernetes 1.28 or newer; on older clusters the name is shown as UNKNOWN."]
+    rel: [check-cluster-permissions, get-effective-permissions, check-required-permissions, get-current-context]
+
+  get-effective-permissions:
+    p: List everything you (or an impersonated user or service account) may do in a namespace.
+    a: ["user|str|List the permissions of this user instead (needs impersonation rights)", "group*|str|Group for --user (repeatable)", "service-account|str|List the permissions of this service account, as NAMESPACE:NAME"]
+    fmt: text
+    b: |
+      conflict user service-account
+      if service-account
+        set as-sa = system:serviceaccount:${service-account}
+        kn auth can-i --list --as=${as-sa}
+      else
+        kn auth can-i --list [--as=${user}] *group:--as-group=${_}
+      end
+    ex: ["--namespace demo", "--namespace demo --user jane@example.com", "--namespace demo --service-account demo:grocery-api"]
+    noauto_ex: true
+    expect: ["The table printed by 'kubectl auth can-i --list': resources, non-resource URLs, resource names and verbs."]
+    notes: ["The list is what RBAC grants in that namespace. Admission policies and Pod Security can still reject individual requests."]
+    rel: [check-user-permission, check-current-user, get-role-bindings]

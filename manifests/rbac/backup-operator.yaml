@@ -1,0 +1,42 @@
+# Backup operator: read access to everything the backup scripts export from
+# ONE namespace, INCLUDING Secrets (a backup without them cannot be restored),
+# and the right to run pg_dump inside the PostgreSQL pod. Read-only otherwise.
+# Treat the resulting backup files as sensitive.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tk-backup-operator
+  labels:
+    app.kubernetes.io/managed-by: k8s-platform-toolkit
+    tk.toolkit/rbac-persona: backup-operator
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, configmaps, secrets, persistentvolumeclaims, serviceaccounts]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]                      # pg_dump inside the database pod
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [get, list]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [get, list]
+  - apiGroups: [networking.istio.io, security.istio.io]
+    resources: [virtualservices, destinationrules, gateways, serviceentries, peerauthentications, requestauthentications, authorizationpolicies]
+    verbs: [get, list]
+  - apiGroups: [keda.sh]
+    resources: [scaledobjects, scaledjobs, triggerauthentications]
+    verbs: [get, list]
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: [get, list, create]

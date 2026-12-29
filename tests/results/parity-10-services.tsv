@@ -1,0 +1,16 @@
+get-services	10-services	read-only	0	0	OK	ok
+get-service-status	10-services	read-only	0	0	OK	ok
+describe-service	10-services	read-only	0	0	OK	ok
+get-service-endpoints	10-services	read-only	0	0	OK	ok
+get-endpoint-slices	10-services	read-only	0	0	OK	ok
+get-service-selectors	10-services	read-only	0	0	OK	ok
+get-service-ports	10-services	read-only	0	0	OK	ok
+get-service-external-ip	10-services	read-only	0	0	OK	ok
+get-service-dns	10-services	read-only	0	0	OK	ok
+update-service	10-services	change	0	0	OK	ok
+delete-service	10-services	destructive	0	0	OK	ok
+port-forward-service	10-services	read-only	-	-	SKIPPED-RUN	ok
+create-clusterip-service	10-services	change	0	0	OK	ok
+create-headless-service	10-services	change	8	8	OK	ok
+create-nodeport-service	10-services	change	0	0	OK	ok
+create-loadbalancer-service	10-services	change	0	0	OK	ok

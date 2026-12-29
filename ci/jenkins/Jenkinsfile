@@ -1,0 +1,128 @@
+// Jenkins pipeline for the Kubernetes Platform Toolkit (declarative syntax).
+//
+// The agent needs: bash, python3 with PyYAML, helm, and - for more tests -
+// shellcheck, bats, PowerShell 7 (pwsh), Docker and a JDK 25. A tool that is
+// missing does not break the build: its tests are reported as NOT RUN.
+//
+// No production access and no stored credentials are needed. Tests that would
+// need Azure credentials, destructive changes or paid cloud resources are not
+// part of this pipeline.
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    timeout(time: 90, unit: 'MINUTES')
+    disableConcurrentBuilds()
+  }
+
+  parameters {
+    booleanParam(name: 'INTEGRATION', defaultValue: false,
+                 description: 'Also run the demonstration in a throw-away Kind cluster (needs Docker and kind on the agent)')
+  }
+
+  stages {
+    stage('1-2 Structure and script metadata') {
+      steps {
+        sh '''
+          python3 tools/generate.py --check
+          python3 tools/check-references.py
+          python3 tools/sync-applications.py --check
+          python3 tools/build-examples.py --check
+          python3 tools/build-docs.py --check
+          python3 tools/build-prometheus-doc.py --check
+          python3 tools/build-version-matrix.py --check
+          python3 tools/check-links.py
+        '''
+      }
+    }
+    stage('3-4-7-12 Unit tests') {
+      steps {
+        // Exit code 19 means: nothing failed, but some tests could not run on
+        // this agent. That marks the build unstable, not failed.
+        script {
+          def rc = sh(returnStatus: true, script: 'scripts/42-testing/run-unit-tests.sh')
+          if (rc == 19) { unstable('Some unit tests could not run on this agent (NOT RUN).') }
+          else if (rc != 0) { error("Unit tests failed (exit code ${rc}).") }
+        }
+      }
+    }
+    stage('8 Helm charts') {
+      steps {
+        script {
+          def rc = sh(returnStatus: true, script: 'scripts/42-testing/run-helm-tests.sh')
+          if (rc == 19) { unstable('Some chart tests could not run on this agent (NOT RUN).') }
+          else if (rc != 0) { error("Chart tests failed (exit code ${rc}).") }
+        }
+      }
+    }
+    stage('5-6 Help and parity') {
+      steps {
+        script {
+          def rc = sh(returnStatus: true, script: 'scripts/42-testing/run-cross-platform-tests.sh')
+          if (rc == 19) { unstable('Parity tests need PowerShell 7 on the agent (NOT RUN).') }
+          else if (rc != 0) { error("Cross-platform tests failed (exit code ${rc}).") }
+        }
+      }
+    }
+    stage('9-10 Java compile and test') {
+      steps {
+        script {
+          def rc = sh(returnStatus: true, script: 'scripts/42-testing/run-java-tests.sh')
+          if (rc == 19) { unstable('Java tests need a JDK 25 on the agent (NOT RUN).') }
+          else if (rc != 0) { error("Java tests failed (exit code ${rc}).") }
+        }
+      }
+      post {
+        always { junit allowEmptyResults: true, testResults: 'applications/*/target/surefire-reports/TEST-*.xml' }
+      }
+    }
+    stage('11 Container images') {
+      when { expression { return sh(returnStatus: true, script: 'docker info > /dev/null 2>&1') == 0 } }
+      steps {
+        sh '''
+          for app in java-home java-web-client java-api-server java-service-client java-admin java-mtls-server java-mtls-client; do
+            scripts/29-java-build/build-java-docker-image.sh --name "$app" --tag "ci-${BUILD_NUMBER}" || exit 1
+          done
+        '''
+      }
+    }
+    stage('13 Integration in a Kind cluster') {
+      when { expression { return params.INTEGRATION } }
+      steps {
+        sh '''
+          kind create cluster --name "tk-ci-${BUILD_NUMBER}" --config manifests/kind/kind-cluster.yaml --wait 180s
+          cp config/kind.env.example config/kind.env
+          scripts/46-demos/run-complete-demo.sh --profile kind --context "kind-tk-ci-${BUILD_NUMBER}" --namespace demo --with-mtls --yes
+          scripts/11-networking/deploy-curl-test-pod.sh --profile kind --context "kind-tk-ci-${BUILD_NUMBER}" --namespace demo
+          scripts/42-testing/run-all-tests.sh --profile kind --context "kind-tk-ci-${BUILD_NUMBER}" --namespace demo --with-cluster --with-mtls --category 07-pods
+        '''
+      }
+      post {
+        // The cluster exists only for this build. Remove it whatever happened.
+        always { sh 'kind delete cluster --name "tk-ci-${BUILD_NUMBER}" || true' }
+      }
+    }
+    stage('14 Test report') {
+      steps {
+        sh '''
+          mkdir -p reports
+          scripts/42-testing/generate-test-report.sh --details --output html --output-file reports/test-report.html
+        '''
+      }
+    }
+    stage('15 Package') {
+      when { branch 'main' }
+      steps {
+        sh 'git archive --format=zip --prefix=k8s-platform-toolkit/ --output=k8s-platform-toolkit.zip HEAD'
+        archiveArtifacts artifacts: 'k8s-platform-toolkit.zip', fingerprint: true
+      }
+    }
+  }
+
+  post {
+    always {
+      archiveArtifacts artifacts: 'output/test-results/**, reports/**', allowEmptyArchive: true
+    }
+  }
+}

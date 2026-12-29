@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "istio-security values",
+  "type": "object",
+  "properties": {
+    "stages": {
+      "type": "object",
+      "properties": {
+        "mtls": {"type": "boolean"},
+        "jwt": {"type": "boolean"},
+        "authorization": {"type": "boolean"},
+        "defaultDeny": {"type": "boolean"}
+      }
+    },
+    "mtls": {
+      "type": "object",
+      "properties": {
+        "mode": {"enum": ["STRICT", "PERMISSIVE", "DISABLE"]},
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+              "labels": {"type": "object", "minProperties": 1},
+              "mode": {"enum": ["STRICT", "PERMISSIVE", "DISABLE"]},
+              "portLevelMtls": {"type": "object", "additionalProperties": {"enum": ["STRICT", "PERMISSIVE", "DISABLE"]}}
+            },
+            "required": ["name", "labels"]
+          }
+        }
+      }
+    },
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "issuer": {"type": "string", "pattern": "^https?://[^*]+$"},
+        "jwksUri": {"type": "string", "pattern": "^https?://[^*]+$"},
+        "audiences": {"type": "array", "items": {"type": "string"}},
+        "forwardOriginalToken": {"type": "boolean"},
+        "workloads": {"type": "array", "items": {"type": "object", "required": ["name", "labels"]}}
+      }
+    },
+    "authorization": {
+      "type": "object",
+      "properties": {
+        "policies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+              "action": {"enum": ["ALLOW", "DENY", "AUDIT", "CUSTOM"]},
+              "labels": {"type": "object"},
+              "rules": {"type": "array"}
+            },
+            "required": ["name", "rules"]
+          }
+        },
+        "allowMetricsAndProbes": {"type": "boolean"},
+        "managementPorts": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

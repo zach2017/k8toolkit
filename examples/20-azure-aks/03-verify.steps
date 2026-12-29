@@ -1,0 +1,14 @@
+# example: 20-azure-aks
+# step: 03-verify
+# title: Verify
+# about: Confirms that the setup of the example "the same platform on azure aks" is in place. Reads only.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+check-aks-connectivity
+get-aks-node-pools
+get-aks-istio-status
+get-aks-keda-status

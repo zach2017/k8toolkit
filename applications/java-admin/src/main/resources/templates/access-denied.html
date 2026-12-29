@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Access denied')}"><title>Access denied</title></head>
+<body>
+<header th:replace="~{fragments :: topbar('')}"></header>
+<main class="inner" id="main">
+  <h1>Access denied</h1>
+  <div class="notice bad">
+    <p>You are signed in<span th:if="${ui?.username() != null}"> as <strong th:text="${ui?.username()}">user1</strong></span>,
+      but your roles do not allow this page.</p>
+  </div>
+  <p>The administration pages need the role admin. This attempt was recorded as a security event.</p>
+  <p th:if="${ui?.signedIn()}">Your roles:
+    <span class="tag" th:each="role : ${ui?.roles()}" th:text="${role}">user</span>
+    <span class="muted" th:if="${ui != null and #lists.isEmpty(ui.roles())}">none</span></p>
+  <p><a class="btn" th:href="@{/}" href="/">Back to the start page</a></p>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

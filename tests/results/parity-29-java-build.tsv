@@ -1,0 +1,13 @@
+check-java-version	29-java-build	local	3	3	OK	ok
+check-maven-version	29-java-build	local	0	0	OK	ok
+clean-java-project	29-java-build	local	-	-	SKIPPED-RUN	ok
+compile-java-project	29-java-build	local	-	-	SKIPPED-RUN	ok
+test-java-project	29-java-build	local	-	-	SKIPPED-RUN	ok
+package-java-project	29-java-build	local	-	-	SKIPPED-RUN	ok
+build-java-application	29-java-build	local	-	-	SKIPPED-RUN	ok
+build-all-java-applications	29-java-build	local	1	1	OK	ok
+run-java-application	29-java-build	local	6	6	OK	ok
+get-java-dependencies	29-java-build	local	-	-	SKIPPED-RUN	ok
+build-java-docker-image	29-java-build	local	1	1	OK	ok
+push-java-docker-image	29-java-build	local	2	2	OK	ok
+load-java-image-kind	29-java-build	local	3	3	OK	ok

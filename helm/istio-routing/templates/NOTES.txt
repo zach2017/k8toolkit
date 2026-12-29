@@ -1,0 +1,13 @@
+Routes in namespace {{ .Release.Namespace }} (gateway {{ .Values.gateway }}):
+{{- range .Values.routes }}
+  https://{{ .host }}  ->  {{ .service }}:{{ .port }}
+{{- end }}
+
+Check them:
+  scripts/21-istio-routing/get-virtual-services.sh --namespace {{ .Release.Namespace }}
+  scripts/21-istio-routing/check-gateway-routes.sh
+  scripts/21-istio-routing/check-route-conflicts.sh
+
+The host names must resolve to the ingress gateway. On a local cluster run
+  scripts/21-istio-routing/configure-demo-hosts.sh
+to see the lines to add to your hosts file.

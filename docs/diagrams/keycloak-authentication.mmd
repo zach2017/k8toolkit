@@ -1,0 +1,12 @@
+flowchart TB
+  subgraph KC["Keycloak"]
+    R["Realm demorealm"]
+    R --> RO["Roles: admin, developer, user, viewer, service-reader, service-writer"]
+    R --> G["Groups: administrators, developers, users, viewers"]
+    R --> CL["Clients: java-web-client, java-admin, java-api-server, java-service-client"]
+    R --> US["Users: admin, developer, user1, viewer"]
+  end
+  PG[("PostgreSQL")] --- KC
+  B["Browser"] -->|"signs in"| KC
+  SVC["Service"] -->|"client credentials"| KC
+  KC -->|"signed tokens"| APP["Applications"]

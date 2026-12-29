@@ -1,0 +1,565 @@
+# =============================================================================
+# _common.yaml - shared vocabulary of the script registry.
+#
+#   samples   example values used to build the EXAMPLES section of each help
+#   arglib    arguments that mean the same thing in many scripts
+#   verbs     what the first word of a script name means (get, create, ...)
+#   concepts  plain-language explanations with a grocery store (g) and a
+#             school (s) analogy; used in help screens, the glossary and docs
+#
+# Keep this file ASCII only (Windows PowerShell 5.1 reads scripts as ANSI).
+# =============================================================================
+# Named go-templates available to every category (a category may override one).
+tpl:
+  one-per-item: '{{range .items}}x{{"\n"}}{{end}}'
+  names: '{{range .items}}{{.metadata.name}}{{"\n"}}{{end}}'
+  ns-names: '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}{{"\n"}}{{end}}'
+  selector-of: '{{$first := true}}{{range $k, $v := .spec.selector.matchLabels}}{{if not $first}},{{end}}{{$k}}={{$v}}{{$first = false}}{{end}}'
+  svc-selector-of: '{{$first := true}}{{range $k, $v := .spec.selector}}{{if not $first}},{{end}}{{$k}}={{$v}}{{$first = false}}{{end}}'
+  warn-events: '{{range .items}}{{.involvedObject.kind}}/{{.involvedObject.name}} {{.reason}}: {{printf "%.160s" .message}}{{"\n"}}{{end}}'
+  bad-containers: '{{range $p := .items}}{{range .status.containerStatuses}}{{if or (and .state.waiting (ne .state.waiting.reason "ContainerCreating") (ne .state.waiting.reason "PodInitializing")) (and .state.terminated (ne .state.terminated.reason "Completed"))}}{{$p.metadata.name}}/{{.name}}: {{if .state.waiting}}{{.state.waiting.reason}}{{with .state.waiting.message}} - {{printf "%.120s" .}}{{end}}{{else}}{{.state.terminated.reason}} (exit {{.state.terminated.exitCode}}){{end}}{{"\n"}}{{end}}{{end}}{{end}}'
+  pod-states: '{{range .items}}{{.metadata.name}}: {{.status.phase}}{{range .status.containerStatuses}} [{{.name}} ready={{.ready}} restarts={{.restartCount}}{{if .state.waiting}} waiting={{.state.waiting.reason}}{{end}}{{if .state.terminated}} terminated={{.state.terminated.reason}}{{end}}]{{end}}{{"\n"}}{{end}}'
+  not-ready-pods: '{{range .items}}{{$n := .metadata.name}}{{if eq .status.phase "Running"}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}} is Running but not Ready{{"\n"}}{{end}}{{end}}{{else if ne .status.phase "Succeeded"}}{{$n}} is {{.status.phase}}{{"\n"}}{{end}}{{end}}'
+  conditions: '{{range .status.conditions}}{{.type}}={{.status}}{{with .reason}} ({{.}}){{end}}{{with .message}}: {{printf "%.160s" .}}{{end}}{{"\n"}}{{end}}'
+  ready-of: '{{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}'
+  images-of: '{{range .spec.template.spec.containers}}{{.name}}={{.image}}{{"\n"}}{{end}}'
+
+samples:
+  namespace: demo
+  context: kind-demo-cluster
+  profile: kind
+  pod: grocery-api-7d9f8b6c5-x2x4q
+  container: api
+  deployment: grocery-api
+  service: grocery-api
+  name: grocery-api
+  node: worker-1
+  image: registry.example.com/grocery-api
+  tag: 1.0.0
+  replicas: 3
+  port: 8080
+  target-port: 8080
+  host: app.demo.local
+  file: ./manifest.yaml
+  release: demo-release
+  chart: ./helm/java-application
+  selector: app=grocery-api
+  since: 30m
+  tail: 200
+  search: Exception
+  output-file: ./output/result.json
+  output-dir: ./backups
+  resource-group: rg-demo
+  cluster: aks-demo
+  registry: myregistry
+  subscription: Development
+  key-vault: kv-demo
+  node-pool: nodepool1
+  realm: demorealm
+  client: java-web-client
+  username: user1
+  role: developer
+  group: developers
+  key: environment
+  value: demo
+  label: tier=backend
+  annotation: owner=platform-team
+  env: SPRING_PROFILES_ACTIVE=kind
+  local-port: 8080
+  remote-port: 8080
+  url: https://api.demo.local/api/hello
+  query: up
+  component: redis
+  app: java-api-server
+  size: 1Gi
+  storage-class: standard
+  secret: demo-credentials
+  configmap: demo-config
+  service-account: grocery-api
+  user: jane@example.com
+  verb: get
+  resource: pods
+  cert: ./certificates/server.crt
+  ca: ./certificates/ca.crt
+  common-name: api.demo.local
+  san: api.demo.local
+  to-revision: 2
+  path: /api
+  weight: 10
+  queue: orders
+  count: 100
+  rate: 5
+  duration: 60
+  requests: 200
+  dashboard: ./helm/monitoring/dashboards/kubernetes-overview.json
+  backup: ./backups/demo-20260101T120000Z
+  bundle: ./output/offline-bundle
+  step: 12
+  source: nginx:1.27
+  target: registry.internal:5000/nginx:1.27
+  cluster-name: demo-cluster
+  script: get-pods
+  text: logs
+  database: keycloak
+  db-user: keycloak
+  mode: STRICT
+  issuer: https://keycloak.demo.local/realms/demorealm
+  audience: java-api-server
+  principal: cluster.local/ns/demo/sa/java-web-client
+  method: GET
+  location: eastus
+  version-id: 1.36
+  kind: deployment
+  from: java-service-client
+  to: java-api-server
+  claim: demo-data
+  snapshot: demo-data-snap
+  password-file: ./secrets/password.txt
+  values: ./values.yaml
+  chart-version: 1.0.0
+  timeout: 5m
+  interval: 5
+  cpu: 250m
+  memory: 512Mi
+  schedule: "*/5 * * * *"
+  command: "date"
+  job: demo-job
+  cronjob: nightly-report
+  ingress: demo-ingress
+  policy: default-deny
+  gateway: demo-gateway
+  route: grocery-api
+  scaled-object: java-api-server
+  trigger: orders-auth
+  certificate: demo-tls
+  issuer-name: demo-ca
+  days: 30
+  alias: demo
+  revision: default
+  repo: demo-repo
+  repo-url: https://charts.example.com
+  redirect-uri: https://app.demo.local/login/oauth2/code/keycloak
+  scope: demo-audience
+  local-path: ./notes.txt
+  remote-path: /tmp/notes.txt
+  quota-cpu: "4"
+  quota-memory: 8Gi
+  quota-pods: "20"
+  effect: NoSchedule
+  topic: orders
+  token-file: ./secrets/token.txt
+  archive: ./output/images.tar
+  directory: ./output
+  pattern: ERROR
+  level: ERROR
+  max-pods: 20
+  secret-name: demo-tls
+  data: greeting=hello
+  format: json
+
+arglib:
+  name: "name|k8sname|Resource name"
+  pod: "pod|k8sname|Pod name"
+  container: "container|k8sname|Container name (default: the pod's first container)"
+  deployment: "deployment|k8sname|Deployment name"
+  service: "service|k8sname|Service name"
+  node: "node|k8sname|Node name"
+  image: "image|image|Container image, without the tag"
+  tag: "tag|name|Container image tag (never 'latest' for real deployments)"
+  replicas: "replicas|int|Number of replicas"
+  port: "port|port|Service port"
+  target-port: "target-port|port|Container port"
+  host: "host|host|Host name"
+  file: "file|file|Input file"
+  release: "release|name|Helm release name"
+  chart: "chart|str|Helm chart: repo/name, a folder, a .tgz file or an oci:// URL"
+  since: "since|duration|Only logs newer than this, for example 30m"
+  since-time: "since-time|time|Only logs after this RFC 3339 time"
+  tail: "tail=200|int|Number of most recent lines"
+  no-mask: "no-mask!|Show log lines exactly as written (by default values that look like passwords or tokens are replaced with ***)"
+  force: "force!|Overwrite an existing file"
+  previous: "previous!|Read the logs of the previous (crashed) container"
+  follow: "follow!|Keep streaming new lines until Ctrl+C"
+  timestamps: "timestamps!|Add a timestamp to every line"
+  all-containers: "all-containers!|Include every container of the pod"
+  search: "search|regex|Only lines that match this text or regular expression"
+  exclude: "exclude|regex|Drop lines that match this text or regular expression"
+  severity: "severity|enum:ERROR,WARN,INFO,DEBUG|Only lines of this log level"
+  max-pods: "max-pods=20|posint|Read at most this many pods"
+  key: "key|str|Key name"
+  value: "value|str|Value"
+  label: "label*|kv|Label as KEY=VALUE (repeatable)"
+  annotation: "annotation*|kv|Annotation as KEY=VALUE (repeatable)"
+  env: "env*|kv|Environment variable as KEY=VALUE (repeatable; never put passwords here)"
+  output-dir: "output-dir|path|Folder for the result files"
+  local-port: "local-port|port|Port on this computer"
+  remote-port: "remote-port|port|Port in the cluster"
+  url: "url|url|Full URL to call"
+  realm: "realm=@CFG:KEYCLOAK_REALM|name|Keycloak realm"
+  client: "client|name|Keycloak client ID"
+  username: "username|name|User name"
+  role: "role|name|Role name"
+  group: "group|name|Group name"
+  secret: "secret|k8sname|Secret name"
+  configmap: "configmap|k8sname|ConfigMap name"
+  service-account: "service-account|k8sname|Service account name"
+  size: "size|quantity|Storage size, for example 1Gi"
+  storage-class: "storage-class|k8sname|StorageClass name (default: the cluster default)"
+  no-wait: "no-wait!|Return right away instead of waiting for readiness"
+  rollback-on-failure: "rollback-on-failure!|Undo the release automatically when the install or upgrade fails"
+  release-opt: "release|name|Helm release name (default: pinned in config/versions.yaml)"
+  resource-group: "resource-group=@CFG:AZURE_RESOURCE_GROUP|azname|Azure resource group"
+  cluster: "cluster=@CFG:AZURE_AKS_CLUSTER|azname|AKS cluster name"
+  registry: "registry=@CFG:AZURE_CONTAINER_REGISTRY|azname|Azure Container Registry name"
+  key-vault: "key-vault=@CFG:AZURE_KEY_VAULT|azname|Azure Key Vault name"
+  node-pool: "node-pool|azname|AKS node pool name"
+  tenant: "tenant|str|Microsoft Entra tenant ID or domain"
+  location: "location|azname|Azure region"
+  use-device-code: "use-device-code!|Sign in with a device code (for machines without a browser)"
+  app: "app|k8sname|Application name"
+  cacert: "cacert|file|CA certificate used to verify HTTPS (PEM)"
+  insecure: "insecure!|Skip TLS verification (demonstrations only; a warning is printed)"
+  keycloak-url: "keycloak-url|url|Keycloak base URL (default: https://KEYCLOAK_HOST from the profile)"
+  prometheus-url: "prometheus-url|url|Prometheus base URL (default: a temporary port-forward)"
+  password-file: "password-file|file|File that holds the password (first line). Never pass passwords as arguments"
+
+verbs:
+  get:       {op: read, phrase: "This script reads the current {things} and shows them, so you can see what exists and how it is doing.", when: ["You want to see the current {things}.", "Something looks wrong and you need facts before changing anything."]}
+  list:      {op: read, phrase: "This script lists the {things} that exist right now.", when: ["You want an overview of the {things}.", "You need a name to pass to another script."]}
+  describe:  {op: read, phrase: "This script prints the full details of one {thing}, including recent events, so you can read its whole story.", when: ["A {thing} misbehaves and the short list is not enough.", "You want to see settings and recent events together."]}
+  check:     {op: read, phrase: "This script inspects the {things} and tells you PASS or FAIL for each thing it looked at. It only looks; it never fixes.", when: ["Before you start work, to be sure the basics are in place.", "After a change, to confirm nothing broke."]}
+  verify:    {op: read, phrase: "This script proves that the {things} really work as intended, using evidence instead of assumptions.", when: ["Right after an installation or change.", "Before you tell someone it works."]}
+  validate:  {op: read, phrase: "This script checks the {things} against the rules before anything is applied.", when: ["Before applying a change.", "In a CI pipeline."]}
+  diagnose:  {op: read, phrase: "This script gathers evidence about the {things}, explains what it found in plain language and suggests what to check next. It never changes anything.", when: ["Something is broken and you do not know why yet.", "You want a report to share with a teammate."]}
+  analyze:   {op: read, phrase: "This script studies the {things} and reports problems it can recognise.", when: ["After changing configuration.", "When traffic does not behave as expected."]}
+  generate:  {op: read, phrase: "This script collects information about the {things} and writes a report you can save or share.", when: ["You need a status report.", "You want a record of the state before or after a change."]}
+  summarize: {op: read, phrase: "This script boils a lot of detail about the {things} down to the important points.", when: ["There is too much output to read by hand."]}
+  watch:     {op: read, phrase: "This script refreshes the view of the {things} every few seconds until you stop it or the time limit ends.", when: ["You are waiting for a change to finish.", "You want to see behaviour over time."]}
+  wait:      {op: read, phrase: "This script waits, up to a time limit, until the {things} reach the state you asked for.", when: ["A following step needs the {thing} to be ready first.", "In automation, between two steps."]}
+  search:    {op: read, phrase: "This script looks through the {things} for the text you give it.", when: ["You know what you are looking for but not where it is."]}
+  filter:    {op: read, phrase: "This script keeps only the {things} that match your conditions.", when: ["The full output is too noisy."]}
+  follow:    {op: read, phrase: "This script keeps showing new {things} as they arrive, until you press Ctrl+C.", when: ["You want to watch an application live."]}
+  query:     {op: read, phrase: "This script asks a question about the {things} and prints the answer.", when: ["You need a number or a trend."]}
+  export:    {op: read, phrase: "This script saves a copy of the {things} to a file.", when: ["You want to keep, compare or share the current state."]}
+  collect:   {op: read, phrase: "This script gathers many pieces of information about the {things} into one folder.", when: ["You are asking someone else for help and they need the facts."]}
+  inspect:   {op: read, phrase: "This script looks inside one of the {things} and shows its details.", when: ["You want to know exactly what you have."]}
+  diff:      {op: read, phrase: "This script compares what is running with what you are about to apply and shows the differences.", when: ["Before an upgrade, to see exactly what will change."]}
+  lint:      {op: read, phrase: "This script proofreads the {things} for mistakes.", when: ["Before committing or installing."]}
+  template:  {op: read, phrase: "This script fills in the blanks of the {things} and shows the finished result without installing anything.", when: ["You want to read the final YAML before installing."]}
+  test:      {op: read, phrase: "This script runs a controlled experiment against the {things} and reports whether the result matches what is expected.", when: ["After configuration changes.", "To prove both the allowed and the rejected case."]}
+  display:   {op: read, phrase: "This script shows the {things} currently in effect.", when: ["You want to know which settings a script will use."]}
+  create:    {op: change, phrase: "This script creates new {things} from the options you give it.", when: ["You need a new {thing}."]}
+  apply:     {op: change, phrase: "This script sends your description of the {things} to the cluster, which creates or updates them to match.", when: ["You have a manifest file to roll out."]}
+  update:    {op: change, phrase: "This script changes existing {things}.", when: ["A setting must change."]}
+  configure: {op: change, phrase: "This script sets up the {things} so the parts of the platform work together.", when: ["After installing a component.", "When wiring two components together."]}
+  set:       {op: change, phrase: "This script sets a value on the {things}.", when: ["A limit or default must be defined."]}
+  label:     {op: change, phrase: "This script puts a name tag (a label) on the {things}.", when: ["Other tools must be able to find or group the {things}."]}
+  remove:    {op: change, phrase: "This script takes a tag or setting off the {things}.", when: ["A label or mark is no longer wanted."]}
+  taint:     {op: change, downtime: possible, phrase: "This script marks a node so that ordinary pods stay away from it.", when: ["A node is reserved for special work or is being prepared for maintenance."]}
+  enable:    {op: change, phrase: "This script switches a feature on for the {things}.", when: ["You are ready to start using the feature."]}
+  disable:   {op: change, phrase: "This script switches a feature off for the {things}.", when: ["The feature causes trouble or is no longer wanted."]}
+  allow:     {op: change, phrase: "This script adds a rule that lets a specific caller through.", when: ["A legitimate caller is being refused."]}
+  deny:      {op: change, phrase: "This script adds a rule that blocks a specific kind of request.", when: ["A path or caller must be closed off."]}
+  assign:    {op: change, phrase: "This script gives a role or membership to a user or group.", when: ["Someone needs more access."]}
+  reset:     {op: change, phrase: "This script replaces a credential with a new one.", when: ["A password was forgotten or may have leaked."]}
+  rotate:    {op: change, downtime: possible, phrase: "This script replaces a credential or certificate with a fresh one.", when: ["On a schedule, or after a suspected leak."]}
+  renew:     {op: change, phrase: "This script asks for a fresh certificate before the old one runs out.", when: ["A certificate is close to expiring."]}
+  restart:   {op: change, downtime: possible, phrase: "This script replaces the running copies one at a time with fresh ones.", when: ["Configuration changed and the pods must pick it up.", "The application is stuck but the pods look healthy."]}
+  scale:     {op: change, downtime: possible, phrase: "This script changes how many copies are running.", when: ["Load went up or down."]}
+  pause:     {op: change, phrase: "This script puts changes to the {things} on hold.", when: ["You want to make several edits before anything rolls out."]}
+  resume:    {op: change, phrase: "This script lets paused {things} continue.", when: ["Your edits are done."]}
+  suspend:   {op: change, phrase: "This script stops scheduled runs without deleting the schedule.", when: ["A scheduled job must not run for a while."]}
+  rollback:  {op: change, downtime: possible, phrase: "This script goes back to an earlier version of the {things}.", when: ["A new version misbehaves."]}
+  switch:    {op: local, phrase: "This script changes which {thing} your own tools use by default. It edits your local kubeconfig, not the cluster.", when: ["You are about to work on a different cluster or namespace."]}
+  select:    {op: local, phrase: "This script remembers your choice on this computer.", when: ["You want every later command to use the same profile."]}
+  initialize: {op: local, phrase: "This script creates your personal copies of the example files.", when: ["First use of the toolkit on this computer."]}
+  backup:    {op: read, phrase: "This script saves a copy of the {things} to files on this computer. It reads from the cluster and does not change it.", when: ["Before a risky change.", "On a schedule."]}
+  restore:   {op: destroy, downtime: possible, phrase: "This script puts saved {things} back into the cluster. Existing ones can be overwritten, so it asks first.", when: ["Something was lost or broken and you have a backup."]}
+  install:   {op: change, phrase: "This script installs the pinned version of the {things} with Helm and waits until it is ready.", when: ["The component is not installed yet."]}
+  upgrade:   {op: change, downtime: possible, phrase: "This script moves the {things} to the pinned version with Helm.", when: ["A newer pinned version or new settings must be rolled out."]}
+  uninstall: {op: destroy, downtime: likely, phrase: "This script removes the {things} from the cluster after asking for confirmation.", when: ["The component is no longer needed.", "You are cleaning up a demonstration."]}
+  delete:    {op: destroy, downtime: possible, phrase: "This script removes {things} after asking for confirmation.", when: ["The {thing} is no longer needed."]}
+  cleanup:   {op: destroy, downtime: likely, phrase: "This script removes only what a demonstration created.", when: ["You are finished with a demonstration."]}
+  add:       {op: local, phrase: "This script registers the {things} on this computer.", when: ["A new source is needed."]}
+  download:  {op: local, phrase: "This script downloads the {things} to this computer.", when: ["You are preparing an offline bundle.", "You want to inspect something before installing it."]}
+  package:   {op: local, phrase: "This script packs the {things} into one file.", when: ["You want to publish or move the chart."]}
+  build:     {op: local, phrase: "This script builds the {things} on this computer.", when: ["The source code changed."]}
+  compile:   {op: local, phrase: "This script compiles the source code.", when: ["You want to find compile errors quickly."]}
+  clean:     {op: local, phrase: "This script deletes build output on this computer.", when: ["A build behaves strangely and you want a fresh start."]}
+  tag:       {op: local, phrase: "This script gives an image an additional name.", when: ["An image must be pushed to another registry."]}
+  push:      {op: change, phrase: "This script uploads the {things} to a registry.", when: ["The cluster must be able to pull the image."]}
+  pull:      {op: local, phrase: "This script downloads the {things} from a registry.", when: ["You need the image locally."]}
+  save:      {op: local, phrase: "This script writes the {things} to an archive file.", when: ["Images must travel to a machine without Internet access."]}
+  load:      {op: change, phrase: "This script copies the {things} into the place where the cluster can use them.", when: ["A locally built image must run in a local cluster."]}
+  connect:   {op: change, phrase: "This script links two local pieces together.", when: ["A local registry must be reachable from the cluster nodes."]}
+  login:     {op: local, phrase: "This script signs this computer in.", when: ["Before pushing or pulling private images."]}
+  azure:     {op: local, phrase: "This script manages the Azure sign-in on this computer.", when: ["Before any AKS work.", "When the session has expired."]}
+  convert:   {op: local, phrase: "This script rewrites a local file into another form.", when: ["Your kubeconfig must use a different sign-in method."]}
+  exec:      {op: change, phrase: "This script runs a command inside a running container.", when: ["You need to look around inside a container."]}
+  port:      {op: read, phrase: "This script opens a temporary tunnel from this computer to something inside the cluster.", when: ["You need to reach an internal port without exposing it."]}
+  copy:      {op: change, phrase: "This script copies a file between this computer and a container.", when: ["You need a file from, or in, a container."]}
+  run:       {op: change, phrase: "This script runs a sequence of steps.", when: ["You want the whole flow, not a single task."]}
+  deploy:    {op: change, phrase: "This script installs or updates the application with Helm and waits until it is ready.", when: ["A new image or setting must be rolled out."]}
+  expand:    {op: change, phrase: "This script asks for more storage.", when: ["A volume is filling up."]}
+  cordon:    {op: change, phrase: "This script tells the scheduler to stop placing new pods on a node. Running pods stay.", when: ["Before maintenance on a node."]}
+  uncordon:  {op: change, phrase: "This script lets the scheduler use a node again.", when: ["Maintenance is finished."]}
+  drain:     {op: destroy, downtime: possible, phrase: "This script politely moves the pods off a node, respecting PodDisruptionBudgets.", when: ["A node must be emptied for maintenance or replacement."]}
+  import:    {op: change, phrase: "This script loads saved {things} into the target system.", when: ["Moving configuration between environments."]}
+  mirror:    {op: change, phrase: "This script copies the {things} into your own registry or repository.", when: ["The cluster cannot reach the public Internet."]}
+  rewrite:   {op: local, phrase: "This script rewrites references so they point at your own registry.", when: ["Preparing manifests for an isolated network."]}
+  consume:   {op: change, phrase: "This script takes messages off a queue.", when: ["You want to see the queue shrink."]}
+  start:     {op: change, phrase: "This script starts a controlled, limited activity.", when: ["You want to see autoscaling react."]}
+  stop:      {op: change, phrase: "This script stops an activity that this toolkit started.", when: ["You want the load test to end now."]}
+  logout:    {op: change, phrase: "This script ends a sign-in session.", when: ["A session must end now."]}
+
+concepts:
+  toolkit:
+    label: tool
+    g: "A toolkit is like the drawer of tools behind the customer service desk: each tool does one job."
+    s: "A toolkit is like the supply cupboard in a school office: each item has one use."
+  prerequisite:
+    label: required tool
+    g: "Before a grocery store can open, the lights, the tills and the scales must work. Prerequisites are the tools this toolkit needs before it can do anything."
+    s: "Before a lesson can start, the classroom needs chairs, a board and markers. Prerequisites are the tools that must be in place first."
+  config:
+    label: setting
+    g: "A configuration profile is like the opening-day checklist for one particular store: which doors, which tills, which opening hours."
+    s: "A configuration profile is like the timetable for one particular class: which room, which teacher, which hours."
+  cluster:
+    label: cluster part
+    g: "A cluster is like the whole grocery store: many departments working together under one roof."
+    s: "A cluster is like the whole school: many buildings and classrooms run as one place."
+  control-plane:
+    label: control plane part
+    g: "The control plane is like the store manager's office: it decides who works where and keeps the official records."
+    s: "The control plane is like the principal's office: it keeps the timetable and tells everyone where to go."
+  context:
+    label: context
+    plural: contexts
+    g: "A context is like the key ring for one particular store: it says which store you are talking to and who you are there."
+    s: "A context is like a visitor badge for one particular school: it says which school you may enter and as whom."
+  namespace:
+    label: namespace
+    g: "A namespace is like one department of the store (bakery, dairy): the same building, but its own shelves and its own staff list."
+    s: "A namespace is like one grade level in a school: the same building, but its own classrooms and class lists."
+  node:
+    label: node
+    g: "A node is like one work area of the store with its own counters and power outlets; employees (pods) are placed on it."
+    s: "A node is like one school building; classrooms (pods) are placed inside it."
+  deployment:
+    label: deployment
+    g: "A Deployment is like the staffing plan for one counter: it says how many employees should be working and which uniform (image) they wear."
+    s: "A Deployment is like the staffing plan for a class: how many teachers are needed and which lesson plan they follow."
+  workload:
+    label: workload
+    g: "Workloads are the different kinds of staffing plans in the store: permanent counters, one-off tasks and scheduled chores."
+    s: "Workloads are the different kinds of school activities: daily classes, one-off events and scheduled duties."
+  pod:
+    label: pod
+    g: "A pod is like one employee at a workstation: the place where the work actually happens."
+    s: "A pod is like one classroom in use: the place where the teaching actually happens."
+  logs:
+    label: log
+    g: "Logs are the notebook an employee keeps during the shift: every line says what happened and when."
+    s: "Logs are the class diary a teacher keeps: every line says what happened and when."
+  events:
+    label: event
+    g: "Events are the announcements over the store loudspeaker: short notices about what just happened."
+    s: "Events are the notices on the school bulletin board: short messages about what just happened."
+  error:
+    label: error
+    g: "Errors are the incident reports of the store: something went wrong and somebody wrote down what they saw."
+    s: "Errors are the incident slips sent to the school office: something went wrong and it was written down."
+  service:
+    label: service
+    g: "A Service is like the phone number of a department: you call one number and whoever is on duty answers."
+    s: "A Service is like the extension number of a classroom: you dial one number and reach whoever teaches there today."
+  network:
+    label: network path
+    g: "Networking is like the aisles, doors and phone lines of the store: the paths people and messages travel."
+    s: "Networking is like the hallways and the intercom of a school: the paths people and messages travel."
+  network-policy:
+    label: network policy
+    plural: network policies
+    g: "A NetworkPolicy is like a staff-only sign on a door: it says who may walk through and who may not."
+    s: "A NetworkPolicy is like a hall pass rule: it says which students may enter which rooms."
+  ingress:
+    label: ingress rule
+    g: "An Ingress or Gateway is like the main entrance of the store with a greeter who sends each customer to the right department."
+    s: "An Ingress or Gateway is like the school entrance with a receptionist who sends each visitor to the right room."
+  storage:
+    label: volume
+    g: "Persistent storage is like the stock room: what is put there is still there tomorrow, even when the staff changes."
+    s: "Persistent storage is like the school archive room: records stay there even when classes change."
+  configmap:
+    label: ConfigMap
+    g: "A ConfigMap is like the notice sheet taped next to a till: opening hours, prices of the day - settings anyone may read."
+    s: "A ConfigMap is like the timetable pinned to a classroom door: settings anyone may read."
+  secret:
+    label: Secret
+    g: "A Secret is like the safe in the back office: it holds keys and codes. In Kubernetes the contents are only encoded (base64), not encrypted, so treat access to it like access to the safe."
+    s: "A Secret is like the locked cabinet in the school office that holds the master keys. Kubernetes only encodes the contents (base64); it does not encrypt them by itself."
+  rbac:
+    label: permission rule
+    g: "RBAC is like the job descriptions of the store: a cashier may open the till, only the manager may open the safe."
+    s: "RBAC is like the school rule book for staff: a teacher may enter grades, only the principal may change the timetable."
+  security:
+    label: security setting
+    g: "Security checks are like the evening walk-through of the store: are the doors locked, is the safe closed, is anyone where they should not be?"
+    s: "Security checks are like the caretaker's evening round: are the doors locked and the windows shut?"
+  helm:
+    label: Helm release
+    g: "Helm is like a store setup package: one box that contains the shelves, the signs and the instructions, installed in one go."
+    s: "Helm is like a classroom setup kit: desks, posters and instructions delivered as one package."
+  chart:
+    label: Helm chart
+    g: "A Helm chart is like the setup package for one kind of counter: instructions plus blanks (values) you fill in for your store."
+    s: "A Helm chart is like a lesson kit with blanks (values) you fill in for your class."
+  docker:
+    label: container image
+    g: "A container image is like a sealed box with a uniform, tools and instructions for one job: open it anywhere and the employee can start working."
+    s: "A container image is like a sealed lesson box: open it in any classroom and the lesson can start."
+  kind:
+    label: Kind cluster
+    g: "Kind is like a practice store built inside a warehouse: small, cheap and safe to experiment in."
+    s: "Kind is like a model school built for teacher training: small and safe to practise in."
+  registry:
+    label: registry
+    plural: registries
+    g: "A registry is like the central warehouse where the sealed boxes (images) are kept until a store orders them."
+    s: "A registry is like the district depot where lesson boxes are stored until a school orders them."
+  aks:
+    label: AKS cluster
+    g: "AKS is like renting a fully managed store building from Microsoft: they run the manager's office (control plane), you run the departments."
+    s: "AKS is like a school building run by the district: they run the office, you run the classes."
+  azure:
+    label: Azure account
+    g: "Your Azure account is like the head-office badge that lets you into the stores your company owns."
+    s: "Your Azure account is like the district staff badge that lets you into the schools you work for."
+  acr:
+    label: Azure container registry
+    plural: Azure container registries
+    g: "Azure Container Registry is like your company's private warehouse for sealed boxes (images)."
+    s: "Azure Container Registry is like the district's private depot for lesson boxes."
+  keyvault:
+    label: Key Vault
+    g: "Azure Key Vault is like a bank deposit box outside the store: keys are kept there and only lent out when needed."
+    s: "Azure Key Vault is like the district safe: keys are kept there and lent out when needed."
+  istio:
+    label: Istio component
+    g: "Istio is like the internal traffic and security system of the store: it guides every trolley and checks every badge between departments."
+    s: "Istio is like the hallway security system of a school: it guides everyone between rooms and checks badges on the way."
+  sidecar:
+    label: sidecar proxy
+    plural: sidecar proxies
+    g: "A sidecar is like a personal assistant standing next to each employee: every message goes through the assistant, who checks badges and keeps notes."
+    s: "A sidecar is like a classroom aide beside each teacher: every note passes through the aide, who checks who sent it."
+  istio-gateway:
+    label: Istio gateway
+    g: "The Istio gateway is like the main entrance with a security desk: every visitor comes in here and is sent to the right department."
+    s: "The Istio gateway is like the school's front desk: every visitor signs in here and is sent to the right room."
+  routing:
+    label: routing rule
+    g: "Routing rules are like the signs above the aisles: they decide which department a customer is sent to."
+    s: "Routing rules are like the signs in the hallway: they decide which room a visitor is sent to."
+  mtls:
+    label: mTLS setting
+    g: "mTLS is like two employees who both show their staff badges before they hand anything over, and then speak in a code nobody else understands."
+    s: "mTLS is like two teachers who both check each other's badges before swapping exam papers in a sealed envelope."
+  certificate:
+    label: certificate
+    g: "A certificate is like a staff badge printed by head office: it proves who you are, and it has an expiry date."
+    s: "A certificate is like a staff ID card issued by the district: it proves who you are and it expires."
+  authz:
+    label: authorization policy
+    plural: authorization policies
+    g: "An AuthorizationPolicy is like the rule sheet at a staff door: which badge may do what in this department."
+    s: "An AuthorizationPolicy is like the rule sheet at the staff room door: who may enter and what they may do."
+  jwt:
+    label: token rule
+    g: "A JWT is like a temporary access badge with your name, your roles and an expiry time printed on it, stamped so it cannot be forged."
+    s: "A JWT is like a signed permission slip: it says who you are and what you may do, until it expires."
+  postgresql:
+    label: PostgreSQL database
+    g: "PostgreSQL is like the store's permanent ledger: sales and stock records that must never be lost."
+    s: "PostgreSQL is like the student record system: information that must never be lost."
+  keycloak:
+    label: Keycloak server
+    g: "Keycloak is like the employee identification office: it checks who you are once and hands out the badges every department trusts."
+    s: "Keycloak is like the student ID office: it checks who you are once and issues the ID every classroom trusts."
+  realm:
+    label: Keycloak realm
+    g: "A realm is like the staff register of one store chain: its own employees, its own roles, its own rules."
+    s: "A realm is like the enrolment register of one school: its own students, its own roles, its own rules."
+  kc-client:
+    label: Keycloak client
+    g: "A Keycloak client is like a department that has registered with the identification office so it may ask 'who is this person?'."
+    s: "A Keycloak client is like a classroom registered with the ID office so it may ask 'who is this student?'."
+  kc-user:
+    label: Keycloak user
+    g: "A Keycloak user is like one entry in the staff register: a name, a way to prove identity, and the roles that person holds."
+    s: "A Keycloak user is like one entry in the enrolment register: a name, a way to prove identity, and the groups the student belongs to."
+  java:
+    label: Java application
+    g: "The Java applications are like the store's own software for the tills and the stock list: small programs that each do one job."
+    s: "The Java applications are like the school's own software for attendance and grades: small programs that each do one job."
+  sso:
+    label: sign-on flow
+    g: "Single sign-on is like showing your badge once at the staff entrance and then walking into every department without being asked again."
+    s: "Single sign-on is like showing your ID once at the school gate and then entering every classroom without being asked again."
+  keda:
+    label: KEDA component
+    g: "KEDA is like the supervisor who calls extra cashiers when the queue gets long and sends them home when it is quiet - even down to zero."
+    s: "KEDA is like the office that calls in extra teachers when a class is too large and sends them home when it is not needed."
+  scaling:
+    label: autoscaling rule
+    g: "Autoscaling is like opening more tills when the queues grow and closing them again when the store is quiet."
+    s: "Autoscaling is like opening more classrooms when more students arrive and closing them when they leave."
+  prometheus:
+    label: Prometheus metric
+    g: "Prometheus is like the store's activity records: every few seconds it writes down numbers such as queue length and sales per till."
+    s: "Prometheus is like the attendance register: every few seconds it writes down numbers about every class."
+  grafana:
+    label: Grafana dashboard
+    g: "Grafana is like the manager's dashboard on the office wall: charts drawn from the activity records."
+    s: "Grafana is like the principal's dashboard: charts drawn from the attendance records."
+  kiali:
+    label: Kiali view
+    g: "Kiali is like a live floor plan of the store that shows which departments are talking to each other."
+    s: "Kiali is like a live map of the school that shows which rooms are sending notes to each other."
+  tracing:
+    label: trace
+    g: "Tracing is like following one customer's receipt through the store: entrance, bakery, till - with the time spent at each stop."
+    s: "Tracing is like following one hall pass through the school: office, library, classroom - with the time spent at each stop."
+  backup:
+    label: backup
+    g: "A backup is like a photocopy of the store's records kept in another building."
+    s: "A backup is like a photocopy of the school records kept in another building."
+  troubleshooting:
+    label: problem
+    g: "Troubleshooting is like a store detective's work: collect the evidence first, then explain what happened, and only then decide what to fix."
+    s: "Troubleshooting is like the school nurse's routine: look and measure first, then explain, and only then treat."
+  report:
+    label: report
+    g: "A report is like the end-of-day summary for the manager: the important numbers on one page."
+    s: "A report is like the end-of-term summary for the principal: the important facts on one page."
+  airgap:
+    label: offline artifact
+    g: "An air-gapped cluster is like a store on an island with no delivery road: everything it needs must be packed on a boat in advance."
+    s: "An air-gapped cluster is like a school on an island: every book it needs must be shipped in advance."
+  component:
+    label: optional component
+    g: "Optional components are like extra counters a store may add (a coffee bar, a pharmacy): useful, but the store runs without them."
+    s: "Optional components are like after-school clubs: useful, but the school runs without them."
+  demo:
+    label: demonstration step
+    g: "A demonstration is like a guided tour of the store for new employees: the same steps, in order, with someone explaining."
+    s: "A demonstration is like a guided tour of the school for new students: the same steps, in order, with someone explaining."
+  testing:
+    label: test
+    g: "Tests are like the opening checklist: try every till and every door before customers arrive."
+    s: "Tests are like a fire drill: prove that the plan works before it is needed."
+  index:
+    label: script
+    g: "The script index is like the store directory at the entrance: it tells you which aisle has what."
+    s: "The script index is like the school directory: it tells you which room has what."

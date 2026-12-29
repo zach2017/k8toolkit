@@ -1,0 +1,9 @@
+# OpenTelemetry Operator (chart "opentelemetry-operator" 0.132.0).
+# The operator's admission webhook needs a TLS certificate. The chart can get
+# it from cert-manager or generate one itself; the toolkit lets the chart
+# generate it, so the operator does not depend on cert-manager.
+admissionWebhooks:
+  certManager:
+    enabled: false
+  autoGenerateCert:
+    enabled: true

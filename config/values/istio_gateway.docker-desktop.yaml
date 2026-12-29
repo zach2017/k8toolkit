@@ -1,0 +1,3 @@
+# Docker Desktop publishes LoadBalancer Services on localhost.
+service:
+  type: LoadBalancer

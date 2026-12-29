@@ -1,0 +1,38 @@
+# kube-prometheus-stack 96.11.1 (Prometheus operator, Prometheus, Alertmanager,
+# Grafana, kube-state-metrics, node exporter).
+prometheus:
+  prometheusSpec:
+    # Select every ServiceMonitor / PodMonitor / PrometheusRule in the cluster,
+    # not only those labelled with this Helm release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    retention: 2d
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 400Mi
+grafana:
+  # The administrator password comes from a Secret that
+  # create-grafana-admin-secret writes (keys admin-user, admin-password).
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  defaultDashboardsTimezone: browser
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+  service:
+    type: ClusterIP
+alertmanager:
+  alertmanagerSpec:
+    replicas: 1

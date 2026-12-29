@@ -1,0 +1,507 @@
+category: 24-keycloak
+title: Keycloak (installation and operation)
+concept: keycloak
+doc: docs/19-Keycloak-Installation.md
+nskey: KEYCLOAK_NAMESPACE
+about: |
+  Install and operate Keycloak, the identity provider of the platform, with
+  the toolkit's Helm chart (helm/keycloak: the official Keycloak image, a
+  StatefulSet, PostgreSQL as database).
+
+  Two addresses, one issuer. Browsers reach Keycloak through the Istio gateway
+  at https://keycloak.demo.local; workloads inside the cluster reach it at
+  http://keycloak.identity.svc.cluster.local:8080. Tokens must name ONE issuer,
+  the public address, whoever asks. The chart therefore sets the public
+  hostname as a full URL and lets back-channel addresses follow the request
+  (hostname.backchannelDynamic). check-keycloak-issuer verifies this.
+
+  Order of installation:
+    1. install-postgresql (or an external database)   4. install-keycloak
+    2. create-postgresql-secret                        5. get-keycloak-status, check-keycloak-discovery
+    3. create-keycloak-admin-secret                    6. install-keycloak-realm (category 25)
+
+  Administration scripts never see the administrator password: they run a
+  small helper INSIDE the Keycloak pod (kc-admin.sh), which signs in with the
+  Secret mounted there. You need the right to "exec" into the Keycloak pod.
+
+  Port-forwarding (port-forward-keycloak) is for looking, not for signing in:
+  Keycloak keeps announcing its public hostname, so redirects leave localhost.
+  For a purely local set-up use mode development with hostname https://localhost:8443.
+docs:
+  - https://www.keycloak.org/server/configuration-production
+  - https://www.keycloak.org/server/hostname
+  - https://www.keycloak.org/server/reverseproxy
+  - https://www.keycloak.org/observability/health
+
+x-args:
+  realm: &realm "realm=@CFG:KEYCLOAK_REALM|name|Keycloak realm"
+  sel: &sel "--selector=app.kubernetes.io/name=keycloak"
+  n:
+    exec: &exec "Runs the helper kc-admin.sh inside the Keycloak pod (kubectl exec). Needs the pods/exec permission in the Keycloak namespace."
+    nosecret: &nosecret "No password leaves the cluster or appears in output: the helper signs in with the administrator Secret mounted in the pod."
+
+tasks:
+  check-keycloak-prerequisites:
+    p: Check that everything Keycloak needs is in place before installing it (Secrets, database, namespace, gateway).
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak prerequisites"
+      field "Namespace" "${NS}"
+      field "Public address" "https://${CFG.KEYCLOAK_HOST}"
+      check "The namespace exists" ok "" 6 "The Keycloak namespace does not exist yet." "create-namespace" k get namespace ${NS} -o name
+      check "Administrator Secret keycloak-admin exists" ok "" 6 "Keycloak takes its first administrator from this Secret." "create-keycloak-admin-secret" kn get secret keycloak-admin -o name
+      check "Database Secret keycloak-db exists" ok "" 6 "Keycloak reads the database user and password from this Secret." "create-postgresql-secret" kn get secret keycloak-db -o name
+      show "PostgreSQL in the cluster" fn tk_component_state postgresql
+      wcheck "PostgreSQL is installed in the cluster" ok "" 6 "No in-cluster PostgreSQL found. That is fine when you use an external database: set database.host in your values file." "install-postgresql" fn tk_component_installed postgresql
+      show "Istio" fn tk_component_state istio
+      wcheck "The namespace is labelled for sidecar injection" nonempty "" 20 "Without a sidecar Keycloak is outside the mesh: the gateway reaches it in plain text and STRICT namespaces refuse its calls." "enable-sidecar-injection" ctpl '{{if eq (index .metadata.labels "istio-injection") "enabled"}}enabled{{end}}{{with index .metadata.labels "istio.io/rev"}}{{.}}{{end}}' namespace ${NS}
+      wcheck "The gateway TLS Secret exists" ok "" 6 "HTTPS at the gateway needs this Secret; the Keycloak hostname must be https." "create-gateway-tls-secret" k get secret demo-tls --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} -o name
+      endreport
+    rel: [create-keycloak-admin-secret, create-postgresql-secret, install-postgresql, install-keycloak, enable-sidecar-injection]
+
+  create-keycloak-admin-secret:
+    p: Create the Secret with Keycloak's first administrator (user name and a generated or given password).
+    a: ["name=keycloak-admin|k8sname|Secret name", "username=admin|name|Administrator user name", "value-file|file|File that holds the password (default: generate one)", "generate=28|posint|Length of the generated password", "keep-newline!|Store the file byte for byte (by default trailing line breaks are removed)", "force!|Replace the password of an existing Secret"]
+    op: change
+    concept: secret
+    b: |
+      set exists = ""
+      if ok kn get secret ${name} -o name
+        set exists = true
+      end
+      if exists and !force
+        note "Secret ${name} already exists in namespace ${NS}. Nothing was changed: passwords are never replaced by accident."
+        note "To set a new password use --force, then change it in Keycloak too (reset-keycloak-password in realm master)."
+      else
+        if value-file
+          set generate = ""
+        end
+        ensure "Create or update secret/${name} (user name only; the password follows)" secret generic ${name} --from-literal=username=${username}
+        if dry-run and !exists
+          note "PREVIEW: the password would then be stored in the new Secret (value hidden)."
+        else
+          secret-patch-file ${TMP}/admin-password.json password
+          mutate "Store the password in secret/${name} (value hidden)" patch secret ${name} --type=merge --patch-file=${TMP}/admin-password.json
+        end
+        if !dry-run
+          note "Stored. Nobody has seen the password. To sign in to the administration console read it yourself, on purpose:"
+          note "  kubectl get secret ${name} --namespace ${NS} -o jsonpath={.data.password} | base64 --decode"
+        end
+      end
+    ex: ["--dry-run", "", "--value-file ./secrets/keycloak-admin-password.txt"]
+    noauto_ex: true
+    x: "This is the master key of the ID office. The script makes a new key, locks it straight into the safe (a Kubernetes Secret) and never shows it. Keycloak takes it from the safe when it starts for the first time."
+    notes:
+      - "Keycloak reads this Secret only when it creates its FIRST administrator (KC_BOOTSTRAP_ADMIN_*). Changing the Secret later does not change the password inside Keycloak."
+      - "For daily work create personal administrator accounts and keep this one for emergencies."
+      - "A Secret is base64-encoded, not encrypted. Restrict who may read Secrets in this namespace (RBAC)."
+    rel: [check-keycloak-prerequisites, install-keycloak, check-keycloak-admin-access, reset-keycloak-password, rotate-secret]
+
+  install-keycloak:
+    p: Install Keycloak with the toolkit's Helm chart (or upgrade it when it is already installed).
+    a: ["mode=production|enum:production,development|production = 'start' behind the gateway; development = 'start-dev' for isolated local tests", "host=@CFG:KEYCLOAK_HOST|host|Public host name of Keycloak", "replicas|posint|Number of Keycloak pods (default: the chart's value)"]
+    op: change
+    b: |
+      if !ok kn get secret keycloak-admin -o name
+        fail 6 "Secret keycloak-admin is missing in namespace ${NS}. Run create-keycloak-admin-secret first (check-keycloak-prerequisites lists everything)."
+      end
+      if !ok kn get secret keycloak-db -o name
+        fail 6 "Secret keycloak-db is missing in namespace ${NS}. Run create-postgresql-secret first."
+      end
+      if mode == development
+        warn "Development mode (start-dev) switches off production checks and caching. Never use it for real users."
+      end
+      set pv = ${ROOT}/helm/keycloak/values-${CFG.PLATFORM}.yaml
+      if !ok fn tk_path_exists ${pv}
+        set pv = ""
+      end
+      helm-component keycloak [--values=${pv}] --set=mode=${mode} --set=hostname.url=https://${host} --set=database.host=postgresql.${CFG.POSTGRES_NAMESPACE}.svc.${DOMAIN} [--set=replicaCount=${replicas}]
+      if !dry-run
+        note "Next: get-keycloak-status, check-keycloak-discovery, then install-keycloak-realm."
+      end
+    ex: ["--dry-run", "", "--profile kind --timeout 10m", "--replicas 2 --profile aks"]
+    noauto_ex: true
+    x: "Installing Keycloak is opening the ID office: the office (a pod) gets its filing cabinet (the PostgreSQL database), its public counter address (the hostname) and its first clerk (the administrator from the Secret)."
+    notes:
+      - "The public address MUST be https: browsers only send login cookies over secure connections. TLS ends at the Istio gateway; inside the mesh Keycloak speaks HTTP on port 8080 and mutual TLS protects it."
+      - "Values: helm/keycloak/values.yaml, then values-PLATFORM.yaml of the chart, then your --values files, then the options above."
+      - "The first start takes one to three minutes: Keycloak builds its configuration and creates the database tables."
+      - "External database (for example Azure Database for PostgreSQL): pass a values file with database.host, database.parameters (sslmode=verify-full) and keep the credentials in the Secret keycloak-db."
+      - "More than one replica needs working cache discovery between the pods (headless Service, port 7800); the chart sets it up."
+    rel: [check-keycloak-prerequisites, get-keycloak-status, check-keycloak-discovery, install-keycloak-realm, upgrade-keycloak, uninstall-keycloak]
+
+  upgrade-keycloak:
+    p: Upgrade Keycloak to the pinned (or given) chart and image version, keeping the settings in use.
+    a: ["host=@CFG:KEYCLOAK_HOST|host|Public host name of Keycloak"]
+    op: change
+    b: |
+      if !ok h status ${VER.keycloak.release} --namespace=${NS}
+        fail 6 "Keycloak is not installed in namespace ${NS}. Use install-keycloak."
+      end
+      warn "Keycloak changes its database tables during an upgrade and cannot go back by itself. Take a backup first: backup-keycloak."
+      set pv = ${ROOT}/helm/keycloak/values-${CFG.PLATFORM}.yaml
+      if !ok fn tk_path_exists ${pv}
+        set pv = ""
+      end
+      helm-component keycloak [--values=${pv}] --reuse-values --set=hostname.url=https://${host}
+      if !dry-run
+        note "Next: get-keycloak-status and get-keycloak-errors. The first start after an upgrade runs the database migration and takes longer."
+      end
+    ex: ["--dry-run", "--timeout 15m"]
+    noauto_ex: true
+    downtime: "With one replica Keycloak is away while the pod restarts and migrates the database (minutes). Signed-in users keep their application sessions; new sign-ins wait."
+    notes:
+      - "Upgrade ONE major version at a time and read the Keycloak upgrading guide for that version first."
+      - "With several replicas, stop at one replica (scale-keycloak --replicas 1) before a major upgrade: old and new versions must not share a cache."
+      - "Rolling back the Helm release does not roll back the database. Restore the backup instead (restore-keycloak)."
+    rel: [backup-keycloak, get-keycloak-version, get-keycloak-status, get-keycloak-errors, restore-keycloak]
+
+  get-keycloak-status:
+    p: Show a one-page status of Keycloak - workload, pods, version, addresses and health.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak status"
+      field "Namespace" "${NS}"
+      check "The Keycloak StatefulSet exists" nonempty "" 6 "No StatefulSet with the label app.kubernetes.io/name=keycloak." "install-keycloak" kn get statefulsets --selector=app.kubernetes.io/name=keycloak -o name
+      check "Every replica is ready" empty "" 15 "Some Keycloak pods are not ready." "get-keycloak-pods get-keycloak-logs get-keycloak-errors" tpl '{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      show "Image" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{if eq .name "keycloak"}}{{.image}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      show "Start mode" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{if eq .name "keycloak"}}{{range .args}}{{.}} {{end}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      show "Public hostname (KC_HOSTNAME)" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "KC_HOSTNAME"}}{{.value}}{{end}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      show "Pods" tpl @pod-states pods --selector=app.kubernetes.io/name=keycloak
+      check "The Service has ready endpoints" nonempty "" 15 "No ready pod behind the Keycloak Service: every sign-in fails." "get-keycloak-service get-keycloak-pods" tpl '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}} {{end}}{{end}}{{end}}{{end}}' endpointslices.discovery.k8s.io --selector=kubernetes.io/service-name=keycloak
+      check "Keycloak reports itself ready (health check inside the pod)" match '"status": *"UP"' 15 "The readiness check did not answer UP. The usual cause is the database connection." "get-keycloak-readiness check-keycloak-database get-keycloak-logs" fn tk_kc ${NS} health ready
+      wcheck "No warning events" empty "" 20 "There are warning events in the namespace." "get-namespace-events" tpl @warn-events events
+      endreport
+    notes: [*exec]
+    rel: [get-keycloak-pods, get-keycloak-health, get-keycloak-errors, check-keycloak-discovery, check-keycloak-database]
+
+  get-keycloak-version:
+    p: Show the Keycloak version - the image of the workload and what the running server reports.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak version"
+      field "Pinned in this toolkit" "${VER.keycloak.version}"
+      show "Image of the StatefulSet" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{if eq .name "keycloak"}}{{.image}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      show "Helm release" h list --namespace=${NS} --filter=keycloak --no-headers
+      show "Version reported by the server" grep version fn tk_kc ${NS} get serverinfo --fields systemInfo
+      endreport
+    notes: [*exec, *nosecret]
+    rel: [get-keycloak-status, upgrade-keycloak]
+
+  get-keycloak-pods:
+    p: List the Keycloak pods with phase, readiness, restarts, node and age.
+    list: pods
+    sel: *sel
+    cols: {POD: .metadata.name, PHASE: .status.phase, READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', RESTARTS: '={{range .status.containerStatuses}}{{if eq .name "keycloak"}}{{.restartCount}}{{end}}{{end}}', NODE: .spec.nodeName, IP: .status.podIP, STARTED: .status.startTime}
+    selector: false
+    ex: ["", "--output json"]
+    noauto_ex: true
+    rel: [get-keycloak-status, get-keycloak-logs, describe-pod, get-keycloak-errors]
+
+  get-keycloak-service:
+    p: List the Keycloak Services with type, ports and the pod addresses behind them.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak Services"
+      field "Namespace" "${NS}"
+      show "Services (name, type, ports)" tpl '{{range .items}}{{.metadata.name}} type={{.spec.type}} cluster-ip={{.spec.clusterIP}} ports={{range .spec.ports}}{{.name}}:{{.port}} {{end}}{{"\n"}}{{end}}' services --selector=app.kubernetes.io/name=keycloak
+      show "Ready pod addresses" tpl '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}} {{end}}{{end}}{{end}}{{end}}' endpointslices.discovery.k8s.io --selector=kubernetes.io/service-name=keycloak
+      field "In-cluster address" "http://keycloak.${NS}.svc.${DOMAIN}:8080"
+      field "Public address" "https://${CFG.KEYCLOAK_HOST}"
+      endreport
+    notes: ["Port names matter to Istio: 'http' (8080) is the port routes point to, 'http-management' (9000) serves health and metrics, 'tcp-jgroups' (7800, headless Service) is the cache traffic between replicas."]
+    rel: [get-keycloak-status, get-service-endpoints, port-forward-keycloak, check-keycloak-discovery]
+
+  get-keycloak-errors:
+    p: Collect signs of trouble in Keycloak - unready pods, restarts, warning events and known error patterns in the log.
+    a: ["since=30m|duration|How far back to look"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak errors"
+      field "Namespace" "${NS}"
+      field "Period" "last ${since}"
+      check "Every Keycloak pod is ready" empty "" 15 "Pods that are not ready." "get-keycloak-pods describe-pod" tpl @not-ready-pods pods --selector=app.kubernetes.io/name=keycloak
+      wcheck "No container restarts" empty "" 20 "Keycloak containers have restarted. Look at the previous log (get-previous-logs)." "get-previous-logs get-pod-restarts" tpl '{{range .items}}{{$p := .metadata.name}}{{range .status.containerStatuses}}{{if gt .restartCount 0}}{{$p}}/{{.name}}: {{.restartCount}} restart(s){{"\n"}}{{end}}{{end}}{{end}}' pods --selector=app.kubernetes.io/name=keycloak
+      wcheck "No warning events" empty "" 20 "Warning events found." "get-namespace-events" tpl @warn-events events
+      wcheck "No error lines in the log" empty "" 20 "Keycloak logged errors." "get-keycloak-logs summarize-errors" last 15 grep ' (ERROR|FATAL) ' kn logs --selector=app.kubernetes.io/name=keycloak --container=keycloak --since=${since} --tail=3000 --prefix
+      section "Known problems in the log"
+      catalog kn logs --selector=app.kubernetes.io/name=keycloak --container=keycloak --since=${since} --tail=3000
+      endreport
+    notes: ["Confirmed errors are what Keycloak or Kubernetes reported; the 'known problems' section adds possible causes, clearly marked as possibilities."]
+    rel: [get-keycloak-logs, get-keycloak-status, check-keycloak-database, diagnose-keycloak, summarize-errors]
+
+  check-keycloak-admin-access:
+    p: Check that the administration helper inside the Keycloak pod can sign in with the administrator Secret.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak administrator access"
+      field "Namespace" "${NS}"
+      check "A Keycloak pod is ready" nonempty "" 6 "No ready Keycloak pod." "get-keycloak-status" tpl '{{range .items}}{{range .status.conditions}}{{if and (eq .type "Ready") (eq .status "True")}}x{{end}}{{end}}{{end}}' pods --selector=app.kubernetes.io/name=keycloak
+      check "The helper signs in to Keycloak" eq ok 10 "Sign-in failed. The password in the Secret keycloak-admin is not (or no longer) the administrator's password in Keycloak, or the helper is not mounted (chart older than 1.0.0)." "create-keycloak-admin-secret get-keycloak-logs" fn tk_kc ${NS} ping
+      endreport
+    notes: [*exec, *nosecret, "Exit code 10 means the sign-in was refused; 5 means you may not exec into the pod."]
+    rel: [create-keycloak-admin-secret, get-keycloak-status, list-keycloak-realms]
+
+  check-keycloak-database:
+    p: Check Keycloak's database connection - Secret, address, reachability from the pod and Keycloak's own health check.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      let? dburl = tpl '{{range .items}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "KC_DB_URL"}}{{.value}}{{end}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      set dbhost = postgresql.${CFG.POSTGRES_NAMESPACE}.svc.${DOMAIN}
+      report "Keycloak database check"
+      field "Namespace" "${NS}"
+      field "Database address (KC_DB_URL)" "${dburl}"
+      check "The database Secret keycloak-db exists" ok "" 6 "Keycloak cannot start without its database credentials." "create-postgresql-secret" kn get secret keycloak-db -o name
+      check "The Secret has the keys username and password" eq "password username" 8 "The Secret must contain exactly these keys." "create-postgresql-secret get-secret-keys" tpl '{{range $k, $v := .data}}{{$k}} {{end}}' secret keycloak-db
+      check "The database port is reachable from the Keycloak pod" eq open 11 "The Keycloak pod cannot open a TCP connection to ${dbhost}:5432. Check the Service, NetworkPolicies and, when the database is outside the mesh, that no policy forces mutual TLS on that call." "check-postgresql-readiness get-network-policies diagnose-mtls" fn tk_kc ${NS} tcp-check ${dbhost} 5432
+      check "Keycloak's own health check reports the database UP" match '"status": *"UP"' 15 "Keycloak cannot use its database (wrong password, missing database, or the server is down)." "get-keycloak-logs check-postgresql-connectivity" fn tk_kc ${NS} health ready
+      wcheck "No database errors in the Keycloak log" empty "" 20 "The log shows database problems." "get-keycloak-logs get-postgresql-logs" last 10 grep '(password authentication failed|Connection refused|JDBC|SQLException|could not connect|Acquisition timeout)' kn logs --selector=app.kubernetes.io/name=keycloak --container=keycloak --tail=2000
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: [*exec, "The TCP test assumes the in-cluster PostgreSQL of this toolkit. With an external database the address line above shows where Keycloak really connects.", "The password itself is never read or shown."]
+    rel: [check-postgresql-readiness, check-postgresql-connectivity, get-keycloak-logs, create-postgresql-secret]
+
+  check-keycloak-hostname:
+    p: Check that Keycloak's configured hostname matches the profile and that it is an https address.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak hostname check"
+      field "Expected public address (profile)" "https://${CFG.KEYCLOAK_HOST}"
+      show "Configured KC_HOSTNAME" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "KC_HOSTNAME"}}{{.value}}{{end}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      check "KC_HOSTNAME is the profile's address" eq https://${CFG.KEYCLOAK_HOST} 8 "Keycloak announces another address than the one users and applications use. Tokens then carry an issuer nobody expects." "install-keycloak check-keycloak-issuer" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "KC_HOSTNAME"}}{{.value}}{{end}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      check "Proxy headers are trusted (KC_PROXY_HEADERS is set)" nonempty "" 8 "Behind the Istio gateway Keycloak must read the X-Forwarded-* headers to know the original scheme and address." "install-keycloak" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "KC_PROXY_HEADERS"}}{{.value}}{{end}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      show "Back-channel addresses follow the request (KC_HOSTNAME_BACKCHANNEL_DYNAMIC)" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{range .env}}{{if eq .name "KC_HOSTNAME_BACKCHANNEL_DYNAMIC"}}{{.value}}{{end}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      wcheck "A route for the host exists at the gateway" nonempty "" 6 "No VirtualService names the Keycloak host: browsers cannot reach it." "install-istio-routing check-gateway-routes" grep '^${CFG.KEYCLOAK_HOST}$' ctpl '{{range .items}}{{range .spec.hosts}}{{.}}{{"\n"}}{{end}}{{end}}' virtualservices.networking.istio.io --all-namespaces
+      endreport
+    x: "The hostname is the address printed on every ID card the office issues. If the office prints 'Main Street 1' while everyone visits it at 'Station Road 5', the cards look forged."
+    notes: ["The issuer in tokens is PUBLIC-ADDRESS/realms/REALM. Applications compare it character for character.", "With backchannelDynamic, the token and key addresses in the discovery document follow the address of the request, so pods can use the in-cluster Service while the issuer stays the public one."]
+    rel: [check-keycloak-issuer, check-keycloak-discovery, check-keycloak-https, install-keycloak]
+
+  check-keycloak-issuer:
+    p: Check that a realm's issuer is the public https address, also when Keycloak is asked from inside the cluster.
+    a: [*realm]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak issuer check"
+      field "Realm" "${realm}"
+      field "Expected issuer" "https://${CFG.KEYCLOAK_HOST}/realms/${realm}"
+      check "The issuer seen from INSIDE the pod is the public address" eq https://${CFG.KEYCLOAK_HOST}/realms/${realm} 8 "Keycloak announces a different issuer when asked from inside the cluster. Applications that validate tokens against the internal address will reject every token ('iss claim is not valid')." "check-keycloak-hostname install-keycloak" fn tk_kc ${NS} oidc ${realm} issuer
+      show "Key address offered to in-cluster callers (jwks_uri)" fn tk_kc ${NS} oidc ${realm} jwks_uri
+      show "Token address offered to in-cluster callers" fn tk_kc ${NS} oidc ${realm} token_endpoint
+      show "Sign-in address for browsers" fn tk_kc ${NS} oidc ${realm} authorization_endpoint
+      endreport
+    ex: ["", "--realm demorealm --output json"]
+    noauto_ex: true
+    x: "The issuer is the name of the office printed on every hall pass. Every door compares that name with the one it trusts. There must be exactly one spelling, wherever the pass is shown."
+    notes: [*exec, "The sign-in address must be the PUBLIC one (a browser goes there). Token and key addresses may be internal for in-cluster callers; that is intended.", "Spring Boot: set issuer-uri to the public issuer and, if pods cannot reach the public address, jwk-set-uri to the in-cluster key address (the toolkit's charts do this with APP_OIDC_INTERNAL_ISSUER_URI)."]
+    rel: [check-keycloak-hostname, check-keycloak-discovery, check-keycloak-jwks, check-oidc-issuer, diagnose-jwt]
+
+  check-keycloak-discovery:
+    p: Check that a realm's OpenID Connect discovery document is served and complete.
+    a: [*realm]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak discovery check"
+      field "Realm" "${realm}"
+      field "Document" "https://${CFG.KEYCLOAK_HOST}/realms/${realm}/.well-known/openid-configuration"
+      check "The realm exists and serves its discovery document" nonempty "" 6 "No discovery document. The realm does not exist (install-keycloak-realm), or Keycloak is not ready." "list-keycloak-realms get-keycloak-status" fn tk_kc ${NS} oidc ${realm} issuer
+      check "It names a sign-in address (authorization_endpoint)" match '^https://' 8 "The sign-in address is missing or not https: browsers refuse to send login cookies." "check-keycloak-hostname" fn tk_kc ${NS} oidc ${realm} authorization_endpoint
+      check "It names a token address (token_endpoint)" nonempty "" 8 "No token address." "get-keycloak-logs" fn tk_kc ${NS} oidc ${realm} token_endpoint
+      check "It names a key address (jwks_uri)" nonempty "" 8 "No key address." "check-keycloak-jwks" fn tk_kc ${NS} oidc ${realm} jwks_uri
+      check "It names a sign-out address (end_session_endpoint)" nonempty "" 8 "No sign-out address." "get-keycloak-logs" fn tk_kc ${NS} oidc ${realm} end_session_endpoint
+      endreport
+    ex: ["", "--realm demorealm"]
+    noauto_ex: true
+    x: "The discovery document is the office's information leaflet: where to sign in, where to exchange a code for a token, where the public keys are. Applications read it once at start and need nothing else to be configured by hand."
+    notes: [*exec, "The check asks Keycloak inside its own pod, so it works before any route or certificate exists. check-keycloak-https tests the public address."]
+    rel: [check-keycloak-issuer, check-keycloak-jwks, check-keycloak-https, list-keycloak-realms]
+
+  check-keycloak-jwks:
+    p: Check that a realm publishes its token-signing keys and that workloads inside the cluster can download them.
+    a: [*realm, "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod for the in-cluster download (deploy-curl-test-pod); skipped when it does not exist", "from-namespace=@CFG:DEMO_NAMESPACE|label|Namespace of that test pod"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set url = http://keycloak.${NS}.svc.${DOMAIN}:8080/realms/${realm}/protocol/openid-connect/certs
+      report "Keycloak signing keys (JWKS)"
+      field "Realm" "${realm}"
+      field "In-cluster key address" "${url}"
+      check "The realm publishes at least one key" nonempty "" 15 "No signing key: Keycloak cannot issue tokens for this realm." "list-keycloak-realms get-keycloak-logs" fn tk_kc ${NS} jwks ${realm}
+      stat "Published keys" jwksKeys count fn tk_kc ${NS} jwks ${realm}
+      if ok k get pod ${from-pod} --namespace=${from-namespace} -o name
+        check "A workload in namespace ${from-namespace} can download the keys" eq 200 11 "The download failed from inside the cluster. 000: mutual TLS or a NetworkPolicy blocks the call; 404: wrong realm; 503: Keycloak has no ready pod." "allow-keycloak-jwks get-mtls-status get-network-policies" fn tk_pod_http ${from-namespace} ${from-pod} GET ${url} "" 10
+      else
+        skip "A workload in namespace ${from-namespace} can download the keys" "test pod ${from-pod} not found (deploy-curl-test-pod --namespace ${from-namespace})"
+      end
+      endreport
+    ex: ["", "--realm demorealm --from-pod tk-mesh-test"]
+    noauto_ex: true
+    x: "Keycloak signs every token with a private key and publishes the matching public key. Anyone who checks tokens - an API, an Istio sidecar - downloads that public key first. If the download fails, every token looks forged."
+    notes: [*exec, "istiod downloads the keys for RequestAuthentication and is NOT in the mesh: with STRICT mutual TLS on Keycloak it needs the exception that allow-keycloak-jwks creates.", "Keys rotate. Validators cache them and fetch again when they meet an unknown key id (kid)."]
+    rel: [check-keycloak-discovery, allow-keycloak-jwks, check-jwks, create-request-authentication, diagnose-jwt]
+
+  check-keycloak-https:
+    p: Check the public HTTPS address of Keycloak from this computer - certificate trust, host name and an answer from the realm.
+    a: [*realm, cacert, "address|str|Address of the ingress gateway (default: its load balancer address; 127.0.0.1 with port-forward-ingress-gateway)", "port=443|port|HTTPS port at that address", "max-time=10|posint|Seconds to wait"]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      set host = ${CFG.KEYCLOAK_HOST}
+      if !address
+        let? address = fn tk_gateway_address
+      end
+      if !address
+        fail 6 "The gateway has no load balancer address. Start port-forward-ingress-gateway and pass: --address 127.0.0.1 --port 8443"
+      end
+      set url = https://${host}:${port}/realms/${realm}/.well-known/openid-configuration
+      report "Keycloak HTTPS check"
+      field "Request" "${url}"
+      field "Sent to" "${address}:${port}"
+      check "The certificate is trusted and valid for ${host}" ok "" 12 "No trusted HTTPS connection. curl exit 60: untrusted certificate (pass the demo CA with --cacert); 51: the certificate does not list this host name; 35: no HTTPS listener (TLS Secret missing at the gateway); 7: nothing listens there." "check-gateway-listeners validate-tls-endpoint diagnose-certificate" x curl --silent --show-error --output ${DEVNULL} --max-time ${max-time} --resolve ${host}:${port}:${address} ?cacert:--cacert ?cacert:${cacert} ${url}
+      check "The realm answers with HTTP 200" eq 200 15 "404: the realm does not exist or no route for the host; 503: Keycloak has no ready pod." "check-gateway-routes list-keycloak-realms get-keycloak-status" x curl --silent --output ${DEVNULL} --max-time ${max-time} --resolve ${host}:${port}:${address} ?cacert:--cacert ?cacert:${cacert} --write-out '%{http_code}' ${url}
+      endreport
+    ex: ["--cacert ./certificates/ca.crt", "--address 127.0.0.1 --port 8443 --cacert ./certificates/ca.crt"]
+    noauto_ex: true
+    deps: [curl]
+    notes: ["Certificate checking is always on; there is no switch to turn it off. Give the demonstration CA with --cacert.", "A browser needs the same trust: import ca.crt into the browser or operating system, or use a publicly trusted certificate."]
+    rel: [check-keycloak-discovery, check-keycloak-hostname, test-gateway-route, validate-tls-endpoint, port-forward-ingress-gateway]
+
+  port-forward-keycloak:
+    p: Forward a local port to Keycloak's HTTP port for a quick look without the gateway (not for signing in).
+    a: ["local-port=8080|port|Port on this computer", "address=127.0.0.1|str|Local address to listen on"]
+    op: local
+    stream: true
+    fmt: text
+    b: |
+      if address == 0.0.0.0
+        warn "Listening on 0.0.0.0 opens Keycloak's HTTP port to every computer on your network, without TLS."
+      end
+      note "Forwarding http://localhost:${local-port} to service/keycloak:8080 in namespace ${NS}. Stop with Ctrl+C."
+      note "Limits: Keycloak still announces its public hostname, so sign-in pages redirect away from localhost, and cookies need HTTPS."
+      note "Useful for: http://localhost:${local-port}/realms/${CFG.KEYCLOAK_REALM}/.well-known/openid-configuration"
+      kstream port-forward --namespace=${NS} --address=${address} service/keycloak ${local-port}:8080
+    ex: ["", "--local-port 9080"]
+    noauto_ex: true
+    notes: ["For a complete local sign-in through localhost, install with a values file that sets mode: development and hostname.url: https://localhost:8443 (see docs/19-Keycloak-Installation.md) and forward port 8443 instead.", "A port-forward bypasses the gateway and the sidecar's inbound policies; use it for diagnosis only."]
+    rel: [port-forward-ingress-gateway, check-keycloak-discovery, get-keycloak-service]
+
+  restart-keycloak:
+    p: Restart the Keycloak pods one after another (a rolling restart).
+    op: change
+    b: |
+      let sts = tpl '{{range $i, $e := .items}}{{if eq $i 0}}{{$e.metadata.name}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      if !sts
+        fail 6 "No Keycloak StatefulSet in namespace ${NS}."
+      end
+      mutate-preview "Rolling restart of statefulset/${sts}" rollout restart statefulset/${sts}
+      if !dry-run
+        rollout-wait statefulset/${sts}
+      end
+    traits: [kube, ns, change, timeout]
+    ex: ["--dry-run", "--timeout 10m"]
+    noauto_ex: true
+    downtime: "With one replica: sign-in is unavailable until the new pod is ready (one to three minutes). With several replicas: none, sessions are kept in the shared cache and the database."
+    notes: ["Needed after changing a Secret that Keycloak reads through environment variables (database password).", "Application sessions that are already established keep working while Keycloak restarts; only new sign-ins and token refreshes wait."]
+    rel: [get-keycloak-status, scale-keycloak, get-keycloak-logs]
+
+  scale-keycloak:
+    p: Change the number of Keycloak pods.
+    a: ["replicas+|int|Number of Keycloak pods"]
+    op: change
+    b: |
+      let sts = tpl '{{range $i, $e := .items}}{{if eq $i 0}}{{$e.metadata.name}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      if !sts
+        fail 6 "No Keycloak StatefulSet in namespace ${NS}."
+      end
+      if replicas == 0
+        confirm "Scaling Keycloak to 0 stops every sign-in and token refresh until it is scaled up again."
+      end
+      mutate "Scale statefulset/${sts} to ${replicas} replica(s)" scale statefulset/${sts} --replicas=${replicas}
+      if !dry-run
+        note "The Helm release still records the old number: pass --replicas to install-keycloak (or set replicaCount in your values file) to make it permanent."
+      end
+    traits: [kube, ns, change, confirm]
+    ex: ["--replicas 2 --dry-run", "--replicas 2"]
+    noauto_ex: true
+    notes: ["Replicas find each other through the headless Service (JGroups, port 7800) and share sessions in a distributed cache. Check the log for 'ISPN000094: Received new cluster view' with the expected number of members.", "Each replica holds database connections: make sure PostgreSQL allows enough (get-postgresql-connections)."]
+    rel: [get-keycloak-pods, get-keycloak-status, get-postgresql-connections, restart-keycloak]
+
+  backup-keycloak:
+    p: Back up Keycloak - a dump of its database and an export of the realm configuration (without secrets).
+    a: [*realm, "output-dir=./backups/keycloak|path|Folder for the backup files"]
+    op: read
+    b: |
+      note "Backing up Keycloak: database dump, then realm export."
+      call backup-postgresql --database keycloak --output-dir ${output-dir}
+      call export-keycloak-realm --namespace ${NS} --realm ${realm} --output-dir ${output-dir}/realm-${STAMP}
+      note "Backup written to ${output-dir}. The database dump CONTAINS password hashes and client secrets: store it encrypted and restrict access."
+    ex: ["", "--realm demorealm --output-dir ./backups/keycloak-before-upgrade"]
+    noauto_ex: true
+    x: "Two copies of the ID office: the filing cabinet itself (the database dump - complete, including secrets, the one you restore from) and a readable inventory of the rules (the realm export - no secrets, good for review and for rebuilding a test realm)."
+    notes: ["Restore: restore-keycloak (the database dump). The realm export alone cannot restore users' passwords or client secrets.", "Take a backup before every upgrade."]
+    rel: [restore-keycloak, backup-postgresql, export-keycloak-realm, upgrade-keycloak]
+
+  restore-keycloak:
+    p: Restore Keycloak's database from a dump made by backup-keycloak, then restart Keycloak.
+    a: ["backup-file+|file|Database dump to restore (from backup-keycloak or backup-postgresql)"]
+    op: destroy
+    b: |
+      confirm-name keycloak "Restoring REPLACES the whole Keycloak database: every realm, user, client and session returns to the state of the backup."
+      set yes = true
+      call restore-postgresql --database keycloak --backup-file ${backup-file} --yes
+      call restart-keycloak --namespace ${NS}
+      note "Restored. Verify: get-keycloak-status, list-keycloak-realms, then a real sign-in."
+    traits: [kube, ns, confirm, change]
+    dryrun: false
+    ex: ["--backup-file ./backups/keycloak/keycloak-20261228T101500Z.dump", "--backup-file ./backups/keycloak/keycloak-20261228T101500Z.dump --yes"]
+    noauto_ex: true
+    downtime: "Keycloak is unavailable from the start of the restore until the restart has finished."
+    notes: ["Restore only into the SAME Keycloak version the backup was taken from. A newer server migrates the tables on start; an older one cannot read newer tables.", "Client secrets and user passwords return to their old values: Kubernetes Secrets that were rotated after the backup no longer match (rotate-keycloak-client-secret)."]
+    rel: [backup-keycloak, restore-postgresql, restart-keycloak, get-keycloak-status]
+
+  uninstall-keycloak:
+    p: Remove the Keycloak release. The database, its data and the Secrets are kept.
+    op: destroy
+    b: |
+      helm-uninstall ${VER.keycloak.release} ${NS}
+      if !dry-run
+        note "Kept on purpose: the PostgreSQL database with all realms and users, and the Secrets keycloak-admin and keycloak-db. A new install-keycloak finds everything again."
+      end
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "Every sign-in and token refresh fails until Keycloak is installed again. Applications keep validating tokens they already hold until those expire."
+    notes: ["To remove the data too: uninstall-postgresql --delete-data (asks separately).", "Realm configuration is not deleted by removing any Helm release; delete-keycloak-realm does that, on purpose and separately."]
+    rel: [install-keycloak, uninstall-keycloak-realm, uninstall-postgresql, backup-keycloak]
+
+  get-keycloak-metrics:
+    p: Show Keycloak's Prometheus metrics, asked inside the pod (optionally only lines that match a pattern).
+    a: ["search|regex|Only lines matching this pattern, for example http_server or agroal or jvm_memory"]
+    fmt: text
+    b: |
+      if search
+        print grep ${search} fn tk_kc ${NS} metrics
+      else
+        print first 60 grepv '^#' fn tk_kc ${NS} metrics
+        note "(first 60 values; use --search PATTERN to pick a group)"
+      end
+    ex: ["", "--search http_server_requests", "--search agroal"]
+    noauto_ex: true
+    notes: [*exec, "Useful groups: http_server_requests_seconds (requests by status), agroal_ (database connection pool), jvm_memory_ (heap), vendor_ (caches).", "Prometheus normally collects these through the sidecar's merged endpoint; see check-prometheus-targets."]
+    rel: [get-keycloak-health, check-prometheus-targets, get-keycloak-status]
+
+families:
+  - rows:
+      - {what: health, sub: ready, title: "Keycloak's readiness health check (including the database connection)", sim: "Readiness answers 'can the office serve the next visitor right now?'. It turns DOWN when the database is gone, and Kubernetes then stops sending traffic to that pod."}
+      - {what: readiness, sub: started, title: "whether Keycloak has finished starting (the startup health check)", sim: "The first start builds the configuration and the database tables. Until 'started' is UP, Kubernetes waits and does not restart the slow pod."}
+    tasks:
+      "get-keycloak-<<what>>":
+        p: "Show <<title>>, asked inside the pod."
+        fmt: text
+        b: |
+          print fn tk_kc ${NS} health <<sub>>
+        ex: [""]
+        noauto_ex: true
+        x: "<<sim>>"
+        notes: [*exec, "The health endpoints live on the management port 9000, which is not routed through the gateway. That is why the script asks from inside the pod.", "Exit code 15 means the check answered DOWN; the JSON shows which part failed."]
+        rel: [get-keycloak-status, check-keycloak-database, get-keycloak-logs, get-keycloak-metrics]

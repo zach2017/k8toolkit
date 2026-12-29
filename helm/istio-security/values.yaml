@@ -1,0 +1,110 @@
+# =============================================================================
+# istio-security - default values for the demo namespace.
+#
+# Three layers, switched on one after another ("stages"):
+#   1. mtls           who may CONNECT   (PeerAuthentication: mutual TLS)
+#   2. jwt            who is the USER   (RequestAuthentication: token checking)
+#   3. authorization  who may DO WHAT   (AuthorizationPolicy: allow rules,
+#                                        and finally a default deny)
+# Switch a stage on, test, then switch on the next. Turning on defaultDeny
+# before the allow rules work locks everyone out; the default is therefore off.
+# =============================================================================
+nameOverride: ""
+
+stages:
+  mtls: true
+  jwt: false
+  authorization: false
+  # -- Deny everything that no allow rule permits. Enable LAST.
+  defaultDeny: false
+
+mtls:
+  # -- Namespace-wide mode: STRICT (only mutual TLS), PERMISSIVE (both; for
+  #    migration) or DISABLE.
+  mode: STRICT
+  # -- Per-workload exceptions. Each entry: name, labels (workload selector),
+  #    optional mode, and portLevelMtls {PORT: MODE}.
+  exceptions: []
+  #  - name: keycloak-http
+  #    labels: {app.kubernetes.io/name: keycloak}
+  #    portLevelMtls: {"8080": PERMISSIVE}
+
+jwt:
+  # -- Issuer exactly as written in the tokens (iss claim).
+  issuer: https://keycloak.demo.local/realms/demorealm
+  # -- Where istiod downloads the signing keys. Use the in-cluster address:
+  #    istiod is not behind the gateway and may not trust the demo certificate.
+  jwksUri: http://keycloak.identity.svc.cluster.local:8080/realms/demorealm/protocol/openid-connect/certs
+  # -- Accepted audiences (aud claim). Empty = any audience.
+  audiences: [java-api-server]
+  # -- Keep the Authorization header so that the application can check the token too.
+  forwardOriginalToken: true
+  # -- Workloads whose incoming tokens are validated.
+  workloads:
+    - name: java-api-server
+      labels: {app.kubernetes.io/name: java-api-server}
+
+authorization:
+  # -- Namespace of the ingress gateway and its service account. Requests that
+  #    come through the gateway carry this identity.
+  gatewayPrincipal: cluster.local/ns/istio-ingress/sa/istio-ingressgateway
+  # -- Namespace whose Prometheus scrapes the pods (management port).
+  monitoringNamespace: monitoring
+  # -- Allow rules, in Istio's own format. Each entry: name, labels (workload
+  #    selector) and rules (the AuthorizationPolicy "rules" list).
+  policies:
+    - name: allow-gateway-to-web
+      labels: {app.kubernetes.io/name: java-web-client}
+      rules:
+        - from:
+            - source:
+                principals: ["cluster.local/ns/istio-ingress/sa/istio-ingressgateway"]
+    - name: allow-gateway-to-home
+      labels: {app.kubernetes.io/name: java-home}
+      rules:
+        - from:
+            - source:
+                principals: ["cluster.local/ns/istio-ingress/sa/istio-ingressgateway"]
+    - name: allow-gateway-to-admin
+      labels: {app.kubernetes.io/name: java-admin}
+      rules:
+        - from:
+            - source:
+                principals: ["cluster.local/ns/istio-ingress/sa/istio-ingressgateway"]
+    # The API accepts calls from the gateway and from the two client
+    # applications, and only with a valid token (requestPrincipals).
+    - name: allow-callers-to-api
+      labels: {app.kubernetes.io/name: java-api-server}
+      rules:
+        - from:
+            - source:
+                principals:
+                  - cluster.local/ns/istio-ingress/sa/istio-ingressgateway
+                  - cluster.local/ns/demo/sa/java-web-client
+                  - cluster.local/ns/demo/sa/java-service-client
+                  - cluster.local/ns/demo/sa/java-admin
+          to:
+            - operation:
+                paths: ["/api/*"]
+          when:
+            - key: request.auth.claims[iss]
+              values: ["https://keycloak.demo.local/realms/demorealm"]
+        # The public endpoint needs no token.
+        - to:
+            - operation:
+                methods: ["GET"]
+                paths: ["/api/hello"]
+    # Role-based rule on a token claim: only admins reach /api/admin.
+    - name: require-admin-role
+      action: DENY
+      labels: {app.kubernetes.io/name: java-api-server}
+      rules:
+        - to:
+            - operation:
+                paths: ["/api/admin", "/api/admin/*"]
+          when:
+            - key: request.auth.claims[roles]
+              notValues: ["admin"]
+  # -- Let Prometheus and the kubelet reach the management port of every pod.
+  allowMetricsAndProbes: true
+  managementPorts: ["8081", "15020", "15090"]

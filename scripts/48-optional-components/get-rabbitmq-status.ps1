@@ -1,0 +1,192 @@
+# =============================================================================
+# get-rabbitmq-status.ps1 - Show the state of the demonstration RabbitMQ - pod, image, Service and restarts.
+#
+# Category  : 48-optional-components (Optional components)
+# Operation : read-only
+# Help      : .\get-rabbitmq-status.ps1 --help   (or get-rabbitmq-status.bat /?)
+#
+# Generated from registry/48-optional-components.yaml by tools/generate.py.
+# To change this script, edit the registry entry (or the shared library in
+# lib\powershell) and run tools/generate.py again.
+# =============================================================================
+$ErrorActionPreference = 'Stop'
+. ([IO.Path]::Combine($PSScriptRoot, '..', '..', 'lib', 'powershell', 'Tk.ps1'))
+
+$TkHelp = @'
+============================================================
+KUBERNETES PLATFORM TOOLKIT
+============================================================
+
+SCRIPT
+  get-rabbitmq-status  (version 1.0.0, category 48-optional-components)
+
+PURPOSE
+  Show the state of the demonstration RabbitMQ - pod, image, Service and
+  restarts.
+
+SIMPLE EXPLANATION
+  Optional components are like extra counters a store may add (a coffee bar,
+  a pharmacy): useful, but the store runs without them. This script reads
+  the current optional components and shows them, so you can see what exists
+  and how it is doing.
+
+WHEN TO USE
+  - You want to see the current optional components.
+  - Something looks wrong and you need facts before changing anything.
+
+USAGE
+  Linux/macOS   ./get-rabbitmq-status.sh [OPTIONS]
+  Windows       get-rabbitmq-status.bat [OPTIONS]
+  PowerShell    .\get-rabbitmq-status.ps1 [OPTIONS]
+
+REQUIRED ARGUMENTS
+  (none)
+
+OPTIONAL ARGUMENTS
+  --fail-on-warning     Return exit code 20 when warnings are found
+  --context VALUE       Kubernetes context (default: profile value, else the
+                        current context)
+  --kubeconfig VALUE    Path to a kubeconfig file
+  --output VALUE        Output format: text, json, yaml, csv, markdown, html
+                        (default: profile value, else text)
+  --output-file VALUE   Save the result to this file
+  --help, -h, /?        Show this help and exit
+  --version             Show the script version and exit
+  --examples            Show usage examples and exit
+  --explain             Explain what the script does and exit
+  --profile VALUE       Configuration profile (kind, aks, generic, ...)
+  --verbose             Show additional details
+  --debug               Show diagnostic information (commands that run)
+  --no-color            Disable terminal colors
+  --non-interactive     Never prompt; fail instead of asking
+
+EXAMPLES
+  Linux/macOS
+    ./get-rabbitmq-status.sh
+    ./get-rabbitmq-status.sh --output json
+  Windows
+    get-rabbitmq-status.bat
+    get-rabbitmq-status.bat --output json
+
+EXPECTED OUTPUT
+  A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+  [UNKNOWN] or [INFO].
+  Failed checks show the observed evidence, what it means and which scripts
+  to run next.
+  The last lines give the overall result and state that no resources were
+  changed.
+
+WHAT IT RUNS
+  kubectl get deployments --namespace=<messaging_namespace>
+  --selector=app.kubernetes.io/name=rabbitmq -o go-template=<fields>
+  kubectl get pods --namespace=<messaging_namespace> --selector=app.kubernetes.io/name=rabbitmq -o
+  go-template=<fields>
+  kubectl get services --namespace=<messaging_namespace> --selector=app.kubernetes.io/name=rabbitmq
+  -o go-template=<fields>
+  kubectl get secret rabbitmq-auth --namespace=<messaging_namespace> -o name
+
+SAFETY
+  Read-only operation. It does not change cluster resources.
+  Changes cluster resources: no.
+  Possible downtime: none.
+  Administrator permissions: not required.
+
+REQUIRED DEPENDENCIES
+  kubectl
+
+REQUIRED PERMISSIONS
+  get, list deployments
+  get, list pods
+  get, list services
+  get, list secret
+
+COMMON ERRORS
+  - Invalid arguments (exit 2): an option is missing, unknown or has a bad
+    value.
+  - Missing prerequisite (exit 3): kubectl not found on PATH.
+  - Cluster unavailable (exit 4): the API server did not answer or the
+    kubeconfig is wrong.
+  - Permission denied (exit 5): your account lacks a permission listed
+    above.
+
+TROUBLESHOOTING
+  - Add --debug to print every command before it runs.
+  - Run check-cluster-access to test the connection, and
+    check-user-permission for RBAC.
+  - Pass --context and --namespace explicitly to be sure you are looking at
+    the right place.
+
+RELATED SCRIPTS
+  install-rabbitmq, uninstall-rabbitmq, get-rabbitmq-logs,
+  get-optional-components
+
+EXIT CODES
+  0   Success
+  1   General error
+  2   Invalid arguments
+  3   Missing prerequisite
+  4   Cluster unavailable
+  5   Permission denied
+  6   Resource missing
+  7   Timeout
+  8   Validation failure
+  9   Deployment failure
+  10  Authentication failure
+  11  Network failure
+  12  TLS or certificate failure
+  13  Helm failure
+  14  Configuration failure
+  15  Health check failure
+  16  Unsupported operation
+  17  Resource conflict
+  18  User cancellation
+  19  Partial success
+  20  Warning promoted to failure
+  130 Interrupted with Ctrl+C
+
+DOCUMENTATION
+  docs/36-Production-Readiness.md
+  https://www.rabbitmq.com/docs
+  https://external-secrets.io/latest/
+  https://strimzi.io/documentation/
+  https://argo-cd.readthedocs.io/en/stable/
+============================================================
+'@
+Initialize-Tk @{ Name = 'get-rabbitmq-status'; Purpose = 'Show the state of the demonstration RabbitMQ - pod, image, Service and restarts.'; Deps = 'kubectl' } $TkHelp
+Add-TkArg 'fail-on-warning' 'flag' '' '' 0 'Return exit code 20 when warnings are found'
+Add-TkArg 'context' 'value' '@CFG:KUBE_CONTEXT' 'ctx' 0 'Kubernetes context (default: profile value, else the current context)'
+Add-TkArg 'kubeconfig' 'value' '' 'file' 0 'Path to a kubeconfig file'
+Add-TkArg 'output' 'value' '@CFG:OUTPUT_FORMAT' 'enum:text,json,yaml,csv,markdown,html' 0 'Output format: text, json, yaml, csv, markdown, html (default: profile value, else text)'
+Add-TkArg 'output-file' 'value' '' 'path' 0 'Save the result to this file'
+Read-TkArgs $args
+$Opt = $global:TkOpt
+
+$Tpl_not_ready = (@'
+{{if not .items}}nothing found{{"\n"}}{{end}}{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}
+'@) -replace "`r", ''
+
+$Tpl_pod_rows = (@'
+{{range .items}}{{.metadata.name}}  {{.status.phase}}  restarts {{range .status.containerStatuses}}{{.restartCount}} {{end}} {{range .spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}
+'@) -replace "`r", ''
+
+$Tpl_waiting = (@'
+{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{$c := .name}}{{with .state.waiting}}{{if and (ne .reason "PodInitializing") (ne .reason "ContainerCreating")}}{{$n}}/{{$c}}: {{.reason}}{{with .message}} - {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}
+'@) -replace "`r", ''
+
+$Tpl_restarts = (@'
+{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{if gt .restartCount 3}}{{$n}}/{{.name}}: {{.restartCount}} restarts{{"\n"}}{{end}}{{end}}{{end}}
+'@) -replace "`r", ''
+
+function Invoke-Main {
+    Invoke-TkLreport @('RabbitMQ status')
+    Invoke-TkField @('Namespace', "$(Get-TkVal 'CFG.MESSAGING_NAMESPACE')")
+    Invoke-TkCheck @('RabbitMQ is installed and ready', 'empty', '', '15', 'RabbitMQ is missing or not ready.', 'install-rabbitmq describe-pod get-pod-logs', 'ctpl', $Tpl_not_ready, 'deployments', "--namespace=$(Get-TkVal 'CFG.MESSAGING_NAMESPACE')", '--selector=app.kubernetes.io/name=rabbitmq')
+    Invoke-TkEvidence @('Pods (name, phase, restarts, image)', 'ctpl', $Tpl_pod_rows, 'pods', "--namespace=$(Get-TkVal 'CFG.MESSAGING_NAMESPACE')", '--selector=app.kubernetes.io/name=rabbitmq')
+    Invoke-TkShow @('Service (name type ports)', 'ctpl', '{{range .items}}{{.metadata.name}} {{.spec.type}} {{range .spec.ports}}{{.port}} {{end}}{{end}}', 'services', "--namespace=$(Get-TkVal 'CFG.MESSAGING_NAMESPACE')", '--selector=app.kubernetes.io/name=rabbitmq')
+    Invoke-TkCheck @('No container is blocked', 'empty', '', '15', 'CreateContainerConfigError: the Secret rabbitmq-auth is missing. ImagePullBackOff: the image cannot be downloaded.', 'install-rabbitmq diagnose-image-pull', 'ctpl', $Tpl_waiting, 'pods', "--namespace=$(Get-TkVal 'CFG.MESSAGING_NAMESPACE')", '--selector=app.kubernetes.io/name=rabbitmq')
+    Invoke-TkCheck @('The credentials Secret exists', 'ok', '', '6', 'Secret rabbitmq-auth is missing.', 'install-rabbitmq', 'k', 'get', 'secret', 'rabbitmq-auth', "--namespace=$(Get-TkVal 'CFG.MESSAGING_NAMESPACE')", '-o', 'name')
+    Invoke-TkWcheck @('It did not restart often', 'empty', '', '20', 'Many restarts - usually the memory limit.', 'diagnose-oom', 'ctpl', $Tpl_restarts, 'pods', "--namespace=$(Get-TkVal 'CFG.MESSAGING_NAMESPACE')", '--selector=app.kubernetes.io/name=rabbitmq')
+    Invoke-TkEndreport @()
+}
+
+Start-Tk { Invoke-Main }

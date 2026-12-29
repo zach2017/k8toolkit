@@ -1,0 +1,14 @@
+sequenceDiagram
+  participant B as Browser
+  participant W as java-web-client
+  participant K as Keycloak
+  B->>W: GET /profile (no session)
+  W-->>B: redirect to Keycloak with code_challenge
+  B->>K: login page
+  K-->>B: form
+  B->>K: user name and password
+  K-->>B: redirect back with a one-time code
+  B->>W: GET /login/oauth2/code/keycloak with the code
+  W->>K: exchange the code, send code_verifier and client secret
+  K-->>W: ID token, access token, refresh token
+  W-->>B: session cookie, then the page

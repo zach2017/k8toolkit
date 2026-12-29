@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Identity')}"><title>Identity</title></head>
+<body th:attr="data-session-seconds=${ui.sessionSeconds()}">
+<a class="skip" href="#main">Skip to the content</a>
+<header th:replace="~{fragments :: topbar('identity')}"></header>
+<div th:replace="~{fragments :: sessionwarning}"></div>
+<main class="inner" id="main">
+  <h1>Your identity and permissions</h1>
+  <h2>What Keycloak told this application</h2>
+  <dl class="facts">
+    <dt>User name</dt><dd th:text="${ui.username()}">admin</dd>
+    <dt>Name</dt><dd th:text="${fullName} ?: 'not stated'">Ada Admin</dd>
+    <dt>E-mail</dt><dd th:text="${email} ?: 'not stated'">admin@demo.local</dd>
+    <dt>Roles</dt><dd><span class="tag" th:each="role : ${ui.roles()}" th:text="${role}">admin</span></dd>
+    <dt>Groups</dt><dd><span class="tag" th:each="group : ${groups}" th:text="${group}">administrators</span>
+      <span class="muted" th:if="${#lists.isEmpty(groups)}">none</span></dd>
+  </dl>
+
+  <h2>What the API reads from your access token</h2>
+  <p class="muted">From <code>GET /api/security/identity</code>. The token itself is never shown.</p>
+  <div th:unless="${apiOk}" class="notice bad" th:text="${apiMessage}">The API refused the request.</div>
+  <dl class="facts" th:if="${apiOk}">
+    <dt>Permissions</dt><dd><span class="tag" th:each="permission : ${permissions}" th:text="${permission}">products:read</span></dd>
+    <dt>Scopes</dt><dd><span class="tag" th:each="scope : ${scopes}" th:text="${scope}">profile</span></dd>
+    <dt>Token is meant for</dt><dd><span class="tag" th:each="item : ${audience}" th:text="${item}">java-api-server</span></dd>
+    <dt>Token valid until</dt><dd th:text="${tokenExpiresAt} ?: 'not stated'">2026-01-01T10:05:00Z</dd>
+    <dt>Caller seen by the mesh</dt><dd th:text="${meshPeer} ?: 'no mesh identity (no sidecar, or mutual TLS is off)'">spiffe://cluster.local/ns/demo/sa/java-admin</dd>
+  </dl>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

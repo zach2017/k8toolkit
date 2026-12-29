@@ -1,0 +1,24 @@
+# Standalone Grafana (chart "grafana" 15.7.0). Only for clusters WITHOUT the
+# kube-prometheus-stack, which already brings its own Grafana.
+# The administrator password comes from a Secret that
+# create-grafana-admin-secret writes (keys admin-user, admin-password).
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+# Not reachable from outside the cluster; use port-forward-grafana.
+service:
+  type: ClusterIP
+sidecar:
+  dashboards:
+    enabled: true
+    label: grafana_dashboard
+    labelValue: "1"
+    searchNamespace: ALL
+    folderAnnotation: grafana_folder
+    provider:
+      foldersFromFilesStructure: true
+  datasources:
+    enabled: true
+    label: grafana_datasource
+    labelValue: "1"

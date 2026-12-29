@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>KEDA Autoscaling - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="keda-autoscaling">KEDA Autoscaling</h1>
+<blockquote>
+<p>Scale on events - a queue, a schedule, a Prometheus query - down to
+zero and back, and watch it happen.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>KEDA (Kubernetes Event-driven Autoscaling) starts and stops pods
+based on a signal. The signal can be CPU, the length of a queue, the
+result of a Prometheus query, a time of day and many more.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>The built-in autoscaler knows CPU and memory. Real load often shows
+elsewhere first: messages waiting in a queue, requests per second. And
+KEDA can scale to zero, so idle workloads cost nothing.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>You describe the rule in a <strong>ScaledObject</strong>: which
+Deployment, which signal, the smallest and largest number of pods. KEDA
+itself switches between zero and one pod. For one to many it creates a
+normal HorizontalPodAutoscaler and feeds it the numbers.</p>
+<p>That is why a workload must never have a ScaledObject
+<strong>and</strong> a separate HorizontalPodAutoscaler: two controllers
+would pull in different directions.</p>
+<p><strong>The numbers in a rule.</strong> <code>minReplicaCount</code>
+is the smallest number of pods; 0 allows scale to zero.
+<code>maxReplicaCount</code> is the largest. The <strong>polling
+interval</strong> says how often KEDA looks at the signal. The
+<strong>cooldown period</strong> says how long the signal must stay
+quiet before the last pod is stopped. The <strong>target
+threshold</strong> is the amount one pod should handle: with a target of
+5 waiting messages per pod, 20 messages ask for 4 pods. The
+<strong>activation threshold</strong> is the value above which a
+workload at zero is woken up.</p>
+<p><strong>The demonstration.</strong> <code>run-keda-demo</code> sets
+up a small RabbitMQ queue, a worker that takes messages from it, and
+this rule: <code>minReplicaCount: 0</code>,
+<code>maxReplicaCount: 5</code>, <code>pollingInterval: 15</code>,
+<code>cooldownPeriod: 60</code>. An empty queue means no pod at all. Put
+messages into the queue and pods appear; about a minute after the queue
+is empty the last pod stops.</p>
+<p><strong>Why CPU and memory cannot wake a workload from zero.</strong>
+CPU and memory are measured on running pods. With zero pods there is
+nothing to measure, so the number can never rise. A queue is different:
+KEDA itself asks the queue how many messages wait, even when no pod
+runs. Scale to zero therefore needs a signal from outside the pods - a
+queue, a schedule, a Prometheus query.</p>
+<p><strong>Web requests and zero pods.</strong> A web request cannot
+wait in a queue by itself. Somebody has to hold the first request while
+a pod starts. The KEDA HTTP add-on
+(<code>install-keda-http-addon</code>) puts a small proxy in front of
+the application for this. The first caller waits for the pod to start,
+and all traffic must pass through that proxy. Without it, keep at least
+one pod for anything that answers people directly.</p>
+<p><strong>Credentials.</strong> A trigger that must sign in - to a
+queue or to a cloud service - gets a
+<strong>TriggerAuthentication</strong>. It points to a Kubernetes Secret
+or to the cloud identity of the pod. The password is never written into
+the ScaledObject.</p>
+<p><strong>When the signal cannot be read.</strong> A wrong address or a
+wrong password makes a trigger fail, and KEDA cannot decide. A
+<strong>fallback</strong> tells it how many pods to keep until the
+trigger works again. KEDA hands its numbers to Kubernetes as
+<strong>external metrics</strong>; <code>get-keda-metrics</code> shows
+them, <code>check-keda-scaler</code> and <code>get-keda-errors</code>
+show triggers that fail.</p>
+<p><strong>When pods do not start.</strong> KEDA only asks for pods. If
+the cluster has no room, new pods stay <code>Pending</code>
+(<code>diagnose-pending-pod</code> says why). Give workloads sensible
+resource requests, and always set an upper limit of pods.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>KEDA is like the office that calls in extra teachers when a class is
+too large and sends them home when it is not needed.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>KEDA scaling</strong></p>
+<figure><img src="img/keda-scaling.png" alt="Diagram: KEDA scaling"><figcaption>KEDA scaling</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code>, <code>helm</code>, cluster administrator
+rights for the installation.</li>
+<li>On AKS: check whether Azure already manages KEDA.</li>
+<li>For Prometheus triggers: Prometheus.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Look first: <code>detect-keda-installation</code>.</li>
+<li>Install: <code>install-keda</code> (with <code>--dry-run</code>
+first), then <code>get-keda-status</code>.</li>
+<li>Add rules: <code>install-keda-scaling</code> or
+<code>create-scaled-object</code>.</li>
+<li>Check: <code>check-keda-scaler</code> and
+<code>check-scaling-target</code>.</li>
+<li>The event-driven demonstration in one step:
+<code>run-keda-demo</code>. It runs <code>install-rabbitmq</code>,
+<code>deploy-queue-worker</code>,
+<code>create-trigger-authentication</code> and
+<code>create-scaled-object</code> for you.</li>
+<li>Watch it: <code>watch-keda-scaling</code> in one terminal. In a
+second one <code>deploy-curl-test-pod</code>, then
+<code>generate-queue-messages</code>. Check with
+<code>verify-scale-up</code>, and about a minute after the queue is
+empty with <code>verify-scale-to-zero</code>.</li>
+<li>Load on a web service, on purpose only:
+<code>start-load-test</code>, <code>watch-keda-scaling</code>,
+<code>verify-scale-up</code>, then <code>stop-load-test</code> and
+<code>verify-scale-down</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KEDA_NAMESPACE</code></td>
+<td><code>keda</code></td>
+<td>Namespace of KEDA.</td>
+</tr>
+<tr class="even">
+<td><code>MESSAGING_NAMESPACE</code></td>
+<td><code>messaging</code></td>
+<td>Namespace of the demonstration RabbitMQ.</td>
+</tr>
+<tr class="odd">
+<td><code>PROMETHEUS_URL</code></td>
+<td><code>(empty)</code></td>
+<td>Prometheus address used by Prometheus triggers.</td>
+</tr>
+<tr class="even">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Namespace of the scaled workloads.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Find out whether KEDA is installed, by whom (Helm or the AKS add-on)
+and which parts run</td>
+<td><code>./scripts/32-keda/detect-keda-installation.sh</code></td>
+<td><code>scripts\32-keda\detect-keda-installation.bat</code></td>
+</tr>
+<tr class="even">
+<td>Install KEDA with its official Helm chart (operator, metrics API
+server, admission webhooks)</td>
+<td><code>./scripts/32-keda/install-keda.sh --dry-run</code></td>
+<td><code>scripts\32-keda\install-keda.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Show a one-page health summary of KEDA - its three components, the
+external metrics API and the scaling rules</td>
+<td><code>./scripts/32-keda/get-keda-status.sh</code></td>
+<td><code>scripts\32-keda\get-keda-status.bat</code></td>
+</tr>
+<tr class="even">
+<td>Install KEDA (or reuse it) and set up two autoscaling demonstrations
+- an event-driven one with a RabbitMQ queue that scales from zero, and
+one for java-api-server</td>
+<td><code>./scripts/46-demos/run-keda-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-keda-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Install a small RabbitMQ (one pod, management plugin, no persistent
+storage) for the event-driven autoscaling demonstration</td>
+<td><code>./scripts/48-optional-components/install-rabbitmq.sh --dry-run</code></td>
+<td><code>scripts\48-optional-components\install-rabbitmq.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Deploy the demonstration worker - a tiny Deployment that takes
+messages from a RabbitMQ queue one by one, so a queue-driven autoscaler
+has something to scale</td>
+<td><code>./scripts/33-autoscaling/deploy-queue-worker.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\33-autoscaling\deploy-queue-worker.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Create or update a TriggerAuthentication - where a trigger finds its
+credentials (a Secret or a workload identity)</td>
+<td><code>./scripts/32-keda/create-trigger-authentication.sh --namespace demo --name rabbitmq-auth --secret rabbitmq-connection --parameter host=host --dry-run</code></td>
+<td><code>scripts\32-keda\create-trigger-authentication.bat --namespace demo --name rabbitmq-auth --secret rabbitmq-connection --parameter host=host --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Create or update a ScaledObject for a Deployment with one trigger -
+cpu, memory, cron, prometheus, rabbitmq, kafka or azure-servicebus</td>
+<td><code>./scripts/32-keda/create-scaled-object.sh --namespace demo --name java-api-server --type cpu --threshold 70 --min-replicas 1 --max-replicas 5 --dry-run</code></td>
+<td><code>scripts\32-keda\create-scaled-object.bat --namespace demo --name java-api-server --type cpu --threshold 70 --min-replicas 1 --max-replicas 5 --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Publish a number of demonstration messages to a RabbitMQ queue, to
+give a queue-driven autoscaler something to react to</td>
+<td><code>./scripts/33-autoscaling/generate-queue-messages.sh --namespace demo --queue orders --count 20</code></td>
+<td><code>scripts\33-autoscaling\generate-queue-messages.bat --namespace demo --queue orders --count 20</code></td>
+</tr>
+<tr class="even">
+<td>Take demonstration messages out of a RabbitMQ queue (and show what
+is left), to let a queue-driven autoscaler scale back</td>
+<td><code>./scripts/33-autoscaling/consume-queue-messages.sh --namespace demo --queue orders --count 20</code></td>
+<td><code>scripts\33-autoscaling\consume-queue-messages.bat --namespace demo --queue orders --count 20</code></td>
+</tr>
+<tr class="odd">
+<td>Watch the autoscalers that KEDA made - current and desired replicas
+- refreshing until Ctrl+C or the time limit</td>
+<td><code>./scripts/32-keda/watch-keda-scaling.sh --namespace demo --interval 5 --timeout 10m</code></td>
+<td><code>scripts\32-keda\watch-keda-scaling.bat --namespace demo --interval 5 --timeout 10m</code></td>
+</tr>
+<tr class="even">
+<td>Verify that a Deployment scaled UP to at least a given number of
+ready replicas</td>
+<td><code>./scripts/33-autoscaling/verify-scale-up.sh --namespace demo --deployment java-api-server</code></td>
+<td><code>scripts\33-autoscaling\verify-scale-up.bat --namespace demo --deployment java-api-server</code></td>
+</tr>
+<tr class="odd">
+<td>Verify that a workload reaches zero replicas once its triggers are
+quiet</td>
+<td><code>./scripts/33-autoscaling/verify-scale-to-zero.sh --namespace demo --deployment queue-worker</code></td>
+<td><code>scripts\33-autoscaling\verify-scale-to-zero.bat --namespace demo --deployment queue-worker</code></td>
+</tr>
+<tr class="even">
+<td>Install the demonstration's scaling rules (ScaledObjects for the
+Java applications) with the toolkit's Helm chart</td>
+<td><code>./scripts/32-keda/install-keda-scaling.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\32-keda\install-keda-scaling.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>List ScaledObjects with target, limits, trigger types and their
+state (ready, active, fallback, paused)</td>
+<td><code>./scripts/32-keda/get-scaled-objects.sh --namespace demo</code></td>
+<td><code>scripts\32-keda\get-scaled-objects.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Show one ScaledObject in full - specification, conditions and the
+HPA KEDA made for it</td>
+<td><code>./scripts/32-keda/describe-scaled-object.sh --namespace demo --name java-api-server</code></td>
+<td><code>scripts\32-keda\describe-scaled-object.bat --namespace demo --name java-api-server</code></td>
+</tr>
+<tr class="odd">
+<td>Show what the autoscaler of one ScaledObject currently measures -
+metric, current value and target</td>
+<td><code>./scripts/32-keda/get-keda-metrics.sh --namespace demo --name java-api-server</code></td>
+<td><code>scripts\32-keda\get-keda-metrics.bat --namespace demo --name java-api-server</code></td>
+</tr>
+<tr class="even">
+<td>Check one ScaledObject end to end - target, triggers, the HPA KEDA
+made, competing autoscalers and recent events</td>
+<td><code>./scripts/32-keda/check-keda-scaler.sh --namespace demo --name java-api-server</code></td>
+<td><code>scripts\32-keda\check-keda-scaler.bat --namespace demo --name java-api-server</code></td>
+</tr>
+<tr class="odd">
+<td>Check that a Deployment is fit to be autoscaled - requests set,
+healthy, and ruled by exactly one autoscaler</td>
+<td><code>./scripts/33-autoscaling/check-scaling-target.sh --namespace demo --deployment grocery-api</code></td>
+<td><code>scripts\33-autoscaling\check-scaling-target.bat --namespace demo --deployment grocery-api</code></td>
+</tr>
+<tr class="even">
+<td>Start a bounded, rate-limited load test as a Kubernetes Job that
+ends by itself</td>
+<td><code>./scripts/33-autoscaling/start-load-test.sh --namespace demo --service java-api-server --path /api/hello --dry-run</code></td>
+<td><code>scripts\33-autoscaling\start-load-test.bat --namespace demo --service java-api-server --path /api/hello --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Stop a running load test at once - delete the load test Job and tell
+a foreground traffic generator to end</td>
+<td><code>./scripts/33-autoscaling/stop-load-test.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\33-autoscaling\stop-load-test.bat --namespace demo --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3
+id="detect-keda-installation"><code>detect-keda-installation</code></h3>
+<p>Find out whether KEDA is installed, by whom (Helm or the AKS add-on)
+and which parts run.</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script works with KEDA components.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm list --all-namespaces --filter=keda --no-headers</code></li>
+<li><code>kubectl get deployments --all-namespaces --selector=app in (keda-operator,keda-operator-metrics-apiserver,keda-admission-webhooks) -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get customresourcedefinitions -o name</code></li>
+<li><code>kubectl get scaledobjects.keda.sh --all-namespaces -o name</code></li>
+<li><code>kubectl get apiservice v1beta1.external.metrics.k8s.io -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/detect-keda-installation.sh --output json</code></li>
+</ul>
+<h3 id="install-keda"><code>install-keda</code></h3>
+<p>Install KEDA with its official Helm chart (operator, metrics API
+server, admission webhooks).</p>
+<p>KEDA is the shift manager who watches the queue and calls in more
+cashiers. Installing it hires the manager; the rule sheets
+(ScaledObjects) come afterwards.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl create namespace &lt;keda_namespace&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>helm upgrade --install &lt;pinned keda chart from config/versions.yaml&gt; --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/install-keda.sh</code></li>
+</ul>
+<h3 id="get-keda-status"><code>get-keda-status</code></h3>
+<p>Show a one-page health summary of KEDA - its three components, the
+external metrics API and the scaling rules.</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script reads the current KEDA components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments --all-namespaces --selector=app=keda-operator -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployments --all-namespaces --selector=app=keda-operator-metrics-apiserver -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployments --all-namespaces --selector=app=keda-admission-webhooks -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get apiservice v1beta1.external.metrics.k8s.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get scaledobjects.keda.sh --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/get-keda-status.sh --output json</code></li>
+</ul>
+<h3 id="run-keda-demo"><code>run-keda-demo</code></h3>
+<p>Install KEDA (or reuse it) and set up two autoscaling demonstrations
+- an event-driven one with a RabbitMQ queue that scales from zero, and
+one for java-api-server.</p>
+<p>A grocery store opens more checkouts when the queue grows and closes
+them when it is quiet. KEDA is the store manager who watches the queue
+(messages waiting, requests per second) and decides how many checkouts
+(pods) are open. In the queue demonstration the store even closes every
+checkout when nobody waits, and opens the first one when a customer
+arrives.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>step detect: detect-keda-installation</code></li>
+<li><code>kubectl get customresourcedefinition scaledobjects.keda.sh -o name</code></li>
+<li><code>step keda: install-keda</code></li>
+<li><code>step namespace: create-namespace --namespace &lt;ns&gt;</code></li>
+<li><code>kubectl get deployment rabbitmq --namespace=&lt;messaging_namespace&gt; -o name</code></li>
+<li><code>step queue-secret: install-rabbitmq --app-namespace &lt;ns&gt;</code></li>
+<li>... and 13 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-keda-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="install-rabbitmq"><code>install-rabbitmq</code></h3>
+<p>Install a small RabbitMQ (one pod, management plugin, no persistent
+storage) for the event-driven autoscaling demonstration.</p>
+<p>RabbitMQ is the shop's order counter with a ticket queue: producers
+hand in orders (messages), workers take them one by one. KEDA counts the
+waiting tickets to decide how many workers are needed.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;ns&gt; -o name</code></li>
+<li><code>kubectl create namespace &lt;ns&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl get secret rabbitmq-auth -o name</code></li>
+<li><code>kubectl create secret generic rabbitmq-auth --from-literal=username=&lt;username&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl patch secret rabbitmq-auth --type=merge --patch-file=&lt;tmp&gt;/rabbit-password.json (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: Deployment, Service&gt;</code></li>
+<li>... and 2 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/48-optional-components/install-rabbitmq.sh</code></li>
+</ul>
+<h3 id="deploy-queue-worker"><code>deploy-queue-worker</code></h3>
+<p>Deploy the demonstration worker - a tiny Deployment that takes
+messages from a RabbitMQ queue one by one, so a queue-driven autoscaler
+has something to scale.</p>
+<p>The worker is one cashier at the order counter. It takes one ticket
+from the queue, spends a moment on it, and takes the next. When many
+tickets wait, the shift manager (KEDA) opens more counters - more copies
+of this pod. When no ticket waits, all counters close.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret rabbitmq-connection -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: Deployment&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/33-autoscaling/deploy-queue-worker.sh --namespace demo</code></li>
+</ul>
+<h3
+id="create-trigger-authentication"><code>create-trigger-authentication</code></h3>
+<p>Create or update a TriggerAuthentication - where a trigger finds its
+credentials (a Secret or a workload identity).</p>
+<p>A TriggerAuthentication is a note that says 'the key for the queue is
+in drawer X'. The ScaledObject carries no password itself; KEDA fetches
+it from the Secret, or signs in with the pod's cloud identity.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret &lt;secret&gt; -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: TriggerAuthentication&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/create-trigger-authentication.sh --namespace demo --name servicebus-auth --pod-identity azure-workload</code></li>
+</ul>
+<h3 id="create-scaled-object"><code>create-scaled-object</code></h3>
+<p>Create or update a ScaledObject for a Deployment with one trigger -
+cpu, memory, cron, prometheus, rabbitmq, kafka or azure-servicebus.</p>
+<p>A ScaledObject is the shift manager's rule sheet: WHAT to watch (the
+queue at the checkout), at which number to call another cashier (the
+threshold), and how many cashiers there may be at least and at most.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;deployment&gt; -o name</code></li>
+<li><code>kubectl get horizontalpodautoscalers -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get scaledobjects.keda.sh -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: ScaledObject&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/create-scaled-object.sh --namespace demo --name java-api-server --type prometheus --query 'sum(rate(istio_requests_total{destination_workload="java-api-server"}[1m]))' --threshold 20 --min-replicas 1 --max-replicas 5</code></li>
+</ul>
+<h3
+id="generate-queue-messages"><code>generate-queue-messages</code></h3>
+<p>Publish a number of demonstration messages to a RabbitMQ queue, to
+give a queue-driven autoscaler something to react to.</p>
+<p>Each message is a customer joining the checkout queue. Put twenty in
+the queue and watch the shift manager (KEDA) open more checkouts; when
+the queue is empty again they close.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>Another example:</strong>
+<code>./scripts/33-autoscaling/generate-queue-messages.sh --namespace demo --queue orders --count 200</code></li>
+</ul>
+<h3 id="consume-queue-messages"><code>consume-queue-messages</code></h3>
+<p>Take demonstration messages out of a RabbitMQ queue (and show what is
+left), to let a queue-driven autoscaler scale back.</p>
+<p>Autoscaling is like opening more tills when the queues grow and
+closing them again when the store is quiet. This script takes messages
+off a queue.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+</ul>
+<h3 id="watch-keda-scaling"><code>watch-keda-scaling</code></h3>
+<p>Watch the autoscalers that KEDA made - current and desired replicas -
+refreshing until Ctrl+C or the time limit.</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script refreshes the view of the KEDA components every few seconds until
+you stop it or the time limit ends.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get horizontalpodautoscalers --selector=scaledobject.keda.sh/name -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+</ul>
+<h3 id="verify-scale-up"><code>verify-scale-up</code></h3>
+<p>Verify that a Deployment scaled UP to at least a given number of
+ready replicas.</p>
+<p>Autoscaling is like opening more tills when the queues grow and
+closing them again when the store is quiet. This script proves that the
+autoscaling rules really work as intended, using evidence instead of
+assumptions.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;deployment&gt; -o name</code></li>
+<li><code>kubectl get deployment &lt;deployment&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/33-autoscaling/verify-scale-up.sh --namespace demo --deployment java-api-server --min-replicas 3 --wait 240</code></li>
+</ul>
+<h3 id="verify-scale-to-zero"><code>verify-scale-to-zero</code></h3>
+<p>Verify that a workload reaches zero replicas once its triggers are
+quiet.</p>
+<p>Autoscaling is like opening more tills when the queues grow and
+closing them again when the store is quiet. This script proves that the
+autoscaling rules really work as intended, using evidence instead of
+assumptions.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get scaledobjects.keda.sh -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/33-autoscaling/verify-scale-to-zero.sh --namespace demo --deployment queue-worker --wait 600</code></li>
+</ul>
+<h3 id="install-keda-scaling"><code>install-keda-scaling</code></h3>
+<p>Install the demonstration's scaling rules (ScaledObjects for the Java
+applications) with the toolkit's Helm chart.</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script installs the pinned version of the KEDA components with Helm and
+waits until it is ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition scaledobjects.keda.sh -o name</code></li>
+<li><code>helm upgrade --install &lt;release&gt; &lt;root&gt;/helm/keda-scaling --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/install-keda-scaling.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="get-scaled-objects"><code>get-scaled-objects</code></h3>
+<p>List ScaledObjects with target, limits, trigger types and their state
+(ready, active, fallback, paused).</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script reads the current KEDA components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get scaledobjects.keda.sh [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/get-scaled-objects.sh --all-namespaces --output json</code></li>
+</ul>
+<h3 id="describe-scaled-object"><code>describe-scaled-object</code></h3>
+<p>Show one ScaledObject in full - specification, conditions and the HPA
+KEDA made for it.</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script prints the full details of one KEDA component, including recent
+events, so you can read its whole story.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get scaledobjects.keda.sh &lt;name&gt; -o yaml</code></li>
+<li><code>kubectl get horizontalpodautoscalers --selector=scaledobject.keda.sh/name=&lt;name&gt; --ignore-not-found</code></li>
+</ul></li>
+</ul>
+<h3 id="get-keda-metrics"><code>get-keda-metrics</code></h3>
+<p>Show what the autoscaler of one ScaledObject currently measures -
+metric, current value and target.</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script reads the current KEDA components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get apiservice v1beta1.external.metrics.k8s.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get scaledobjects.keda.sh &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get horizontalpodautoscalers --selector=scaledobject.keda.sh/name=&lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+</ul>
+<h3 id="check-keda-scaler"><code>check-keda-scaler</code></h3>
+<p>Check one ScaledObject end to end - target, triggers, the HPA KEDA
+made, competing autoscalers and recent events.</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script inspects the KEDA components and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get scaledobjects.keda.sh &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get scaledobjects.keda.sh &lt;name&gt; -o name</code></li>
+<li><code>kubectl get deployment &lt;target&gt; -o name</code></li>
+<li><code>kubectl get horizontalpodautoscalers --selector=scaledobject.keda.sh/name=&lt;name&gt; -o name</code></li>
+<li><code>kubectl get horizontalpodautoscalers -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --selector=app.kubernetes.io/name=&lt;target&gt; -o go-template=&lt;fields&gt;</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/check-keda-scaler.sh --namespace demo --name queue-worker --output json</code></li>
+</ul>
+<h3 id="check-scaling-target"><code>check-scaling-target</code></h3>
+<p>Check that a Deployment is fit to be autoscaled - requests set,
+healthy, and ruled by exactly one autoscaler.</p>
+<p>Autoscaling is like opening more tills when the queues grow and
+closing them again when the store is quiet. This script inspects the
+autoscaling rules and tells you PASS or FAIL for each thing it looked
+at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;deployment&gt; -o name</code></li>
+<li><code>kubectl get deployment &lt;deployment&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get horizontalpodautoscalers -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get customresourcedefinition scaledobjects.keda.sh -o name</code></li>
+<li><code>kubectl get scaledobjects.keda.sh -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get horizontalpodautoscalers,scaledobjects.keda.sh -o go-template=&lt;fields&gt;</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/33-autoscaling/check-scaling-target.sh --namespace demo --deployment java-api-server --output json</code></li>
+</ul>
+<h3 id="start-load-test"><code>start-load-test</code></h3>
+<p>Start a bounded, rate-limited load test as a Kubernetes Job that ends
+by itself.</p>
+<p>Autoscaling is like opening more tills when the queues grow and
+closing them again when the store is quiet. This script starts a
+controlled, limited activity.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get service &lt;service&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get job &lt;name&gt; -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: Job&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/33-autoscaling/start-load-test.sh --namespace demo --service java-api-server --path /api/hello --rate 20 --duration 180 --concurrency 2 --yes</code></li>
+</ul>
+<h3 id="stop-load-test"><code>stop-load-test</code></h3>
+<p>Stop a running load test at once - delete the load test Job and tell
+a foreground traffic generator to end.</p>
+<p>Autoscaling is like opening more tills when the queues grow and
+closing them again when the store is quiet. This script stops an
+activity that this toolkit started.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get job &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get job &lt;name&gt; -o name</code></li>
+<li><code>kubectl delete job &lt;name&gt; --cascade=foreground --wait=false (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl get pod &lt;from-pod&gt; -o name</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- touch /tmp/tk-stop-traffic</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/33-autoscaling/stop-load-test.sh --namespace demo</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>detect-keda-installation</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>install-keda</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>get-keda-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>run-keda-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>install-rabbitmq</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>deploy-queue-worker</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>create-trigger-authentication</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>create-scaled-object</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>generate-queue-messages</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>consume-queue-messages</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>watch-keda-scaling</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, HPA, TARGET,
+CURRENT, DESIRED, MIN, MAX, LAST-SCALE. With --output json, yaml, csv,
+markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>verify-scale-up</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>verify-scale-to-zero</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>install-keda-scaling</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>get-scaled-objects</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, TARGET,
+MIN, MAX, TRIGGERS, READY, ACTIVE, FALLBACK, PAUSED. With --output json,
+yaml, csv, markdown or html the same rows are printed in that
+format.</td>
+</tr>
+<tr class="even">
+<td><code>describe-scaled-object</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-keda-metrics</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-keda-scaler</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-scaling-target</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>start-load-test</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>stop-load-test</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/32-keda/get-keda-status.sh</code> - Show a one-page
+health summary of KEDA - its three components, the external metrics API
+and the scaling rules.</li>
+<li><code>./scripts/32-keda/check-keda-scaler.sh --namespace demo --name java-api-server</code>
+- Check one ScaledObject end to end - target, triggers, the HPA KEDA
+made, competing autoscalers and recent events.</li>
+<li><code>./scripts/33-autoscaling/check-scaling-target.sh --namespace demo --deployment grocery-api</code>
+- Check that a Deployment is fit to be autoscaled - requests set,
+healthy, and ruled by exactly one autoscaler.</li>
+<li><code>./scripts/34-prometheus/check-keda-metrics.sh</code> - Check
+that KEDA's own metrics arrive in Prometheus and show scaler activity
+and errors.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A ScaledObject and a separate HPA on the same Deployment.</td>
+<td>They fight. <code>check-scaling-target</code> finds it; the create
+scripts refuse it.</td>
+</tr>
+<tr class="even">
+<td>Scaling to zero something that must answer at once.</td>
+<td>The first request waits for a pod to start. Keep at least one pod,
+or use the HTTP add-on.</td>
+</tr>
+<tr class="odd">
+<td>Limits so tight that scaling flaps.</td>
+<td>Set a cooldown and a sensible target value; watch with
+<code>watch-keda-scaling</code>.</td>
+</tr>
+<tr class="even">
+<td>Leaving a load test running.</td>
+<td>Load tests are time-limited and rate-limited, and
+<code>stop-load-test</code> ends them. <code>cleanup-load-tests</code>
+removes leftovers.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The ScaledObject is not Ready.</td>
+<td><code>diagnose-keda</code></td>
+</tr>
+<tr class="even">
+<td>Nothing scales.</td>
+<td><code>diagnose-hpa</code></td>
+</tr>
+<tr class="odd">
+<td>A trigger cannot read its source.</td>
+<td><code>get-keda-errors</code></td>
+</tr>
+<tr class="even">
+<td>Pods cannot be scheduled.</td>
+<td><code>diagnose-pending-pod</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Load tests are off by default, started only on purpose, limited in
+rate and time, and aimed only at the demonstration services.</li>
+<li>Trigger credentials go into a TriggerAuthentication that points to a
+Secret - never into the ScaledObject.</li>
+<li>Set an upper limit of pods, so that a fault cannot scale without
+bound.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/33-autoscaling/stop-load-test.sh --namespace demo --dry-run</code>
+- Stop a running load test at once - delete the load test Job and tell a
+foreground traffic generator to end.</li>
+<li><code>./scripts/45-cleanup/cleanup-load-tests.sh --namespace demo --dry-run</code>
+- Delete every load test Job that start-load-test created in a
+namespace.</li>
+<li><code>./scripts/32-keda/delete-scaled-object.sh --namespace demo --name java-api-server --dry-run</code>
+- Delete a ScaledObject. KEDA removes its HPA; the workload keeps the
+replica count it has at that moment.</li>
+<li><code>./scripts/48-optional-components/uninstall-rabbitmq.sh --dry-run</code>
+- Remove the demonstration RabbitMQ and its Secrets (all queued messages
+are lost).</li>
+<li><code>./scripts/32-keda/uninstall-keda-scaling.sh --namespace demo --dry-run</code>
+- Remove the demonstration's scaling rules (the workloads keep their
+current replica count).</li>
+<li><code>./scripts/32-keda/uninstall-keda.sh --dry-run</code> - Remove
+KEDA. ScaledObjects stop working and their HPAs disappear; workloads
+keep their current replica count.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://keda.sh/docs/latest/concepts/">https://keda.sh/docs/latest/concepts/</a></li>
+<li><a
+href="https://keda.sh/docs/latest/concepts/scaling-deployments/">https://keda.sh/docs/latest/concepts/scaling-deployments/</a></li>
+<li><a
+href="https://keda.sh/docs/latest/reference/scaledobject-spec/">https://keda.sh/docs/latest/reference/scaledobject-spec/</a></li>
+<li><a
+href="https://keda.sh/docs/latest/scalers/">https://keda.sh/docs/latest/scalers/</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/keda-about">https://learn.microsoft.com/azure/aks/keda-about</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/">https://kubernetes.io/docs/concepts/overview/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/getting-started/">https://istio.io/latest/docs/setup/getting-started/</a></li>
+<li><a
+href="https://www.keycloak.org/getting-started/getting-started-kube">https://www.keycloak.org/getting-started/getting-started-kube</a></li>
+<li><a
+href="https://www.rabbitmq.com/docs">https://www.rabbitmq.com/docs</a></li>
+<li><a
+href="https://external-secrets.io/latest/">https://external-secrets.io/latest/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="27-Prometheus-Queries.html">Prometheus Queries</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

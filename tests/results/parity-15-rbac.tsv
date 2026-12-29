@@ -1,0 +1,15 @@
+get-service-accounts	15-rbac	read-only	0	0	OK	ok
+create-service-account	15-rbac	change	0	0	OK	ok
+get-roles	15-rbac	read-only	0	0	OK	ok
+get-cluster-roles	15-rbac	read-only	0	0	OK	ok
+get-role-bindings	15-rbac	read-only	0	0	OK	ok
+get-cluster-role-bindings	15-rbac	read-only	0	0	OK	ok
+create-role	15-rbac	change	0	0	OK	ok
+create-role-binding	15-rbac	change	0	0	OK	ok
+create-cluster-role	15-rbac	change	0	0	OK	ok
+create-cluster-role-binding	15-rbac	destructive	0	0	OK	ok
+apply-rbac-persona	15-rbac	change	0	0	OK	ok
+check-user-permission	15-rbac	read-only	5	5	OK	ok
+check-service-account-permission	15-rbac	read-only	5	5	OK	ok
+check-current-user	15-rbac	read-only	0	0	OK	ok
+get-effective-permissions	15-rbac	read-only	0	0	OK	ok

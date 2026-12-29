@@ -1,0 +1,14 @@
+# Azure AKS with the Istio add-on: the managed gateway namespace and your real
+# host names.
+gateway: aks-istio-ingress/demo-gateway
+routes:
+  - {name: java-home, host: home.example.com, service: java-home, port: 8080}
+  - {name: java-web-client, host: app.example.com, service: java-web-client, port: 8080}
+  - {name: java-api-server, host: api.example.com, service: java-api-server, port: 8080}
+  - {name: java-admin, host: admin.example.com, service: java-admin, port: 8080}
+  - name: keycloak
+    host: keycloak.example.com
+    service: keycloak.identity.svc.cluster.local
+    port: 8080
+    timeout: 30s
+    blockPrefixes: ["/admin", "/metrics", "/health"]

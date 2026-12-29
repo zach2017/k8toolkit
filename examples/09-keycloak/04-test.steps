@@ -1,0 +1,13 @@
+# example: 09-keycloak
+# step: 04-test
+# title: Test
+# about: Exercises the example "install keycloak" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+check-keycloak-hostname
+check-keycloak-admin-access
+get-keycloak-version

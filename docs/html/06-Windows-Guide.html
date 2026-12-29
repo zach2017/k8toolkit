@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Windows Guide - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="windows-guide">Windows Guide</h1>
+<blockquote>
+<p>How to run the <code>.bat</code> scripts in Command Prompt or
+PowerShell - without WSL or Git Bash.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>On Windows every task is a <code>.bat</code> file that starts a
+PowerShell script of the same name. You can use Command Prompt, Windows
+PowerShell 5.1 or PowerShell 7. No Linux layer is needed.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Many teams work on Windows laptops. A toolkit that only runs in a
+Linux shell leaves them out, or pushes them into workarounds. Here
+Windows is a first-class platform with the same options and the same
+exit codes.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><code>task.bat</code> finds <code>task.ps1</code> next to it, starts
+PowerShell with a process-only execution policy, passes every argument
+through unchanged, and returns the exit code of the script.</p>
+<p>The PowerShell script loads the library in
+<code>lib\powershell</code> and calls <code>kubectl.exe</code>,
+<code>helm.exe</code> and the other tools. The option names are the same
+as on Linux: <code>--namespace demo</code>, not
+<code>-Namespace demo</code>.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A toolkit is like the drawer of tools behind the customer service
+desk: each tool does one job.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A toolkit is like the supply cupboard in a school office: each item
+has one use.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>How a script of this toolkit works</strong></p>
+<figure><img src="img/toolkit-structure.png" alt="Diagram: How a script of this toolkit works"><figcaption>How a script of this toolkit works</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Windows 10, Windows 11 or Windows Server with Windows PowerShell 5.1
+(built in) or PowerShell 7.</li>
+<li><code>kubectl.exe</code>; <code>helm.exe</code> for platform tasks;
+Docker Desktop to build images.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Unpack the toolkit, for example to
+<code>C:\Tools\k8s platform toolkit</code> - spaces are fine.</li>
+<li>Open Command Prompt or PowerShell in that folder.</li>
+<li>Run <code>scripts\00-prerequisites\check-powershell.bat</code>, then
+<code>check-prerequisites.bat</code>.</li>
+<li>Help for any script: <code>task.bat /?</code> or
+<code>task.bat --help</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Show the operating system, CPU architecture and shell, and say
+whether the combination is supported</td>
+<td><code>./scripts/00-prerequisites/check-operating-system.sh</code></td>
+<td><code>scripts\00-prerequisites\check-operating-system.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check the PowerShell version available on this computer (needed for
+the Windows scripts)</td>
+<td><code>./scripts/00-prerequisites/check-powershell.sh</code></td>
+<td><code>scripts\00-prerequisites\check-powershell.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check the required tools, their versions and (optionally) access to
+the cluster</td>
+<td><code>./scripts/00-prerequisites/check-prerequisites.sh</code></td>
+<td><code>scripts\00-prerequisites\check-prerequisites.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the help of any script without knowing its folder</td>
+<td><code>./scripts/42-testing/get-script-help.sh --name get-pods</code></td>
+<td><code>scripts\42-testing\get-script-help.bat --name get-pods</code></td>
+</tr>
+<tr class="odd">
+<td>List the scripts of the toolkit with their purpose - all of them or
+one category</td>
+<td><code>./scripts/42-testing/list-scripts.sh --category pods</code></td>
+<td><code>scripts\42-testing\list-scripts.bat --category pods</code></td>
+</tr>
+<tr class="even">
+<td>Check the toolkit's own files - syntax, ShellCheck,
+PSScriptAnalyzer, library tests with mocked kubectl, helm, docker and az
+- without a cluster</td>
+<td><code>./scripts/42-testing/run-unit-tests.sh</code></td>
+<td><code>scripts\42-testing\run-unit-tests.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-operating-system"><code>check-operating-system</code></h3>
+<p>Show the operating system, CPU architecture and shell, and say
+whether the combination is supported.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-operating-system.sh --output json</code></li>
+</ul>
+<h3 id="check-powershell"><code>check-powershell</code></h3>
+<p>Check the PowerShell version available on this computer (needed for
+the Windows scripts).</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-powershell.sh --output json</code></li>
+</ul>
+<h3 id="check-prerequisites"><code>check-prerequisites</code></h3>
+<p>Check the required tools, their versions and (optionally) access to
+the cluster.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/readyz</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-prerequisites.sh --output json</code></li>
+</ul>
+<h3 id="get-script-help"><code>get-script-help</code></h3>
+<p>Show the help of any script without knowing its folder.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script reads the current tests and shows
+them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/get-script-help.sh --name install-keycloak --examples</code></li>
+</ul>
+<h3 id="list-scripts"><code>list-scripts</code></h3>
+<p>List the scripts of the toolkit with their purpose - all of them or
+one category.</p>
+<p>The index at the back of a cookbook: every recipe with one line about
+what it makes, grouped by chapter.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/list-scripts.sh --category 24</code></li>
+</ul>
+<h3 id="run-unit-tests"><code>run-unit-tests</code></h3>
+<p>Check the toolkit's own files - syntax, ShellCheck, PSScriptAnalyzer,
+library tests with mocked kubectl, helm, docker and az - without a
+cluster.</p>
+<p>Before a school play the teacher checks the costumes, the lights and
+the script - without an audience. Unit tests check the toolkit's own
+parts the same way: no cluster needed, nothing can break.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-operating-system</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-powershell</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-prerequisites</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-script-help</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>list-scripts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>run-unit-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/00-prerequisites/check-powershell.sh</code> - Check
+the PowerShell version available on this computer (needed for the
+Windows scripts).</li>
+<li><code>./scripts/00-prerequisites/check-prerequisites.sh</code> -
+Check the required tools, their versions and (optionally) access to the
+cluster.</li>
+<li><code>./scripts/42-testing/run-unit-tests.sh</code> - Check the
+toolkit's own files - syntax, ShellCheck, PSScriptAnalyzer, library
+tests with mocked kubectl, helm, docker and az - without a cluster.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Using PowerShell-style options (<code>-Namespace demo</code>).</td>
+<td>Use the same options as on Linux:
+<code>--namespace demo</code>.</td>
+</tr>
+<tr class="even">
+<td>Double-clicking a <code>.bat</code> file.</td>
+<td>Start it from a terminal, so that you can read the output and pass
+options.</td>
+</tr>
+<tr class="odd">
+<td>Changing the system-wide execution policy.</td>
+<td>Not needed and not wanted. The wrapper sets a policy for its own
+process only; your organisation can tighten it with
+TK_PS_EXECUTION_POLICY.</td>
+</tr>
+<tr class="even">
+<td>Paths with spaces without quotes.</td>
+<td>Put quotes around values with spaces:
+<code>--output-file "C:\My Reports\pods.json"</code>.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>"running scripts is disabled on this system".</td>
+<td><code>check-powershell</code></td>
+</tr>
+<tr class="even">
+<td>A tool is installed but not found.</td>
+<td><code>check-operating-system</code></td>
+</tr>
+<tr class="odd">
+<td>Strange characters in the output.</td>
+<td><code>check-powershell</code></td>
+</tr>
+<tr class="even">
+<td>Docker Desktop does not answer.</td>
+<td><code>check-docker</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The wrapper changes the execution policy for one process, never for
+the user or the computer.</li>
+<li>If your organisation signs scripts, set TK_PS_EXECUTION_POLICY to
+<code>AllSigned</code> and sign the files; see
+<code>SECURITY.md</code>.</li>
+<li>Secrets are read from a prompt or a protected file, never from an
+option.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>The toolkit leaves nothing on your system outside its own folder and
+the paths you named.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies">https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies</a></li>
+<li><a
+href="https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows">https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+<li><a
+href="https://www.shellcheck.net/wiki/Home">https://www.shellcheck.net/wiki/Home</a></li>
+<li><a
+href="https://bats-core.readthedocs.io/en/stable/">https://bats-core.readthedocs.io/en/stable/</a></li>
+<li><a
+href="https://pester.dev/docs/quick-start">https://pester.dev/docs/quick-start</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_lint/">https://helm.sh/docs/helm/helm_lint/</a></li>
+<li><a
+href="https://playwright.dev/docs/intro">https://playwright.dev/docs/intro</a></li>
+</ul>
+<hr />
+<p>Next: <a href="07-Kind-Guide.html">Kind Guide</a> - Back to the <a
+href="README.html">list of guides</a>.</p>
+</body>
+</html>

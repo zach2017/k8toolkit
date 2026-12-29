@@ -1,0 +1,42 @@
+# Line endings. Scripts must keep the line endings of the system they run on,
+# whatever system the repository is checked out on.
+*            text=auto
+*.sh         text eol=lf
+*.bats       text eol=lf
+*.steps      text eol=lf
+*.awk        text eol=lf
+*.py         text eol=lf
+*.tsv        text eol=lf
+*.yaml       text eol=lf
+*.yml        text eol=lf
+*.env        text eol=lf
+*.example    text eol=lf
+*.md         text eol=lf
+*.mmd        text eol=lf
+*.json       text eol=lf
+*.java       text eol=lf
+*.properties text eol=lf
+*.ps1        text eol=lf
+*.psd1       text eol=lf
+mvnw         text eol=lf
+Dockerfile*  text eol=lf
+Jenkinsfile  text eol=lf
+*.bat        text eol=crlf
+*.cmd        text eol=crlf
+
+# Binary files: never convert.
+*.png  binary
+*.jpg  binary
+*.ico  binary
+*.docx binary
+*.pdf  binary
+*.zip  binary
+*.tgz  binary
+*.jar  binary
+*.p12  binary
+*.jks  binary
+
+# Not part of a packaged release (git archive).
+/output/**            export-ignore
+/secrets/**           export-ignore
+/tools/__pycache__/** export-ignore

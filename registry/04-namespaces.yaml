@@ -1,0 +1,312 @@
+category: 04-namespaces
+title: Namespace Management
+concept: namespace
+doc: docs/02-Kubernetes-Basics.md
+about: |
+  Create, inspect, label and delete namespaces, set quotas, and control Istio
+  sidecar injection. System namespaces listed in PROTECTED_NAMESPACES are never
+  deleted by this toolkit. Scripts that change or delete a namespace require
+  --namespace on the command line; a profile default is not accepted for them.
+docs:
+  - https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+  - https://kubernetes.io/docs/concepts/policy/resource-quotas/
+  - https://kubernetes.io/docs/concepts/security/pod-security-admission/
+
+tpl:
+  one-per-item: '{{range .items}}x{{"\n"}}{{end}}'
+  ns-manifest: |
+    apiVersion: v1
+    kind: Namespace
+    metadata:
+      name: %{namespace}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        istio-injection: enabled                                     #?istio-injection
+        pod-security.kubernetes.io/enforce: %{pod-security}          #?pod-security
+        pod-security.kubernetes.io/warn: %{pod-security}             #?pod-security
+        %{k}: %{v|q}                                                 #*label
+  quota-manifest: |
+    apiVersion: v1
+    kind: ResourceQuota
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      hard:
+        pods: %{pods|q}                          #?pods
+        requests.cpu: %{requests-cpu|q}          #?requests-cpu
+        requests.memory: %{requests-memory|q}    #?requests-memory
+        limits.cpu: %{limits-cpu|q}              #?limits-cpu
+        limits.memory: %{limits-memory|q}        #?limits-memory
+        persistentvolumeclaims: %{pvcs|q}        #?pvcs
+        services.loadbalancers: %{loadbalancers|q}   #?loadbalancers
+  limitrange-manifest: |
+    apiVersion: v1
+    kind: LimitRange
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      limits:
+        - type: Container
+          defaultRequest:
+            cpu: %{default-request-cpu|q}
+            memory: %{default-request-memory|q}
+          default:
+            cpu: %{default-limit-cpu|q}
+            memory: %{default-limit-memory|q}
+  warn-events: '{{range .items}}{{.involvedObject.kind}}/{{.involvedObject.name}} {{.reason}}: {{printf "%.140s" .message}}{{"\n"}}{{end}}'
+  bad-containers: '{{range $p := .items}}{{range .status.containerStatuses}}{{if or (and .state.waiting (ne .state.waiting.reason "ContainerCreating") (ne .state.waiting.reason "PodInitializing")) (and .state.terminated (ne .state.terminated.reason "Completed"))}}{{$p.metadata.name}}/{{.name}}: {{if .state.waiting}}{{.state.waiting.reason}}{{else}}{{.state.terminated.reason}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}'
+  inj-pods: '{{range .items}}{{$n := .metadata.name}}{{$has := "no sidecar"}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = "sidecar"}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = "sidecar (native)"}}{{end}}{{end}}{{$n}}: {{$has}}{{"\n"}}{{end}}'
+
+tasks:
+  list-namespaces:
+    p: List namespaces with status, Istio injection label, Pod Security level and age.
+    clist: namespaces
+    cols:
+      NAME: .metadata.name
+      STATUS: .status.phase
+      ISTIO-INJECTION: '={{with .metadata.labels}}{{index . "istio-injection"}}{{end}}'
+      ISTIO-REVISION: '={{with .metadata.labels}}{{index . "istio.io/rev"}}{{end}}'
+      POD-SECURITY: '={{with .metadata.labels}}{{index . "pod-security.kubernetes.io/enforce"}}{{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    rel: [describe-namespace, create-namespace, get-namespace-status, check-istio-injection]
+
+  get-current-namespace:
+    p: Print the namespace that toolkit scripts will use when you do not pass --namespace.
+    op: local
+    b: say ${NS}
+    traits: [kube, ns]
+    fmt: ""
+    expect: ["One line with the namespace name: the --namespace value, else the profile DEFAULT_NAMESPACE, else the namespace of the kubeconfig context, else default."]
+    perms: ["None in the cluster (reads the local kubeconfig and profile)."]
+    rel: [switch-namespace, list-namespaces, get-current-context]
+
+  create-namespace:
+    p: Create a namespace, optionally with Istio injection and a Pod Security level.
+    a: ["namespace+|label|Name of the namespace to create", "istio-injection!|Label the namespace for Istio sidecar injection", "pod-security|enum:privileged,baseline,restricted|Pod Security Admission level to enforce", label]
+    b: |
+      explicit namespace
+      capply @ns-manifest
+    ex: ["--namespace demo --istio-injection --pod-security restricted", "--namespace demo --label team=grocery --dry-run"]
+    noauto_ex: true
+    notes: ["Running it again is safe: an existing namespace is updated with the labels you asked for.", "With Pod Security 'restricted', pods must run as non-root, drop all capabilities and use a seccomp profile. The toolkit's own charts do."]
+    rel: [list-namespaces, enable-istio-injection, set-namespace-quota, delete-namespace]
+
+  delete-namespace:
+    p: Delete a namespace and everything in it, after an explicit confirmation.
+    a: ["namespace+|label|Name of the namespace to delete", "no-wait!|Return right away instead of waiting for the deletion to finish"]
+    b: |
+      explicit namespace
+      guard-namespace ${namespace}
+      if !ok k get namespace ${namespace} -o name
+        fail 6 "Namespace '${namespace}' does not exist."
+      end
+      let? pods = count ctpl @one-per-item pods --namespace=${namespace}
+      let? pvcs = count ctpl @one-per-item persistentvolumeclaims --namespace=${namespace}
+      let? releases = count ctpl @one-per-item secrets --namespace=${namespace} --field-selector=type=helm.sh/release.v1
+      note "Namespace '${namespace}' currently holds: ${pods} pod(s), ${pvcs} PersistentVolumeClaim(s), ${releases} Helm release record(s)."
+      note "Deleting it removes ALL of them. Data on volumes with reclaim policy 'Delete' is lost for good."
+      confirm-name ${namespace} "This deletes namespace '${namespace}' and everything inside it."
+      cdestroy "Delete namespace ${namespace}" delete namespace ${namespace} ?no-wait:--wait=false
+    downtime: likely
+    x: "A namespace is like one department of the store. Deleting it closes the whole department: every employee, shelf, phone number and record in it is removed. This cannot be undone, so the script counts what is inside, refuses protected system namespaces and makes you type the name before it continues."
+    ex: ["--namespace demo --dry-run", "--namespace demo --yes"]
+    noauto_ex: true
+    notes: ["Protected namespaces (PROTECTED_NAMESPACES, for example kube-system and istio-system) are always refused.", "Uninstall Helm releases first (uninstall-helm-release) so their cluster-wide resources are cleaned up too.", "Make a backup first: backup-namespace."]
+    rel: [backup-namespace, uninstall-helm-release, list-namespaces, get-namespace-resources]
+
+  switch-namespace:
+    p: Change the default namespace of a kubeconfig context.
+    op: local
+    a: ["namespace+|label|Namespace to make the default", dry-run]
+    traits: [kube]
+    b: |
+      explicit namespace
+      exec kubectl config set-context ${CTX} --namespace=${namespace} [--kubeconfig=${kubeconfig}]
+      note "Context '${CTX}' now defaults to namespace '${namespace}'."
+    x: "A context is your key ring for one store, and it remembers which department you usually work in. This script changes that remembered department in the kubeconfig file on this computer. Nothing in the cluster changes."
+    ex: ["--namespace demo", "--namespace demo --context kind-demo-cluster --dry-run"]
+    noauto_ex: true
+    perms: ["None in the cluster. Writes your local kubeconfig."]
+    notes: ["Toolkit scripts prefer an explicit --namespace or the profile DEFAULT_NAMESPACE over this setting."]
+    rel: [get-current-namespace, switch-context, list-namespaces]
+
+  describe-namespace:
+    p: Print the kubectl description of a namespace, including quotas and limit ranges.
+    a: ["namespace+|label|Namespace to describe"]
+    b: k describe namespace ${namespace}
+    rel: [get-namespace-status, get-namespace-quota, list-namespaces]
+
+  get-namespace-status:
+    p: Summarise one namespace (phase, labels, workloads, pods by state and warnings).
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Namespace status"
+      field "Namespace" "${NS}"
+      check "The namespace exists and is Active" eq Active 6 "The namespace is missing or is being deleted (Terminating)." "list-namespaces" k get namespace ${NS} -o jsonpath={.status.phase}
+      show "Istio injection label" ctpl '{{with .metadata.labels}}{{or (index . "istio-injection") (index . "istio.io/rev") "(none)"}}{{end}}' namespace ${NS}
+      show "Pod Security level (enforce)" ctpl '{{with .metadata.labels}}{{or (index . "pod-security.kubernetes.io/enforce") "(none)"}}{{end}}' namespace ${NS}
+      stat "Deployments" deployments count tpl @one-per-item deployments
+      stat "StatefulSets" statefulSets count tpl @one-per-item statefulsets
+      stat "Services" services count tpl @one-per-item services
+      stat "Running pods" runningPods count tpl @one-per-item pods --field-selector=status.phase=Running
+      stat "Pending pods" pendingPods count tpl @one-per-item pods --field-selector=status.phase=Pending
+      stat "Failed pods" failedPods count tpl @one-per-item pods --field-selector=status.phase=Failed
+      stat "Warning events" warningEvents count tpl @one-per-item events --field-selector=type=Warning
+      wcheck "No container is in an error state" empty "" 15 "Containers that are waiting or terminated with an error." "get-pod-errors diagnose-namespace" tpl @bad-containers pods
+      endreport
+    rel: [get-namespace-resources, get-namespace-errors, diagnose-namespace, generate-namespace-report]
+
+  get-namespace-resources:
+    p: List the workloads, services, configuration and storage objects in a namespace.
+    list: deployments,statefulsets,daemonsets,jobs,cronjobs,services,ingresses,configmaps,persistentvolumeclaims,serviceaccounts,networkpolicies,horizontalpodautoscalers
+    cols:
+      KIND: .kind
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      "AGE:age": .metadata.creationTimestamp
+      MANAGED-BY: '={{with .metadata.labels}}{{index . "app.kubernetes.io/managed-by"}}{{end}}'
+    notes: ["Secrets are left out on purpose. Use get-secrets to list their names."]
+    rel: [get-namespace-status, get-cluster-inventory, backup-namespace]
+
+  get-namespace-events:
+    p: List the events of one namespace, oldest first.
+    concept: events
+    list: events
+    selector: false
+    sel: "--sort-by=.lastTimestamp [--field-selector=type=${type}]"
+    a: ["type|enum:Normal,Warning|Only events of this type"]
+    cols:
+      "LAST-SEEN:age": '={{or .lastTimestamp .eventTime}}'
+      TYPE: .type
+      REASON: .reason
+      OBJECT: '={{.involvedObject.kind}}/{{.involvedObject.name}}'
+      COUNT: .count
+      "MESSAGE:unq": '={{printf "%q" .message}}'
+    notes: ["Kubernetes keeps events for about one hour by default."]
+    rel: [get-warning-events, get-cluster-events, get-pod-events]
+
+  get-namespace-errors:
+    p: Show the warning events and failing containers of one namespace.
+    concept: error
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Namespace errors"
+      field "Namespace" "${NS}"
+      wcheck "No container is waiting or terminated with an error" empty "" 15 "These containers are not running normally." "get-pod-errors diagnose-pod" tpl @bad-containers pods
+      wcheck "No Warning events" empty "" 15 "Kubernetes recorded warnings for objects in this namespace." "get-namespace-events get-warning-events" tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      wcheck "No pod is Pending" eq 0 15 "Pending pods wait for a node, a volume or an image." "get-pending-pods diagnose-pending-pod" count tpl @one-per-item pods --field-selector=status.phase=Pending
+      endreport
+    rel: [get-pod-errors, get-namespace-events, summarize-errors, diagnose-namespace]
+
+  get-namespace-usage:
+    p: Show current CPU and memory use of the pods in a namespace.
+    b: kn top pods ?containers:--containers
+    a: ["containers!|Show each container separately"]
+    perms: ["get, list pods in metrics.k8s.io (needs Metrics Server)"]
+    errors: ["Metrics API not available: install Metrics Server (install-metrics-server)."]
+    expect: ["One row per pod with CPU in millicores and memory in Mi."]
+    rel: [get-namespace-quota, get-pod-resource-usage, check-metrics-server]
+
+  label-namespace:
+    p: Add or change labels on a namespace.
+    a: ["namespace+|label|Namespace to label", "label+*|kv|Label as KEY=VALUE (repeatable)"]
+    b: |
+      explicit namespace
+      cmutate "Label namespace ${namespace}" label namespace ${namespace} *label:${_} --overwrite
+    ex: ["--namespace demo --label team=grocery --label env=demo", "--namespace demo --label team=grocery --dry-run"]
+    noauto_ex: true
+    notes: ["Labels such as istio-injection and pod-security.kubernetes.io/enforce change how the cluster treats new pods. Existing pods are not restarted."]
+    rel: [remove-namespace-label, enable-istio-injection, list-namespaces]
+
+  remove-namespace-label:
+    p: Remove a label from a namespace.
+    a: ["namespace+|label|Namespace to change", "key+|str|Label key to remove"]
+    b: |
+      explicit namespace
+      cmutate "Remove label ${key} from namespace ${namespace}" label namespace ${namespace} ${key}-
+    ex: ["--namespace demo --key team", "--namespace demo --key team --dry-run"]
+    noauto_ex: true
+    rel: [label-namespace, disable-istio-injection, list-namespaces]
+
+  set-namespace-quota:
+    p: Create or update a ResourceQuota that caps what a namespace may use.
+    a: ["name=toolkit-quota|k8sname|Name of the ResourceQuota", "pods|int|Maximum number of pods", "requests-cpu|quantity|Total CPU requests, for example 4", "requests-memory|quantity|Total memory requests, for example 8Gi", "limits-cpu|quantity|Total CPU limits", "limits-memory|quantity|Total memory limits", "pvcs|int|Maximum number of PersistentVolumeClaims", "loadbalancers|int|Maximum number of LoadBalancer Services"]
+    b: |
+      explicit namespace
+      oneof pods requests-cpu requests-memory limits-cpu limits-memory pvcs loadbalancers
+      apply @quota-manifest
+    ex: ["--namespace demo --pods 20 --requests-cpu 4 --requests-memory 8Gi", "--namespace demo --pods 20 --dry-run"]
+    noauto_ex: true
+    notes: ["Once a quota limits CPU or memory, every new pod must declare requests or limits for it, or it is rejected. Add a LimitRange (set-namespace-limit-range) to supply defaults."]
+    rel: [get-namespace-quota, set-namespace-limit-range, get-cluster-resource-quotas]
+
+  get-namespace-quota:
+    p: Show the ResourceQuotas of a namespace with limits and current use.
+    list: resourcequotas
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      HARD: '={{range $k, $v := .status.hard}}{{$k}}={{$v}} {{end}}'
+      USED: '={{range $k, $v := .status.used}}{{$k}}={{$v}} {{end}}'
+    rel: [set-namespace-quota, get-namespace-usage, get-cluster-resource-quotas]
+
+  set-namespace-limit-range:
+    p: Create or update a LimitRange that gives containers default CPU and memory requests and limits.
+    a: ["name=toolkit-limits|k8sname|Name of the LimitRange", "default-request-cpu=100m|quantity|Default CPU request", "default-request-memory=128Mi|quantity|Default memory request", "default-limit-cpu=500m|quantity|Default CPU limit", "default-limit-memory=512Mi|quantity|Default memory limit"]
+    b: |
+      explicit namespace
+      apply @limitrange-manifest
+    ex: ["--namespace demo", "--namespace demo --default-limit-memory 1Gi --dry-run"]
+    noauto_ex: true
+    notes: ["Defaults apply to pods created afterwards. Running pods keep what they have."]
+    rel: [get-cluster-limit-ranges, set-namespace-quota, get-pods-without-limits]
+
+  enable-istio-injection:
+    p: Label a namespace so that new pods get an Istio sidecar.
+    concept: sidecar
+    a: ["namespace+|label|Namespace to label", "revision|name|Istio revision label value (for revision-based or AKS-managed Istio, for example asm-1-31)"]
+    b: |
+      explicit namespace
+      if revision
+        cmutate "Enable Istio injection (revision ${revision}) in namespace ${namespace}" label namespace ${namespace} istio.io/rev=${revision} istio-injection- --overwrite
+      else
+        cmutate "Enable Istio injection in namespace ${namespace}" label namespace ${namespace} istio-injection=enabled istio.io/rev- --overwrite
+      end
+      note "Existing pods are NOT changed. Restart the workloads to add the sidecar: restart-injected-deployment --namespace ${namespace}"
+    ex: ["--namespace demo", "--namespace demo --revision asm-1-31 --dry-run"]
+    noauto_ex: true
+    notes: ["The two labels are mutually exclusive: istio-injection=enabled selects the default revision, istio.io/rev=NAME selects a named revision. AKS-managed Istio requires the revision label."]
+    rel: [check-istio-injection, disable-istio-injection, restart-injected-deployment, verify-sidecars]
+
+  disable-istio-injection:
+    p: Remove the Istio injection labels from a namespace.
+    concept: sidecar
+    a: ["namespace+|label|Namespace to change"]
+    b: |
+      explicit namespace
+      cmutate "Disable Istio injection in namespace ${namespace}" label namespace ${namespace} istio-injection- istio.io/rev-
+      note "Existing pods keep their sidecar until they are restarted. With STRICT mTLS, pods without a sidecar can no longer call meshed services."
+    ex: ["--namespace demo", "--namespace demo --dry-run"]
+    noauto_ex: true
+    downtime: possible
+    rel: [enable-istio-injection, check-istio-injection, get-mtls-status]
+
+  check-istio-injection:
+    p: Check whether a namespace is labelled for Istio injection and which pods really have a sidecar.
+    concept: sidecar
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Istio injection check"
+      field "Namespace" "${NS}"
+      show "istio-injection label" ctpl '{{with .metadata.labels}}{{or (index . "istio-injection") "(not set)"}}{{end}}' namespace ${NS}
+      show "istio.io/rev label" ctpl '{{with .metadata.labels}}{{or (index . "istio.io/rev") "(not set)"}}{{end}}' namespace ${NS}
+      wcheck "The namespace is labelled for injection" nonempty "" 15 "Neither istio-injection=enabled nor istio.io/rev is set, so new pods get no sidecar (unless a pod-level label asks for it)." "enable-istio-injection" ctpl '{{with .metadata.labels}}{{if eq (printf "%v" (index . "istio-injection")) "enabled"}}enabled{{end}}{{with index . "istio.io/rev"}}{{.}}{{end}}{{end}}' namespace ${NS}
+      show "Istio" fn tk_component_state istio
+      evidence "Pods and whether they have a sidecar" tpl @inj-pods pods
+      wcheck "Every running pod has a sidecar" nomatch "no sidecar" 15 "Pods started before the label was set (or opted out) have no sidecar. Restart them to inject it." "restart-injected-deployment verify-sidecars" tpl @inj-pods pods --field-selector=status.phase=Running
+      endreport
+    rel: [enable-istio-injection, verify-sidecars, check-sidecar-injection, get-istio-proxies]

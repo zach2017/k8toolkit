@@ -1,0 +1,3 @@
+# Local Kind cluster: defaults, with the PostgreSQL exporter when it is installed.
+selectorLabels:
+  release: monitoring

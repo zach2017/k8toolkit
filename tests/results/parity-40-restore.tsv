@@ -1,0 +1,13 @@
+restore-namespace	40-restore	change	6	6	OK	ok
+restore-application	40-restore	change	6	6	OK	ok
+restore-secrets	40-restore	change	6	6	OK	ok
+restore-helm-release	40-restore	change	8	8	OK	ok
+restore-keycloak-realm	40-restore	change	2	2	OK	ok
+restore-keycloak-database	40-restore	destructive	-	-	SKIPPED-RUN	ok
+verify-restore	40-restore	read-only	8	8	OK	ok
+restore-deployment	40-restore	change	6	6	OK	ok
+restore-service	40-restore	change	6	6	OK	ok
+restore-configmaps	40-restore	change	6	6	OK	ok
+restore-rbac	40-restore	change	6	6	OK	ok
+restore-istio-configuration	40-restore	change	6	6	OK	ok
+restore-keda-configuration	40-restore	change	6	6	OK	ok

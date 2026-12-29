@@ -1,0 +1,303 @@
+category: 10-services
+title: Services
+concept: service
+doc: docs/02-Kubernetes-Basics.md
+about: |
+  List, inspect, create, update, delete and port-forward Services, and look at
+  the endpoints that stand behind them. A Service gives a group of pods one
+  stable name and address.
+docs:
+  - https://kubernetes.io/docs/concepts/services-networking/service/
+  - https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+  - https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+
+cols:
+  svc: &scols
+    NAMESPACE: .metadata.namespace
+    NAME: .metadata.name
+    TYPE: .spec.type
+    CLUSTER-IP: .spec.clusterIP
+    EXTERNAL-IP: '={{range .status.loadBalancer.ingress}}{{or .ip .hostname}} {{end}}{{range .spec.externalIPs}}{{.}} {{end}}'
+    PORTS: '={{range .spec.ports}}{{.port}}{{if .nodePort}}:{{.nodePort}}{{end}}/{{.protocol}} {{end}}'
+    "AGE:age": .metadata.creationTimestamp
+    SELECTOR: '={{range $k, $v := .spec.selector}}{{$k}}={{$v}} {{end}}'
+default_cols: svc
+
+tpl:
+  service-manifest: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/name: %{name}
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        %{k}: %{v|q}                                    #*label
+      annotations:                                      #?annotation|internal
+        %{k}: %{v|q}                                    #*annotation
+        service.beta.kubernetes.io/azure-load-balancer-internal: "true"   #?internal
+    spec:
+      type: %{svc-type}
+      clusterIP: None                                   #?headless
+      publishNotReadyAddresses: true                    #?publish-not-ready
+      externalTrafficPolicy: %{external-traffic-policy} #?external-traffic-policy
+      loadBalancerSourceRanges:                         #?source-range
+        - %{item|q}                                     #*source-range
+      selector:
+        %{k}: %{v|q}                                    #*pod-selector
+      ports:
+        - name: %{port-name}
+          port: %{port|int}
+          targetPort: %{target-port|int}
+          protocol: %{protocol}
+          nodePort: %{node-port|int}                    #?node-port
+  service-patch: |
+    metadata:                                           #?label|annotation
+      labels:                                           #?label
+        %{k}: %{v|q}                                    #*label
+      annotations:                                      #?annotation
+        %{k}: %{v|q}                                    #*annotation
+    spec:                                               #?type|pod-selector|external-traffic-policy
+      type: %{type}                                     #?type
+      externalTrafficPolicy: %{external-traffic-policy} #?external-traffic-policy
+      selector:                                         #?pod-selector
+        %{k}: %{v|q}                                    #*pod-selector
+  ready-addresses: '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  notready-addresses: '{{range .items}}{{range .endpoints}}{{if not .conditions.ready}}{{range .addresses}}{{.}}{{end}}{{with .targetRef}} ({{.kind}}/{{.name}}){{end}}{{"\n"}}{{end}}{{end}}{{end}}'
+  svc-ports: '{{range .spec.ports}}{{or .name "(unnamed)"}}: {{.port}} -> {{.targetPort}}/{{.protocol}}{{if .nodePort}} nodePort {{.nodePort}}{{end}}{{"\n"}}{{end}}'
+  lb-ingress: '{{range .status.loadBalancer.ingress}}{{or .ip .hostname}}{{"\n"}}{{end}}'
+  pod-rows: '{{range .items}}{{.metadata.namespace}}{{"\t"}}{{.metadata.name}}{{"\t"}}{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}{{"\t"}}{{.status.phase}}{{"\t"}}{{.status.podIP}}{{"\t"}}{{.spec.nodeName}}{{"\n"}}{{end}}'
+  svc-sel-rows: '{{range .items}}{{.metadata.namespace}}{{"\t"}}{{.metadata.name}}{{"\t"}}{{.spec.type}}{{"\t"}}{{range $k, $v := .spec.selector}}{{$k}}={{$v}} {{end}}{{"\n"}}{{end}}'
+  unnamed-ports: '{{range .spec.ports}}{{if not .name}}port {{.port}} has no name{{"\n"}}{{end}}{{end}}'
+
+x-create: &createargs
+  - "name+|k8sname|Service name"
+  - "port+|port|Port the Service listens on"
+  - "target-port|port|Port of the pods that receives the traffic (default: --port)"
+  - "port-name=http|k8sname|Name of the port. Istio reads the protocol from it: http, http2, https, grpc, tcp, tls"
+  - "protocol=TCP|enum:TCP,UDP,SCTP|Network protocol"
+  - "pod-selector*|kv|Label the target pods carry, as KEY=VALUE (default: app.kubernetes.io/name=NAME)"
+  - label
+  - annotation
+
+tasks:
+  get-services:
+    p: List Services with type, addresses, ports and pod selector.
+    list: services
+    rel: [get-service-status, get-service-endpoints, describe-service, get-network-summary]
+
+  get-service-status:
+    p: Check that a Service exists, selects pods and has ready endpoints.
+    a: ["service+|k8sname|Service name"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Service status"
+      field "Namespace" "${NS}"
+      field "Service" "${service}"
+      check "The Service exists" ok "" 6 "No Service with this name in the namespace." "get-services" kn get service ${service} -o name
+      show "Type" kn get service ${service} -o jsonpath={.spec.type}
+      show "Cluster IP" kn get service ${service} -o jsonpath={.spec.clusterIP}
+      evidence "Ports (service port -> pod port)" tpl @svc-ports service ${service}
+      let? sel = tpl @svc-selector-of service ${service}
+      if sel
+        field "Selector" "${sel}"
+        check "The selector matches at least one pod" nonempty "" 15 "No pod carries the labels the Service selects, so the Service has nowhere to send traffic. Compare the selector with the pod labels." "get-service-selectors get-pods" tpl @names pods --selector=${sel}
+        check "At least one endpoint is ready" nonempty "" 15 "The Service has no ready endpoint. Requests will fail (HTTP 503 through Istio, connection refused or timeout otherwise)." "get-service-endpoints get-unhealthy-pods diagnose-service" tpl @ready-addresses endpointslices --selector=kubernetes.io/service-name=${service}
+        wcheck "No endpoint is not-ready" empty "" 15 "These addresses belong to pods that are not Ready; they receive no traffic." "get-pod-conditions diagnose-probe-failure" tpl @notready-addresses endpointslices --selector=kubernetes.io/service-name=${service}
+      else
+        skip "Selector checks" "the Service has no selector (ExternalName, or endpoints are managed by hand)"
+      end
+      wcheck "Every port has a name" empty "" 8 "Istio uses the port name (http, grpc, tcp ...) to choose the protocol. Unnamed ports are treated as plain TCP." "get-service-ports update-service" tpl @unnamed-ports service ${service}
+      if ok kn get service ${service} -o jsonpath={.spec.type}
+        let? stype = kn get service ${service} -o jsonpath={.spec.type}
+        if stype == LoadBalancer
+          wcheck "The load balancer has an address" nonempty "" 15 "The cloud (or local) load balancer has not assigned an address yet. On Kind and bare metal this needs an add-on such as cloud-provider-kind or MetalLB." "check-loadbalancer-status get-service-external-ip" tpl @lb-ingress service ${service}
+        end
+      end
+      endreport
+    rel: [diagnose-service, get-service-endpoints, check-service-connectivity, describe-service]
+
+  describe-service:
+    p: Print the full kubectl description of one Service, including events.
+    a: ["service+|k8sname|Service name"]
+    b: kn describe service ${service}
+    rel: [get-service-status, get-service-endpoints, get-service-ports]
+
+  get-service-endpoints:
+    p: List the pod addresses behind Services and whether each one is ready.
+    a: ["service|k8sname|Only the endpoints of this Service"]
+    list: endpointslices
+    selector: false
+    sub: .endpoints
+    sel: "[--selector=kubernetes.io/service-name=${service}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      SERVICE: '={{index $p.metadata.labels "kubernetes.io/service-name"}}'
+      ADDRESS: '={{range .addresses}}{{.}} {{end}}'
+      READY: .conditions.ready
+      SERVING: .conditions.serving
+      TERMINATING: .conditions.terminating
+      TARGET: '={{with .targetRef}}{{.kind}}/{{.name}}{{end}}'
+      NODE: .nodeName
+      ZONE: .zone
+    x: "A Service is the name of a counter ('bakery'); the endpoints are the staff members actually standing behind it right now. If the list is empty, customers walk up to an unstaffed counter. READY=true means that staff member is able to serve."
+    expect: ["One row per pod address behind each Service. 'No resources found' means the Service has no endpoints at all."]
+    notes: ["Endpoints come from EndpointSlices (discovery.k8s.io/v1). The older Endpoints API is deprecated.", "READY=false addresses receive no traffic."]
+    rel: [get-endpoint-slices, get-service-status, get-service-selectors, diagnose-service]
+
+  get-endpoint-slices:
+    p: List EndpointSlices with their Service, address type, ports and endpoint count.
+    list: endpointslices
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      SERVICE: '={{with .metadata.labels}}{{index . "kubernetes.io/service-name"}}{{end}}'
+      ADDRESS-TYPE: .addressType
+      PORTS: '={{range .ports}}{{or .name "-"}}:{{.port}}/{{.protocol}} {{end}}'
+      ENDPOINTS: '={{len (or .endpoints (slice "" 0 0))}}'
+      "AGE:age": .metadata.creationTimestamp
+    rel: [get-service-endpoints, get-services]
+
+  get-service-selectors:
+    p: Show which pod labels Services select, or list the pods one Service selects.
+    a: ["service|k8sname|Show the pods that this Service selects"]
+    traits: [allns]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      if service
+        let? sel = tpl @svc-selector-of service ${service}
+        if !sel
+          fail 6 "Service '${service}' was not found in namespace '${NS}', or it has no selector."
+        end
+        note "Service '${service}' sends traffic to pods labelled: ${sel}"
+        table "NAMESPACE,POD,READY,PHASE,POD-IP,NODE" tpl @pod-rows pods --selector=${sel}
+      else
+        table "NAMESPACE,SERVICE,TYPE,SELECTOR" tpl @svc-sel-rows services
+      end
+    ex: ["--namespace demo", "--namespace demo --service grocery-api", "--all-namespaces --output csv"]
+    noauto_ex: true
+    w: ["A Service has no endpoints and you suspect the labels do not match.", "You want to know which pods receive the traffic of a Service."]
+    notes: ["A selector matches a pod only when the pod carries every listed label with exactly the same value.", "An empty table for --service means no pod matches: compare with get-pods --output json or describe-pod."]
+    rel: [get-service-endpoints, get-pods, label-namespace, diagnose-service]
+
+  get-service-ports:
+    p: List the ports of Services (name, port, target port, node port, protocol).
+    a: ["service|k8sname|Only this Service"]
+    list: services
+    sub: .spec.ports
+    sel: "[--field-selector=metadata.name=${service}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      SERVICE: $p.metadata.name
+      PORT-NAME: .name
+      PORT: .port
+      TARGET-PORT: .targetPort
+      NODE-PORT: .nodePort
+      PROTOCOL: .protocol
+      APP-PROTOCOL: .appProtocol
+    notes: ["PORT is what clients call; TARGET-PORT is where the container listens. A wrong TARGET-PORT gives 'connection refused'.", "Istio picks the protocol from PORT-NAME (http, http2, https, grpc, tcp, tls, mongo, mysql, redis) or from APP-PROTOCOL."]
+    rel: [get-pod-ports, get-service-status, check-tcp-port, port-forward-service]
+
+  get-service-external-ip:
+    p: List Services that are reachable from outside the cluster and their external addresses.
+    list: services
+    where: 'or (eq .spec.type "LoadBalancer") (eq .spec.type "NodePort") .spec.externalIPs'
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      TYPE: .spec.type
+      EXTERNAL-ADDRESS: '={{range .status.loadBalancer.ingress}}{{or .ip .hostname}} {{end}}{{range .spec.externalIPs}}{{.}} {{end}}'
+      PORTS: '={{range .spec.ports}}{{.port}}{{if .nodePort}}:{{.nodePort}}{{end}}/{{.protocol}} {{end}}'
+      TRAFFIC-POLICY: .spec.externalTrafficPolicy
+      INTERNAL-LB: '={{with .metadata.annotations}}{{index . "service.beta.kubernetes.io/azure-load-balancer-internal"}}{{end}}'
+    w: ["You need the address of the Istio ingress gateway.", "You are reviewing what the cluster exposes to the outside."]
+    notes: ["An empty EXTERNAL-ADDRESS on a LoadBalancer Service means the address is still pending.", "NodePort Services are reachable on every node address at the node port."]
+    rel: [check-loadbalancer-status, get-ingress-gateway-status, get-services, get-cluster-security-summary]
+
+  get-service-dns:
+    p: Show the DNS names under which a Service can be reached from inside the cluster.
+    a: ["service+|k8sname|Service name"]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "FORM,DNS-NAME,WORKS-FROM" tpl '{{.metadata.name}}{{"\t"}}{{.metadata.name}}{{"\t"}}pods in namespace {{.metadata.namespace}} only{{"\n"}}service.namespace{{"\t"}}{{.metadata.name}}.{{.metadata.namespace}}{{"\t"}}any pod in the cluster{{"\n"}}service.namespace.svc{{"\t"}}{{.metadata.name}}.{{.metadata.namespace}}.svc{{"\t"}}any pod in the cluster{{"\n"}}fully qualified{{"\t"}}{{.metadata.name}}.{{.metadata.namespace}}.svc.${DOMAIN}{{"\t"}}any pod in the cluster (recommended in configuration){{"\n"}}' service ${service}
+    x: "Every Service gets an entry in the cluster's phone book (DNS). The short name works like an extension number that only people in the same department (namespace) can dial. The long name is the full phone number that works from every department."
+    notes: ["The cluster DNS domain is taken from CLUSTER_DNS_DOMAIN in the active profile (default cluster.local). Not every cluster uses cluster.local.", "Headless Services resolve to the pod addresses directly; StatefulSet pods also get pod-name.service.namespace.svc.DOMAIN.", "From outside the cluster these names do not resolve."]
+    rel: [check-dns-resolution, get-cluster-dns-status, get-service-status]
+
+  update-service:
+    p: Change the type, pod selector, labels or annotations of a Service.
+    a:
+      - "name+|k8sname|Service name"
+      - "type|enum:ClusterIP,NodePort,LoadBalancer|New Service type"
+      - "pod-selector*|kv|Replace the pod selector with these labels, KEY=VALUE (repeatable)"
+      - "external-traffic-policy|enum:Cluster,Local|How external traffic is routed to nodes"
+      - label
+      - annotation
+    b: |
+      if !type and !pod-selector and !external-traffic-policy and !label and !annotation
+        fail 2 "Nothing to change. Give at least one of --type, --pod-selector, --external-traffic-policy, --label, --annotation."
+      end
+      if type == LoadBalancer
+        warn "On a cloud cluster a LoadBalancer Service creates a load balancer and usually a public IP address, which cost money."
+      end
+      render-to ${TMP}/service-patch.yaml @service-patch
+      mutate "Update service/${name}" patch service ${name} --type=merge --patch-file=${TMP}/service-patch.yaml
+    downtime: possible
+    ex: ["--namespace demo --name grocery-api --label tier=backend --dry-run", "--namespace demo --name grocery-api --pod-selector app=grocery-api --pod-selector version=v2", "--namespace demo --name grocery-api --type NodePort --dry-run"]
+    noauto_ex: true
+    notes: ["Changing the selector moves the traffic to other pods at once.", "To change ports, apply a manifest (apply-deployment --file) or recreate the Service; Helm-managed Services should be changed through their chart."]
+    rel: [get-service-status, get-service-selectors, create-clusterip-service, delete-service]
+
+  delete-service:
+    p: Delete a Service after confirmation; the pods behind it keep running.
+    a: ["service+|k8sname|Service name"]
+    b: |
+      if !ok kn get service ${service} -o name
+        fail 6 "Service '${service}' was not found in namespace '${NS}'."
+      end
+      let? managed = tpl '{{with .metadata.labels}}{{index . "app.kubernetes.io/managed-by"}}{{end}}' service ${service}
+      if managed == Helm
+        warn "This Service belongs to a Helm release. Use uninstall-helm-release instead, or the next Helm upgrade recreates it."
+      end
+      destroy "Delete service/${service}" delete service ${service}
+      note "Clients that call this Service by name will now fail. The pods were not touched."
+    downtime: likely
+    notes: ["Deleting a LoadBalancer Service releases its external IP address; a new Service usually gets a different address."]
+    rel: [get-services, delete-deployment, uninstall-helm-release]
+
+  port-forward-service:
+    p: Open a temporary tunnel from a local port to a port of a Service.
+    a: ["service+|k8sname|Service name", local-port+, remote-port+, "address=127.0.0.1|str|Local address to listen on"]
+    b: |
+      note "Forwarding ${address}:${local-port} -> service/${service}:${remote-port}. Press Ctrl+C to stop."
+      knstream port-forward service/${service} ${local-port}:${remote-port} --address=${address}
+    perms: ["create pods/portforward", "get services, pods"]
+    notes: ["kubectl picks ONE pod behind the Service and tunnels to it; there is no load balancing.", "The tunnel listens on 127.0.0.1 only unless you change --address, so the port is not exposed to your network.", "The tunnel bypasses Istio sidecars and NetworkPolicies: it does not prove that in-cluster traffic works."]
+    rel: [port-forward-pod, check-http-endpoint, port-forward-grafana, port-forward-prometheus]
+
+families:
+  - rows:
+      - {kind: clusterip, type: ClusterIP, title: "an internal (ClusterIP)", extra: "", extra_args: [], what: "A ClusterIP Service is reachable only from inside the cluster. It is the normal choice; expose it to the outside through the Istio gateway.", sim: "It is like an internal phone extension: staff can call the bakery counter, customers on the street cannot."}
+      - {kind: headless, type: ClusterIP, title: "a headless", extra: "set headless = true", extra_args: ["publish-not-ready!|Also publish addresses of pods that are not Ready (needed by some clustered databases)"], what: "A headless Service has no cluster IP. DNS returns the pod addresses themselves, which StatefulSets (databases, Keycloak clustering) need.", sim: "Instead of one switchboard number you get the direct numbers of every staff member."}
+      - {kind: nodeport, type: NodePort, title: "a NodePort", extra: "", extra_args: ["node-port|port|Port to open on every node (default: Kubernetes picks one from 30000-32767)", "external-traffic-policy|enum:Cluster,Local|How external traffic is routed to nodes"], what: "A NodePort Service opens the same port on every node. It is useful on Kind and bare metal, and rarely the right choice on a cloud cluster.", sim: "It is like opening the same side door on every building of the store chain."}
+      - {kind: loadbalancer, type: LoadBalancer, title: "a LoadBalancer", extra: "warn \"On a cloud cluster this creates a load balancer and (unless --internal) a public IP address. Both can cost money and expose the Service to the internet.\"", extra_args: ["internal!|Ask Azure for an internal (private) load balancer", "source-range*|str|Only allow clients from this CIDR, for example 203.0.113.0/24 (repeatable)", "external-traffic-policy|enum:Cluster,Local|How external traffic is routed to nodes"], what: "A LoadBalancer Service asks the platform for an external address. On AKS this creates an Azure load balancer; on Kind it needs cloud-provider-kind; on bare metal it needs MetalLB or similar.", sim: "It is like renting a street-front entrance with its own address."}
+    tasks:
+      "create-<<kind>>-service":
+        p: "Create or update <<title>> Service for a set of pods."
+        a: [*createargs, "<<extra_args>>"]
+        b: |
+          default target-port = ${port}
+          default pod-selector = app.kubernetes.io/name=${name}
+          set svc-type = <<type>>
+          <<extra>>
+          apply @service-manifest
+        x: "<<what>> <<sim>>"
+        ex:
+          - "--namespace demo --name grocery-api --port 80 --target-port 8080"
+          - "--namespace demo --name grocery-api --port 80 --target-port 8080 --pod-selector app=grocery-api --dry-run"
+        noauto_ex: true
+        notes:
+          - "Running it again updates the Service (kubectl apply)."
+          - "The port name matters with Istio: use http for plain HTTP, grpc for gRPC, tcp for anything else."
+          - "The default selector app.kubernetes.io/name=NAME matches Deployments made by create-deployment and by the toolkit's Helm charts."
+        rel: [get-service-status, get-service-endpoints, create-deployment, delete-service, check-service-connectivity]

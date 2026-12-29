@@ -1,0 +1,32 @@
+# "helm test" pod: Prometheus answers and has loaded the toolkit rule group.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-test-prometheus
+  labels:
+    app.kubernetes.io/name: monitoring
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    tk.toolkit/test-pod: "true"
+    sidecar.istio.io/inject: "false"
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: curl
+      image: curlimages/curl:8.24.0
+      command: ["sh", "-c", "curl --silent --show-error --fail --max-time 10 http://prometheus-operated.{{ .Release.Namespace }}.svc:9090/api/v1/rules | grep -q toolkit.kubernetes"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}

@@ -1,0 +1,40 @@
+{{- if .Values.keda.enabled }}
+# KEDA operator: scaler values, errors and latencies (keda_scaler_*).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: keda-operator
+  labels:
+    {{- include "monitoring.labels" . | nindent 4 }}
+spec:
+  namespaceSelector:
+    matchNames: [{{ .Values.keda.namespace }}]
+  selector:
+    matchLabels:
+      app: keda-operator
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.keda.interval }}
+{{- end }}
+{{- $root := . }}
+{{- range .Values.directPodMonitors }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "monitoring.labels" $root | nindent 4 }}
+spec:
+  namespaceSelector:
+    matchNames:
+      {{- toYaml .namespaces | nindent 6 }}
+  selector:
+    matchLabels:
+      {{- toYaml .labels | nindent 6 }}
+  podMetricsEndpoints:
+    - port: {{ .port }}
+      path: {{ default "/metrics" .path }}
+      interval: {{ default "30s" .interval }}
+{{- end }}

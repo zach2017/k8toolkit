@@ -1,0 +1,5 @@
+get-deployment-inventory	45-cleanup	read-only	0	0	OK	ok
+cleanup-test-pods	45-cleanup	destructive	-	-	SKIPPED-RUN	ok
+cleanup-load-tests	45-cleanup	destructive	-	-	SKIPPED-RUN	ok
+cleanup-demo-hosts	45-cleanup	read-only	-	-	SKIPPED-RUN	ok
+cleanup-demo	45-cleanup	destructive	-	-	SKIPPED-RUN	ok

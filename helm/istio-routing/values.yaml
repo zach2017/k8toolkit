@@ -1,0 +1,71 @@
+# =============================================================================
+# istio-routing - default values: routes of the demonstration.
+# Each route becomes one VirtualService. Keep exactly ONE VirtualService per
+# host on a gateway: two that claim the same host compete, and the result is
+# hard to predict (check-route-conflicts finds such cases).
+# =============================================================================
+nameOverride: ""
+
+# -- Gateway the public routes attach to, as NAMESPACE/NAME.
+gateway: istio-ingress/demo-gateway
+
+# -- Defaults applied to every route unless the route overrides them.
+defaults:
+  timeout: 15s
+  retries:
+    attempts: 2
+    perTryTimeout: 5s
+    retryOn: "connect-failure,refused-stream,unavailable,reset"
+
+# -- Simple routes: HOST -> SERVICE:PORT. "service" is a Service of the
+#    release namespace, or a full name such as keycloak.identity.svc.cluster.local.
+routes:
+  - name: java-home
+    host: home.demo.local
+    service: java-home
+    port: 8080
+  - name: java-web-client
+    host: app.demo.local
+    service: java-web-client
+    port: 8080
+  - name: java-api-server
+    host: api.demo.local
+    service: java-api-server
+    port: 8080
+  - name: java-admin
+    host: admin.demo.local
+    service: java-admin
+    port: 8080
+  - name: keycloak
+    host: keycloak.demo.local
+    service: keycloak.identity.svc.cluster.local
+    port: 8080
+    timeout: 30s
+    # -- Paths that the public route refuses (answered with 403 by the gateway).
+    #    The Keycloak administration console and its API stay off the internet.
+    blockPrefixes: ["/admin", "/metrics", "/health"]
+
+# -- Advanced VirtualServices, written in Istio's own format (spec is passed
+#    through). Used for canary releases, header routing, fault injection ...
+virtualServices: []
+#  - name: java-api-server-canary
+#    spec:
+#      hosts: [java-api-server]
+#      http:
+#        - route:
+#            - {destination: {host: java-api-server, subset: v1}, weight: 90}
+#            - {destination: {host: java-api-server, subset: v2}, weight: 10}
+
+# -- DestinationRules, written in Istio's own format (spec is passed through).
+destinationRules: []
+#  - name: java-api-server
+#    spec:
+#      host: java-api-server
+#      trafficPolicy:
+#        connectionPool: {http: {http1MaxPendingRequests: 100}}
+#        outlierDetection: {consecutive5xxErrors: 5, interval: 30s, baseEjectionTime: 30s}
+#      subsets:
+#        - {name: v1, labels: {version: v1}}
+
+# -- ServiceEntries for destinations outside the mesh (spec is passed through).
+serviceEntries: []

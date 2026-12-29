@@ -1,0 +1,11 @@
+create-keycloak-client-secret	26-keycloak-clients	change	0	0	OK	ok
+sync-keycloak-client-secret	26-keycloak-clients	change	0	0	OK	ok
+rotate-keycloak-client-secret	26-keycloak-clients	change	0	0	OK	ok
+list-keycloak-clients	26-keycloak-clients	read-only	0	0	OK	ok
+describe-keycloak-client	26-keycloak-clients	read-only	0	0	OK	ok
+create-keycloak-client	26-keycloak-clients	change	-	-	SKIPPED-RUN	ok
+update-keycloak-client	26-keycloak-clients	change	0	0	OK	ok
+configure-keycloak-redirect-uri	26-keycloak-clients	change	-	-	SKIPPED-RUN	ok
+create-keycloak-client-scope	26-keycloak-clients	change	0	0	OK	ok
+create-keycloak-protocol-mapper	26-keycloak-clients	change	0	0	OK	ok
+configure-keycloak-audience	26-keycloak-clients	change	0	0	OK	ok

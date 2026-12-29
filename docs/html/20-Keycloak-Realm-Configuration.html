@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Keycloak Realm Configuration - Kubernetes Platform
+Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="keycloak-realm-configuration">Keycloak Realm Configuration</h1>
+<blockquote>
+<p>Create the realm, roles, groups, clients and demonstration users from
+a chart - the same way every time.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>A <strong>realm</strong> is one closed world inside Keycloak: its own
+users, roles, groups and clients. The demonstration realm is called
+<code>demorealm</code>.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Clicking a realm together by hand cannot be repeated or reviewed.
+Described in a chart, the realm can be created again in a new cluster,
+compared with what is running, and changed with a pull request.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The chart <code>keycloak-realm</code> runs a job that talks to
+Keycloak's admin interface. It creates what is missing and updates what
+differs. It does <strong>not</strong> reset passwords of existing users
+and does <strong>not</strong> rotate client secrets on an upgrade.</p>
+<p>Roles: admin, developer, user, viewer, service-reader,
+service-writer. Groups: administrators, developers, users, viewers.
+Clients: <code>java-web-client</code> and <code>java-admin</code>
+(Authorization Code with PKCE), <code>java-api-server</code> (resource
+server), <code>java-service-client</code> (Client Credentials). Users:
+admin, developer, user1, viewer.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A realm is like the staff register of one store chain: its own
+employees, its own roles, its own rules.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A realm is like the enrolment register of one school: its own
+students, its own roles, its own rules.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Keycloak authentication</strong></p>
+<figure><img src="img/keycloak-authentication.png" alt="Diagram: Keycloak authentication"><figcaption>Keycloak authentication</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>A running Keycloak and its admin Secret.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Create the demonstration users' passwords:
+<code>create-keycloak-demo-users-secret</code> (generated; never
+printed).</li>
+<li>Check the realm description:
+<code>validate-keycloak-realm</code>.</li>
+<li>Install: <code>install-keycloak-realm</code> (with
+<code>--dry-run</code> first).</li>
+<li>Look at the result: <code>describe-keycloak-realm</code>,
+<code>list-keycloak-roles</code>, <code>list-keycloak-clients</code>,
+<code>list-keycloak-users</code>.</li>
+<li>Check what applications will use:
+<code>check-keycloak-discovery</code> and
+<code>check-keycloak-jwks</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KEYCLOAK_REALM</code></td>
+<td><code>demorealm</code></td>
+<td>Name of the realm.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_NAMESPACE</code></td>
+<td><code>identity</code></td>
+<td>Namespace of Keycloak and of the realm job.</td>
+</tr>
+<tr class="odd">
+<td><code>APPLICATION_HOST</code></td>
+<td><code>app.demo.local</code></td>
+<td>Used for the redirect address of the web client.</td>
+</tr>
+<tr class="even">
+<td><code>ADMIN_HOST</code></td>
+<td><code>admin.demo.local</code></td>
+<td>Used for the redirect address of the administration.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Generate a random password for each demonstration user and store
+them in a Kubernetes Secret</td>
+<td><code>./scripts/27-keycloak-users/create-keycloak-demo-users-secret.sh --dry-run</code></td>
+<td><code>scripts\27-keycloak-users\create-keycloak-demo-users-secret.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Verify that the demonstration realm is complete - roles, groups,
+clients, users - and free of unsafe settings</td>
+<td><code>./scripts/25-keycloak-realms/validate-keycloak-realm.sh</code></td>
+<td><code>scripts\25-keycloak-realms\validate-keycloak-realm.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Install the demonstration realm (roles, groups, clients, users,
+mappers) with the toolkit's Helm chart</td>
+<td><code>./scripts/25-keycloak-realms/install-keycloak-realm.sh --dry-run</code></td>
+<td><code>scripts\25-keycloak-realms\install-keycloak-realm.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Run the realm configuration again after changing its values (adds
+what is missing, updates managed clients)</td>
+<td><code>./scripts/25-keycloak-realms/upgrade-keycloak-realm.sh --dry-run</code></td>
+<td><code>scripts\25-keycloak-realms\upgrade-keycloak-realm.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>List the realms of this Keycloak with their state and display
+name</td>
+<td><code>./scripts/25-keycloak-realms/list-keycloak-realms.sh</code></td>
+<td><code>scripts\25-keycloak-realms\list-keycloak-realms.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the main settings of a realm - sign-in options, token and
+session lifetimes, security defences</td>
+<td><code>./scripts/25-keycloak-realms/describe-keycloak-realm.sh</code></td>
+<td><code>scripts\25-keycloak-realms\describe-keycloak-realm.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List the realm roles</td>
+<td><code>./scripts/25-keycloak-realms/list-keycloak-roles.sh</code></td>
+<td><code>scripts\25-keycloak-realms\list-keycloak-roles.bat</code></td>
+</tr>
+<tr class="even">
+<td>List the groups of a realm</td>
+<td><code>./scripts/25-keycloak-realms/list-keycloak-groups.sh</code></td>
+<td><code>scripts\25-keycloak-realms\list-keycloak-groups.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List the clients of a realm with the sign-in flows they may use</td>
+<td><code>./scripts/26-keycloak-clients/list-keycloak-clients.sh</code></td>
+<td><code>scripts\26-keycloak-clients\list-keycloak-clients.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show one client in detail - flows, redirect URIs, web origins and
+mappers (never the secret)</td>
+<td><code>./scripts/26-keycloak-clients/describe-keycloak-client.sh --client java-web-client</code></td>
+<td><code>scripts\26-keycloak-clients\describe-keycloak-client.bat --client java-web-client</code></td>
+</tr>
+<tr class="odd">
+<td>List the users of a realm</td>
+<td><code>./scripts/27-keycloak-users/list-keycloak-users.sh</code></td>
+<td><code>scripts\27-keycloak-users\list-keycloak-users.bat</code></td>
+</tr>
+<tr class="even">
+<td>Export a realm's configuration to files - settings, clients (without
+secrets), roles and groups</td>
+<td><code>./scripts/25-keycloak-realms/export-keycloak-realm.sh</code></td>
+<td><code>scripts\25-keycloak-realms\export-keycloak-realm.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3
+id="create-keycloak-demo-users-secret"><code>create-keycloak-demo-users-secret</code></h3>
+<p>Generate a random password for each demonstration user and store them
+in a Kubernetes Secret.</p>
+<p>Instead of printing demo passwords in a manual (where they would be
+the same for everyone, forever), the script rolls dice for each
+installation and locks the results in the safe.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret &lt;name&gt; -o name</code></li>
+<li><code>kubectl create secret generic &lt;name&gt; --from-literal=purpose=demonstration-user-passwords --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl get secret &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/user-password.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/27-keycloak-users/create-keycloak-demo-users-secret.sh</code></li>
+</ul>
+<h3
+id="validate-keycloak-realm"><code>validate-keycloak-realm</code></h3>
+<p>Verify that the demonstration realm is complete - roles, groups,
+clients, users - and free of unsafe settings.</p>
+<p>A realm is like the staff register of one store chain: its own
+employees, its own roles, its own rules. This script checks the Keycloak
+realms against the rules before anything is applied.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/validate-keycloak-realm.sh --realm demorealm --output json</code></li>
+</ul>
+<h3 id="install-keycloak-realm"><code>install-keycloak-realm</code></h3>
+<p>Install the demonstration realm (roles, groups, clients, users,
+mappers) with the toolkit's Helm chart.</p>
+<p>The realm is the rule book of the ID office: who works here (users),
+which badges exist (roles), which departments (groups) and which
+applications may ask the office for passes (clients). This script hands
+the office a complete rule book and lets a clerk (the Job) copy in
+whatever is not there yet.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret keycloak-admin -o name</code></li>
+<li><code>kubectl get secret keycloak-demo-users -o name</code></li>
+<li><code>kubectl get secret java-web-client-oidc -o name</code></li>
+<li><code>helm upgrade --install &lt;release&gt; &lt;root&gt;/helm/keycloak-realm --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/install-keycloak-realm.sh</code></li>
+</ul>
+<h3 id="upgrade-keycloak-realm"><code>upgrade-keycloak-realm</code></h3>
+<p>Run the realm configuration again after changing its values (adds
+what is missing, updates managed clients).</p>
+<p>A realm is like the staff register of one store chain: its own
+employees, its own roles, its own rules. This script moves the Keycloak
+realms to the pinned version with Helm.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm status &lt;release&gt; --namespace=&lt;ns&gt;</code></li>
+<li><code>helm upgrade --install &lt;release&gt; &lt;root&gt;/helm/keycloak-realm --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/upgrade-keycloak-realm.sh --values ./my-realm-values.yaml</code></li>
+</ul>
+<h3 id="list-keycloak-realms"><code>list-keycloak-realms</code></h3>
+<p>List the realms of this Keycloak with their state and display
+name.</p>
+<p>A realm is one self-contained ID office inside Keycloak, with its own
+users, roles and applications. 'master' is the office that manages
+Keycloak itself; applications get their own realm.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/list-keycloak-realms.sh --output json</code></li>
+</ul>
+<h3
+id="describe-keycloak-realm"><code>describe-keycloak-realm</code></h3>
+<p>Show the main settings of a realm - sign-in options, token and
+session lifetimes, security defences.</p>
+<p>A realm is like the staff register of one store chain: its own
+employees, its own roles, its own rules. This script prints the full
+details of one Keycloak realm, including recent events, so you can read
+its whole story.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/describe-keycloak-realm.sh --realm demorealm</code></li>
+</ul>
+<h3 id="list-keycloak-roles"><code>list-keycloak-roles</code></h3>
+<p>List the realm roles.</p>
+<p>A role is a badge colour: 'admin', 'developer', 'viewer'. Keycloak
+writes a user's roles into the token, and applications and the mesh
+decide by them.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/list-keycloak-roles.sh --realm demorealm --output json</code></li>
+</ul>
+<h3 id="list-keycloak-groups"><code>list-keycloak-groups</code></h3>
+<p>List the groups of a realm.</p>
+<p>A group is a department list: put a person on the list and they get
+every badge (role) the department has.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/list-keycloak-groups.sh --realm demorealm</code></li>
+</ul>
+<h3 id="list-keycloak-clients"><code>list-keycloak-clients</code></h3>
+<p>List the clients of a realm with the sign-in flows they may use.</p>
+<p>A Keycloak client is like a department that has registered with the
+identification office so it may ask 'who is this person?'. This script
+lists the Keycloak clients that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/26-keycloak-clients/list-keycloak-clients.sh --realm demorealm --output json</code></li>
+</ul>
+<h3
+id="describe-keycloak-client"><code>describe-keycloak-client</code></h3>
+<p>Show one client in detail - flows, redirect URIs, web origins and
+mappers (never the secret).</p>
+<p>A Keycloak client is like a department that has registered with the
+identification office so it may ask 'who is this person?'. This script
+prints the full details of one Keycloak client, including recent events,
+so you can read its whole story.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/26-keycloak-clients/describe-keycloak-client.sh --realm demorealm --client java-api-server</code></li>
+</ul>
+<h3 id="list-keycloak-users"><code>list-keycloak-users</code></h3>
+<p>List the users of a realm.</p>
+<p>A Keycloak user is like one entry in the staff register: a name, a
+way to prove identity, and the roles that person holds. This script
+lists the Keycloak users that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/27-keycloak-users/list-keycloak-users.sh --realm demorealm --output json</code></li>
+</ul>
+<h3 id="export-keycloak-realm"><code>export-keycloak-realm</code></h3>
+<p>Export a realm's configuration to files - settings, clients (without
+secrets), roles and groups.</p>
+<p>A realm is like the staff register of one store chain: its own
+employees, its own roles, its own rules. This script saves a copy of the
+Keycloak realms to a file.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/25-keycloak-realms/export-keycloak-realm.sh --realm demorealm --output-dir ./backups/keycloak-review --include-users</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>create-keycloak-demo-users-secret</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>validate-keycloak-realm</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>install-keycloak-realm</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>upgrade-keycloak-realm</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>list-keycloak-realms</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>describe-keycloak-realm</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>list-keycloak-roles</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>list-keycloak-groups</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>list-keycloak-clients</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>describe-keycloak-client</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>list-keycloak-users</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>export-keycloak-realm</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/25-keycloak-realms/validate-keycloak-realm.sh</code>
+- Verify that the demonstration realm is complete - roles, groups,
+clients, users - and free of unsafe settings.</li>
+<li><code>./scripts/24-keycloak/check-keycloak-discovery.sh</code> -
+Check that a realm's OpenID Connect discovery document is served and
+complete.</li>
+<li><code>./scripts/24-keycloak/check-keycloak-jwks.sh</code> - Check
+that a realm publishes its token-signing keys and that workloads inside
+the cluster can download them.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Wildcard redirect addresses such as <code>https://*</code>.</td>
+<td>Keycloak would send login codes anywhere. Use the exact address;
+<code>configure-keycloak-redirect-uri</code> does that.</td>
+</tr>
+<tr class="even">
+<td>Switching on the password grant "to make testing easy".</td>
+<td>It teaches applications to handle passwords. It is off; the tests
+sign in the way a browser does.</td>
+</tr>
+<tr class="odd">
+<td>Real passwords in the realm description.</td>
+<td>The description holds no credentials. Passwords come from the Secret
+<code>keycloak-demo-users</code>.</td>
+</tr>
+<tr class="even">
+<td>Deleting the Helm release and expecting the realm to be gone.</td>
+<td>The realm lives in Keycloak's database. Deleting it is a separate
+script: <code>delete-keycloak-realm</code>.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The realm job fails.</td>
+<td><code>diagnose-keycloak</code></td>
+</tr>
+<tr class="even">
+<td>A client is missing or wrong.</td>
+<td><code>describe-keycloak-client</code></td>
+</tr>
+<tr class="odd">
+<td>A user cannot sign in.</td>
+<td><code>get-keycloak-user</code></td>
+</tr>
+<tr class="even">
+<td>You want to see what happened.</td>
+<td><code>get-keycloak-events</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The configuration job uses an admin account from a Secret; give it
+only the rights it needs where your Keycloak allows that.</li>
+<li>Client secrets are created once and kept; rotate on purpose with
+<code>rotate-keycloak-client-secret</code>.</li>
+<li>The demonstration users are for learning. Remove them before real
+users arrive.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p><code>uninstall-keycloak-realm</code> removes the job and its
+configuration, not the realm. <code>delete-keycloak-realm</code> deletes
+the realm with all users and asks you to type its name.</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/25-keycloak-realms/uninstall-keycloak-realm.sh --dry-run</code>
+- Remove the realm configuration release. The realm itself, its users
+and clients stay in Keycloak.</li>
+<li><code>./scripts/25-keycloak-realms/delete-keycloak-realm.sh --realm shop --dry-run</code>
+- Delete a realm with everything in it - users, clients, roles, groups
+and sessions.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://www.keycloak.org/securing-apps/oidc-layers">https://www.keycloak.org/securing-apps/oidc-layers</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/">https://www.keycloak.org/docs/latest/server_admin/</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#assembly-managing-users_server_administration_guide">https://www.keycloak.org/docs/latest/server_admin/#assembly-managing-users_server_administration_guide</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#managing-user-sessions">https://www.keycloak.org/docs/latest/server_admin/#managing-user-sessions</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#admin-cli">https://www.keycloak.org/docs/latest/server_admin/#admin-cli</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#configuring-realms">https://www.keycloak.org/docs/latest/server_admin/#configuring-realms</a></li>
+<li><a
+href="https://www.keycloak.org/server/importExport">https://www.keycloak.org/server/importExport</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#assembly-managing-clients_server_administration_guide">https://www.keycloak.org/docs/latest/server_admin/#assembly-managing-clients_server_administration_guide</a></li>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#_protocol-mappers">https://www.keycloak.org/docs/latest/server_admin/#_protocol-mappers</a></li>
+<li><a
+href="https://datatracker.ietf.org/doc/html/rfc7636">https://datatracker.ietf.org/doc/html/rfc7636</a></li>
+</ul>
+<hr />
+<p>Next: <a href="21-OAuth2-and-OIDC.html">OAuth2 and OIDC</a> - Back to
+the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

@@ -1,0 +1,9 @@
+sequenceDiagram
+  participant W as Web application
+  participant K as Keycloak token endpoint
+  W->>K: POST code, redirect_uri, client_id, client_secret, code_verifier
+  Note over K: checks the code, the client and the PKCE verifier
+  K-->>W: access token (short life)
+  K-->>W: ID token (who signed in)
+  K-->>W: refresh token (gets new access tokens)
+  Note over W: tokens stay on the server, the browser only gets a session cookie

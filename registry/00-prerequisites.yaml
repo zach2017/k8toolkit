@@ -1,0 +1,380 @@
+category: 00-prerequisites
+title: Prerequisites and Environment
+concept: prerequisite
+doc: docs/03-Tool-Installation.md
+fmt: ""
+about: |
+  Check that this computer has the tools the toolkit needs, in versions that
+  work together, and that it can reach the cluster. Nothing here installs
+  software unless you run install-local-tool and confirm.
+docs:
+  - https://kubernetes.io/docs/tasks/tools/
+  - https://helm.sh/docs/intro/install/
+envs: [docker-desktop, kind, aks, generic, onprem, airgap]
+
+families:
+  - rows:
+      - {tool: kubectl, title: kubectl, what: "the Kubernetes command-line client; every cluster script uses it", extra: "show \"Client and Kustomize version\" x kubectl version --client"}
+      - {tool: helm, title: Helm, what: "the package manager used to install components and applications", extra: "show \"Helm major version (3 and 4 are supported)\" x helm version --short"}
+      - {tool: docker, title: Docker, what: "used to build, tag, push and load container images", extra: "wcheck \"Docker daemon is running\" ok \"\" 4 \"The docker client is installed but the daemon did not answer. Start Docker Desktop or the docker service.\" \"get-docker-status\" x docker info --format '{{.ServerVersion}}'"}
+      - {tool: kind, title: Kind, what: "used only for local Kind clusters (load images, inspect nodes)", extra: "show \"Kind clusters\" x kind get clusters"}
+      - {tool: az, title: Azure CLI, what: "used by the AKS scripts", extra: "wcheck \"Azure CLI is signed in\" ok \"\" 10 \"Not signed in. Run azure-login before the AKS scripts.\" \"azure-login check-azure-login\" x az account show --query name -o tsv --only-show-errors", name: azure-cli}
+      - {tool: kubelogin, title: kubelogin, what: "the sign-in helper for AKS clusters that use Microsoft Entra ID", extra: "note \"kubelogin is only needed for AKS clusters with Microsoft Entra ID integration.\""}
+      - {tool: istioctl, title: istioctl, what: "the Istio command-line tool used for proxy inspection and analysis", extra: "note \"Use an istioctl version that matches the installed Istio minor version (pinned: ${VER.istio.version}).\""}
+      - {tool: java, title: Java, what: "the JDK used to build and run the demonstration applications (Java 25)", extra: "show \"JAVA_HOME\" fn tk_env_value JAVA_HOME"}
+      - {tool: mvn, title: Maven, what: "the Java build tool; each application also ships the mvnw wrapper, so Maven itself is optional", extra: "note \"The applications include the Maven Wrapper (mvnw / mvnw.cmd), which downloads the pinned Maven version when needed.\"", name: maven}
+      - {tool: openssl, title: OpenSSL, what: "used to create and inspect certificates for the TLS and mTLS demonstrations", extra: "note \"LibreSSL (the macOS default) works for the demonstrations; OpenSSL 3 is recommended.\""}
+      - {tool: jq, title: jq, what: "the JSON processor used by the Bash scripts for Keycloak, Prometheus and report output (PowerShell does not need it)", extra: "note \"On Windows the PowerShell scripts read JSON natively, so jq is not required there.\""}
+      - {tool: yq, title: yq, what: "a YAML processor used by a few air-gap scripts (the mikefarah Go version 4)", extra: "show \"yq flavour\" x yq --version"}
+      - {tool: curl, title: curl, what: "used for HTTP checks and for the Keycloak and Prometheus APIs", extra: "note \"Windows 10 and 11 include curl.exe.\""}
+      - {tool: git, title: Git, what: "used to clone the project and by the CI examples", extra: "note \"Git is optional for running the toolkit from an extracted zip file.\""}
+    tasks:
+      "check-<<name|tool>>":
+        p: "Check that <<title>> is installed and new enough."
+        w: ["Before using scripts that need <<title>>.", "After installing or upgrading <<title>>."]
+        x: "Before a grocery store can open, the tills and the scales must work. This script checks one tool: <<title>> is <<what>>. It tells you whether the tool is installed, which version you have and which version is the minimum."
+        op: local
+        fmt: text,json,yaml,csv,markdown,html
+        b: |
+          lreport "<<title>> check"
+          check "<<title>> is installed" ok "" 3 "<<title>> was not found on PATH. It is <<what>>." "install-local-tool get-tool-versions" fn tk_tool_version <<tool>>
+          if ok has <<tool>>
+            show "Installed version" fn tk_tool_version <<tool>>
+            show "Location" fn tk_tool_path <<tool>>
+            check "Version meets the minimum" ok "" 3 "The installed version is older than the minimum this toolkit was written for. Upgrade it." "install-local-tool" fn tk_tool_at_least <<tool>>
+            <<extra>>
+          end
+          endreport
+        optdeps: [<<tool>>, kubectl]
+        perms: ["None in the cluster."]
+        rel: [check-prerequisites, get-tool-versions, install-local-tool]
+
+tasks:
+  check-prerequisites:
+    p: Check the required tools, their versions and (optionally) access to the cluster.
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    a: ["with-cluster!|Also check that the cluster answers", "for=core|enum:core,java,aks,istio,all|Which feature set to check"]
+    b: |
+      lreport "Prerequisite check"
+      field "Operating system" "${CFG.PLATFORM} profile"
+      show "System" fn tk_os_info pretty
+      check "Operating system and CPU are supported" ok "" 16 "This combination was not tested. Supported: Linux, macOS and Windows on amd64 or arm64." "check-operating-system" fn tk_os_info supported
+      section "Required tools"
+      check "kubectl is installed and new enough" ok "" 3 "kubectl is missing or too old. Every cluster script needs it." "check-kubectl install-local-tool" fn tk_tool_at_least kubectl
+      check "Helm is installed and new enough" ok "" 3 "Helm is missing or too old. Installations need it." "check-helm install-local-tool" fn tk_tool_at_least helm
+      check "curl is installed" ok "" 3 "curl is missing. HTTP checks and the Keycloak scripts need it." "check-curl install-local-tool" fn tk_tool_at_least curl
+      check "OpenSSL is installed" ok "" 3 "OpenSSL is missing. Certificate scripts need it." "check-openssl install-local-tool" fn tk_tool_at_least openssl
+      sh: tk_check "jq is installed (needed by the Bash scripts)" ok "" 3 "jq is missing. The Bash versions of the Keycloak, Prometheus and report scripts need it." "check-jq install-local-tool" fn tk_tool_at_least jq
+      ps: Invoke-TkPass @('jq is not needed on PowerShell (JSON is read natively)')
+      if for == java or for == all
+        section "Java development"
+        check "Java 25 is installed" ok "" 3 "A JDK 25 is needed to build the Java applications on this computer (or build inside Docker instead)." "check-java install-local-tool" fn tk_tool_at_least java
+        wcheck "Docker is installed" ok "" 3 "Docker is needed to build container images." "check-docker" fn tk_tool_at_least docker
+      end
+      if for == aks or for == all
+        section "Azure AKS"
+        check "Azure CLI is installed" ok "" 3 "The AKS scripts need the Azure CLI." "check-azure-cli install-local-tool" fn tk_tool_at_least az
+        wcheck "kubelogin is installed" ok "" 3 "Needed for AKS clusters with Microsoft Entra ID integration." "check-kubelogin" fn tk_tool_at_least kubelogin
+      end
+      if for == istio or for == all
+        section "Istio"
+        wcheck "istioctl is installed" ok "" 3 "istioctl is optional but needed for proxy inspection scripts (get-istio-proxy-status, analyze-istio)." "check-istioctl" fn tk_tool_at_least istioctl
+      end
+      section "Resources of this computer"
+      wcheck "At least 2 GB of memory is free" ge 2048 15 "Little free memory. Local clusters and Java builds may fail or be slow." "check-available-memory" fn tk_mem_available_mb
+      wcheck "At least 5 GB of disk space is free" ge 5120 15 "Little free disk space. Image builds may fail." "check-available-disk" fn tk_disk_available_mb .
+      if with-cluster
+        section "Cluster access"
+        check "The API server answers" ok "" 4 "The cluster could not be reached with the selected context." "check-cluster-access check-kubeconfig" k get --raw=/readyz
+        wcheck "kubectl is within one minor version of the cluster" ok "" 8 "A larger version difference is not supported by Kubernetes and can cause odd errors." "check-version-compatibility" fn tk_k8s_skew
+      end
+      endreport
+    traits: [kube]
+    optdeps: [kubectl]
+    ex: ["--with-cluster --context kind-demo-cluster", "--for all --output json"]
+    perms: ["None, unless --with-cluster is used: then get on the non-resource URL /readyz and /version."]
+    rel: [get-tool-versions, check-cluster-access, generate-prerequisite-report, install-local-tool]
+
+  check-operating-system:
+    p: Show the operating system, CPU architecture and shell, and say whether the combination is supported.
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Operating system check"
+      show "Operating system" fn tk_os_info pretty
+      show "Family" fn tk_os_info os
+      show "CPU architecture" fn tk_os_info arch
+      show "Kernel" fn tk_os_info kernel
+      show "Shell" fn tk_os_info shell
+      show "CPU count" fn tk_cpu_count
+      show "Total memory (MB)" fn tk_mem_total_mb
+      check "Combination is supported" ok "" 16 "Supported: Linux amd64/arm64, macOS on Intel and Apple Silicon, Windows amd64 (arm64 where the tools provide binaries)." "check-prerequisites" fn tk_os_info supported
+      sh: tk_check "Bash is 3.2 or newer" ok "" 3 "The Bash scripts need Bash 3.2 or newer." "" fn tk_tool_at_least bash 3.2
+      ps: Invoke-TkPass @("PowerShell $($PSVersionTable.PSVersion) (5.1 or newer is required)")
+      endreport
+    perms: ["None in the cluster."]
+    rel: [check-prerequisites, check-powershell, get-tool-versions]
+
+  check-powershell:
+    p: Check the PowerShell version available on this computer (needed for the Windows scripts).
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "PowerShell check"
+      sh: if tk_has pwsh; then tk_show "PowerShell 7 (pwsh)" fn tk_tool_version pwsh; else tk_skip "PowerShell 7 (pwsh)" "not installed; only needed to run the .ps1 scripts on Linux or macOS"; fi
+      sh: tk_infoline "Bash scripts do not need PowerShell" "on Linux and macOS use the .sh files"
+      ps: Invoke-TkInfoline @('PowerShell version', [string]$PSVersionTable.PSVersion)
+      ps: Invoke-TkInfoline @('Edition', [string]$PSVersionTable.PSEdition)
+      ps: if ($PSVersionTable.PSVersion.Major -ge 5) { Invoke-TkPass @('Version is 5.1 or newer') } else { Invoke-TkFailed @('Version is 5.1 or newer', '3', 'Windows PowerShell 5.1 or PowerShell 7 is required.', 'install-local-tool') }
+      ps: Invoke-TkInfoline @('Execution policy (effective)', [string](Get-ExecutionPolicy))
+      endreport
+    perms: ["None in the cluster."]
+    notes: ["The .bat files start PowerShell with a process-scope execution policy (default Bypass, see SECURITY.md). Set TK_PS_EXECUTION_POLICY to change it."]
+    rel: [check-operating-system, check-prerequisites]
+
+  check-kubeconfig:
+    p: Check that a kubeconfig exists, is readable and has a usable current context.
+    concept: context
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube]
+    b: |
+      lreport "Kubeconfig check"
+      check "kubectl is installed" ok "" 3 "kubectl is needed to read the kubeconfig." "check-kubectl" fn tk_tool_version kubectl
+      show "Kubeconfig file(s)" fn tk_kubeconfig_files
+      check "Kubeconfig can be read" ok "" 14 "kubectl could not parse the kubeconfig. Check the file and the KUBECONFIG variable." "list-contexts" k config view -o name
+      check "At least one context is defined" lines-ge 1 14 "The kubeconfig has no contexts. Get credentials first (AKS: get-aks-credentials, Kind: get-kind-kubeconfig)." "list-contexts get-aks-credentials get-kind-kubeconfig" k config get-contexts -o name
+      show "Context that will be used" fn tk_context_name
+      check "The selected context exists" ok "" 14 "The context named by --context, KUBE_CONTEXT or the profile is not in the kubeconfig." "list-contexts validate-context" fn tk_context_exists
+      sh: tk_wcheck "Kubeconfig is not readable by other users" ok "" 8 "Other users of this computer can read your cluster credentials. Run: chmod 600 <file>" "" fn tk_kubeconfig_private
+      ps: Invoke-TkSkip @('Kubeconfig file permissions', 'this check is made by the .sh version (Linux and macOS); on Windows review the access list (ACL) of the file')
+      endreport
+    optdeps: [kubectl]
+    perms: ["None in the cluster (reads the local kubeconfig only)."]
+    rel: [list-contexts, validate-context, check-cluster-access, backup-kubeconfig]
+
+  check-cluster-access:
+    p: Check that the cluster answers, who you are signed in as, and that basic reads work.
+    concept: cluster
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Cluster access check"
+      field "Context" "${CTX}"
+      check "The API server answers (/readyz)" ok "" 4 "The API server did not answer. The cluster may be stopped, the network path blocked, or the kubeconfig wrong." "check-kubeconfig check-cluster-connectivity" k get --raw=/readyz
+      show "Server version" fn tk_k8s_server_version
+      show "Signed in as" k auth whoami -o jsonpath={.status.userInfo.username}
+      wcheck "You may list namespaces" eq yes 5 "Your account cannot list namespaces. Namespaced scripts still work when you pass --namespace." "check-user-permission" k auth can-i list namespaces
+      wcheck "You may list pods in the selected namespace" eq yes 5 "Your account cannot list pods here." "check-user-permission" kn auth can-i list pods
+      wcheck "kubectl is within one minor version of the cluster" ok "" 8 "A larger difference is outside the Kubernetes version skew policy." "check-version-compatibility" fn tk_k8s_skew
+      endreport
+    perms: ["get on /readyz and /version", "create selfsubjectreviews and selfsubjectaccessreviews (allowed for every authenticated user by default)"]
+    rel: [check-kubeconfig, check-required-permissions, get-cluster-status, check-cluster-connectivity]
+
+  check-required-permissions:
+    p: Check whether your account has the permissions the toolkit needs for a chosen level of work.
+    concept: rbac
+    fmt: text,json,yaml,csv,markdown,html
+    a: ["level=read|enum:read,operate,admin|Level of work: read (look), operate (deploy apps), admin (install components)"]
+    b: |
+      report "Required permissions (${level})"
+      field "Namespace" "${NS}"
+      show "Signed in as" k auth whoami -o jsonpath={.status.userInfo.username}
+      section "Read"
+      check "list pods" eq yes 5 "Needed by almost every read script." "check-user-permission" kn auth can-i list pods
+      check "get pod logs" eq yes 5 "Needed by the log scripts." "check-user-permission" kn auth can-i get pods --subresource=log
+      check "list events" eq yes 5 "Needed by the event and diagnose scripts." "check-user-permission" kn auth can-i list events
+      check "list deployments" eq yes 5 "Needed by the deployment scripts." "check-user-permission" kn auth can-i list deployments.apps
+      wcheck "list nodes" eq yes 5 "Needed by the node and cluster scripts. Namespaced users usually lack it; those scripts will report UNKNOWN." "check-user-permission" k auth can-i list nodes
+      if level != read
+        section "Operate applications"
+        check "create deployments" eq yes 5 "Needed to deploy applications." "create-role create-role-binding" kn auth can-i create deployments.apps
+        check "create services" eq yes 5 "Needed to expose applications." "create-role create-role-binding" kn auth can-i create services
+        check "create configmaps" eq yes 5 "Needed for application configuration." "create-role create-role-binding" kn auth can-i create configmaps
+        check "create secrets" eq yes 5 "Needed for Helm releases and credentials." "create-role create-role-binding" kn auth can-i create secrets
+        check "delete pods" eq yes 5 "Needed to restart single pods." "create-role create-role-binding" kn auth can-i delete pods
+      end
+      if level == admin
+        section "Install platform components"
+        check "create namespaces" eq yes 5 "Needed to create the demonstration namespaces." "check-user-permission" k auth can-i create namespaces
+        check "create customresourcedefinitions" eq yes 5 "Needed to install Istio, KEDA, cert-manager and the monitoring stack." "check-user-permission" k auth can-i create customresourcedefinitions.apiextensions.k8s.io
+        check "create clusterroles" eq yes 5 "Needed by most component charts." "check-user-permission" k auth can-i create clusterroles.rbac.authorization.k8s.io
+        check "create mutatingwebhookconfigurations" eq yes 5 "Needed by Istio sidecar injection and cert-manager." "check-user-permission" k auth can-i create mutatingwebhookconfigurations.admissionregistration.k8s.io
+      end
+      endreport
+    ex: ["--level admin --context kind-demo-cluster"]
+    perms: ["create selfsubjectaccessreviews (allowed for every authenticated user by default)"]
+    rel: [check-user-permission, get-effective-permissions, check-cluster-permissions, create-role]
+
+  check-internet-connectivity:
+    p: Check that this computer can reach the public registries and chart repositories the toolkit uses.
+    concept: network
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    a: ["url*|url|Additional URL to test (repeatable)"]
+    b: |
+      lreport "Internet connectivity check"
+      if CFG.PLATFORM == airgap
+        note "Profile 'airgap' is active: public endpoints are expected to be unreachable. Use check-internal-registry and check-internal-repositories instead."
+      end
+      wcheck "Docker Hub registry (registry-1.docker.io)" match "^(200|301|302|401)$" 11 "Docker Hub was not reachable. Images such as postgres and eclipse-temurin come from there." "check-registry-access" x curl -sS -o ${DEVNULL} -m 15 -w %{http_code} https://registry-1.docker.io/v2/
+      wcheck "Quay registry (quay.io)" match "^(200|301|302|401)$" 11 "quay.io was not reachable. The Keycloak image comes from there." "check-registry-access" x curl -sS -o ${DEVNULL} -m 15 -w %{http_code} https://quay.io/v2/
+      wcheck "GitHub Container Registry (ghcr.io)" match "^(200|301|302|401)$" 11 "ghcr.io was not reachable. KEDA images come from there." "check-registry-access" x curl -sS -o ${DEVNULL} -m 15 -w %{http_code} https://ghcr.io/v2/
+      wcheck "Istio chart repository" match "^(200|301|302)$" 11 "The Istio Helm repository was not reachable." "add-istio-repository" x curl -sS -o ${DEVNULL} -m 15 -w %{http_code} ${VER.istio.repo_url}/index.yaml
+      wcheck "KEDA chart repository" match "^(200|301|302)$" 11 "The KEDA Helm repository was not reachable." "add-keda-repository" x curl -sS -o ${DEVNULL} -m 15 -w %{http_code} ${VER.keda.repo_url}/index.yaml
+      wcheck "Maven Central" match "^(200|301|302)$" 11 "Maven Central was not reachable. Java builds need it unless INTERNAL_MAVEN_REPO_URL is set." "build-java-application" x curl -sS -o ${DEVNULL} -m 15 -w %{http_code} https://repo.maven.apache.org/maven2/
+      each url
+        wcheck "${_}" match "^[23][0-9][0-9]$|^401$" 11 "This URL was not reachable." "" x curl -sS -o ${DEVNULL} -m 15 -w %{http_code} ${_}
+      end
+      endreport
+    deps: [curl]
+    perms: ["None in the cluster."]
+    notes: ["Only the HTTP status code is read. Nothing is downloaded or changed.", "Behind a corporate proxy set HTTPS_PROXY (and NO_PROXY) in your shell first."]
+    rel: [check-registry-access, check-internal-registry, check-internal-repositories, list-required-images]
+
+  check-registry-access:
+    p: Check that a container registry answers on its /v2/ endpoint.
+    concept: registry
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    a: ["registry-host=@CFG:REGISTRY_HOST|str|Registry host, for example localhost:5001 or myregistry.azurecr.io", "scheme=https|enum:https,http|Use http only for a local registry such as localhost:5001", cacert]
+    b: |
+      require registry-host
+      lreport "Registry access check"
+      field "Registry" "${scheme}://${registry-host}"
+      check "The registry answers on /v2/" match "^(200|401)$" 11 "No registry answered. 200 means open access, 401 means 'sign in first' - both prove that a registry is there." "check-kind-registry login-acr" x curl -sS -o ${DEVNULL} -m 15 -w %{http_code} [--cacert=${cacert}] ${scheme}://${registry-host}/v2/
+      if scheme == http
+        note "Plain HTTP registries must be configured as insecure registries in the container runtime of every node."
+      end
+      endreport
+    deps: [curl]
+    ex: ["--registry-host localhost:5001 --scheme http", "--registry-host myregistry.azurecr.io"]
+    perms: ["None in the cluster."]
+    notes: ["This proves that this computer can reach the registry. The cluster nodes may use a different network path: see check-kind-registry and check-aks-acr-integration."]
+    rel: [check-kind-registry, check-acr-access, check-internal-registry, get-image-pull-errors]
+
+  check-available-memory:
+    p: Check that this computer has enough free memory for local clusters and Java builds.
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    a: ["minimum-mb=4096|posint|Free memory required, in MB"]
+    b: |
+      lreport "Available memory check"
+      show "Total memory (MB)" fn tk_mem_total_mb
+      show "Available memory (MB)" fn tk_mem_available_mb
+      check "At least ${minimum-mb} MB is available" ge ${minimum-mb} 15 "Not enough free memory. Close other programs, or give Docker Desktop / the Kind nodes more memory. The complete demonstration needs about 8 GB." "get-docker-status check-available-disk" fn tk_mem_available_mb
+      endreport
+    perms: ["None in the cluster."]
+    notes: ["On Docker Desktop the cluster only gets the memory assigned to the Docker VM (Settings > Resources)."]
+    rel: [check-available-disk, get-cluster-capacity, check-prerequisites]
+
+  check-available-disk:
+    p: Check that the disk holding a folder has enough free space.
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    a: ["minimum-mb=10240|posint|Free space required, in MB", "directory=.|dir|Folder whose disk is checked"]
+    b: |
+      lreport "Available disk space check"
+      field "Folder" "${directory}"
+      show "Available space (MB)" fn tk_disk_available_mb ${directory}
+      check "At least ${minimum-mb} MB is available" ge ${minimum-mb} 15 "Not enough free disk space. Image builds and offline bundles need several GB." "get-docker-disk-usage" fn tk_disk_available_mb ${directory}
+      endreport
+    perms: ["None in the cluster."]
+    rel: [check-available-memory, get-docker-disk-usage, check-prerequisites]
+
+  check-version-compatibility:
+    p: Check that the installed tools and the cluster fit the pinned, tested versions.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Version compatibility check"
+      show "Pinned Kubernetes (config/versions.yaml)" fn tk_value VER.kubernetes.tested_range
+      show "Cluster version" fn tk_k8s_server_version
+      wcheck "Cluster version is inside the tested range" ok "" 8 "The toolkit's pinned Istio, KEDA and cert-manager versions document support for the tested range only. Other versions may work but were not verified." "get-cluster-version" fn tk_k8s_in_tested_range
+      check "kubectl is within one minor version of the cluster" ok "" 8 "Outside the Kubernetes version skew policy. Install a kubectl that matches the cluster." "check-kubectl install-local-tool" fn tk_k8s_skew
+      check "Helm meets the minimum" ok "" 3 "Helm is missing or older than the minimum." "check-helm" fn tk_tool_at_least helm
+      show "Helm (pinned ${VER.helm.version})" fn tk_tool_version helm
+      if ok has istioctl
+        show "istioctl (pinned Istio ${VER.istio.version})" fn tk_tool_version istioctl
+      end
+      if ok has java
+        wcheck "Java is version 25 or newer" ok "" 3 "The demonstration applications target Java 25." "check-java" fn tk_tool_at_least java 25
+      end
+      if ok k get crd gateways.gateway.networking.k8s.io
+        show "Gateway API bundle installed" k get crd gateways.gateway.networking.k8s.io -o jsonpath={.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}
+        note "Istio ${VER.istio.version} supports Gateway API ${VER.gateway_api.version}."
+      end
+      endreport
+    deps: [kubectl]
+    perms: ["get on /version", "get customresourcedefinitions (optional)"]
+    rel: [get-tool-versions, get-cluster-version, check-istio-prerequisites, check-keda-prerequisites]
+
+  get-tool-versions:
+    p: List every tool the toolkit can use, with installed version, minimum version and status.
+    op: local
+    fmt: table,text,json,yaml,csv,markdown,html
+    a: ["only=all|str|Show 'all', 'required', or one tool name"]
+    b: |
+      table "TOOL,NEED,INSTALLED,MINIMUM,STATUS,USED-FOR,PATH" fn tk_tools_table ${only}
+    perms: ["None in the cluster."]
+    expect: ["One row per tool. STATUS is OK, TOO-OLD, MISSING (required tool absent) or NOT-INSTALLED (optional tool absent)."]
+    ex: ["--only required", "--output json --output-file ./output/tools.json"]
+    rel: [check-prerequisites, generate-prerequisite-report, install-local-tool]
+
+  generate-prerequisite-report:
+    p: Write a full report of tools, versions, system resources and cluster access.
+    concept: report
+    op: local
+    traits: [kube]
+    fmt: text,json,yaml,csv,markdown,html
+    a: ["skip-cluster!|Do not contact the cluster"]
+    b: |
+      lreport "Prerequisite report"
+      field "Generated" "${NOW}"
+      field "Profile" "${CFG.PLATFORM}"
+      section "System"
+      show "Operating system" fn tk_os_info pretty
+      show "CPU architecture" fn tk_os_info arch
+      show "Shell" fn tk_os_info shell
+      show "CPU count" fn tk_cpu_count
+      show "Total memory (MB)" fn tk_mem_total_mb
+      show "Available memory (MB)" fn tk_mem_available_mb
+      show "Free disk space here (MB)" fn tk_disk_available_mb .
+      check "Operating system and CPU are supported" ok "" 16 "Untested combination." "check-operating-system" fn tk_os_info supported
+      section "Tools"
+      evidence "Tool inventory (tool, need, installed, minimum, status, used for, path)" fn tk_tools_table all
+      check "kubectl" ok "" 3 "Required." "check-kubectl" fn tk_tool_at_least kubectl
+      check "Helm" ok "" 3 "Required." "check-helm" fn tk_tool_at_least helm
+      check "curl" ok "" 3 "Required." "check-curl" fn tk_tool_at_least curl
+      check "OpenSSL" ok "" 3 "Required." "check-openssl" fn tk_tool_at_least openssl
+      if !skip-cluster
+        section "Cluster"
+        show "Context" fn tk_context_name
+        wcheck "The API server answers" ok "" 4 "The cluster was not reachable from this computer." "check-cluster-access" k get --raw=/readyz
+        show "Cluster version" fn tk_k8s_server_version
+        wcheck "kubectl version skew" ok "" 8 "kubectl and the cluster differ by more than one minor version." "check-version-compatibility" fn tk_k8s_skew
+      end
+      endreport
+    optdeps: [kubectl]
+    ex: ["--output html --output-file ./reports/prerequisites.html", "--skip-cluster --output markdown"]
+    perms: ["None, unless the cluster part runs: then get on /readyz and /version."]
+    rel: [check-prerequisites, get-tool-versions, generate-cluster-report]
+
+  install-local-tool:
+    p: Show the official installation commands for a tool, or run the package manager after you confirm.
+    op: local
+    traits: [confirm]
+    a: ["tool+|name|Tool name, for example kubectl, helm, kind, az, jq", "run!|Run the package manager command (winget, brew or apt) after confirmation", dry-run, yes]
+    b: |
+      if run
+        install-tool ${tool}
+      else
+        install-instructions ${tool}
+        note ""
+        note "Nothing was installed. Add --run to let this script call the package manager (it asks first)."
+      end
+    x: "Before a grocery store can open, someone has to bring in the tills. This script tells you where to get one missing tool from its official source. It only installs something when you add --run and then answer yes - software is never installed silently."
+    ex: ["--tool kubectl", "--tool helm --run", "--tool jq --run --dry-run"]
+    noauto_ex: true
+    perms: ["None in the cluster. With --run: permission to install software on this computer."]
+    notes: ["Without --run this script only prints text.", "With --run it executes exactly one package manager command, shown before you confirm. Operating system settings are not touched."]
+    rel: [get-tool-versions, check-prerequisites]

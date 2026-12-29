@@ -1,0 +1,91 @@
+# =============================================================================
+# repositories.yaml - Helm chart repositories and container registries used by
+# the toolkit. Two levels only (see versions.yaml). In restricted networks set
+# INTERNAL_HELM_REPO_URL, INTERNAL_HELM_OCI or AIRGAP_CHART_DIR in your profile;
+# those settings override every URL below.
+# =============================================================================
+istio:
+  url: "https://istio-release.storage.googleapis.com/charts"
+  charts: "base istiod gateway cni ztunnel"
+  docs: "https://istio.io/latest/docs/setup/install/helm/"
+kedacore:
+  url: "https://kedacore.github.io/charts"
+  charts: "keda keda-add-ons-http"
+  docs: "https://keda.sh/docs/latest/deploy/"
+jetstack:
+  url: "https://charts.jetstack.io"
+  charts: "cert-manager"
+  docs: "https://cert-manager.io/docs/installation/helm/"
+prometheus-community:
+  url: "https://prometheus-community.github.io/helm-charts"
+  charts: "kube-prometheus-stack prometheus-postgres-exporter"
+  docs: "https://github.com/prometheus-community/helm-charts"
+grafana-community:
+  url: "https://grafana-community.github.io/helm-charts"
+  charts: "grafana loki tempo"
+  docs: "https://github.com/grafana-community/helm-charts"
+kiali:
+  url: "https://kiali.org/helm-charts"
+  charts: "kiali-server kiali-operator"
+  docs: "https://kiali.io/docs/installation/installation-guide/install-with-helm/"
+jaegertracing:
+  url: "https://jaegertracing.github.io/helm-charts"
+  charts: "jaeger"
+  docs: "https://www.jaegertracing.io/docs/latest/"
+open-telemetry:
+  url: "https://open-telemetry.github.io/opentelemetry-helm-charts"
+  charts: "opentelemetry-operator opentelemetry-collector"
+  docs: "https://opentelemetry.io/docs/platforms/kubernetes/helm/"
+oauth2-proxy:
+  url: "https://oauth2-proxy.github.io/manifests"
+  charts: "oauth2-proxy"
+  docs: "https://oauth2-proxy.github.io/oauth2-proxy/"
+metrics-server:
+  url: "https://kubernetes-sigs.github.io/metrics-server/"
+  charts: "metrics-server"
+  docs: "https://kubernetes-sigs.github.io/metrics-server/"
+external-secrets:
+  url: "https://charts.external-secrets.io"
+  charts: "external-secrets"
+  docs: "https://external-secrets.io/latest/"
+csi-secrets-store-provider-azure:
+  url: "https://azure.github.io/secrets-store-csi-driver-provider-azure/charts"
+  charts: "csi-secrets-store-provider-azure"
+  docs: "https://azure.github.io/secrets-store-csi-driver-provider-azure/docs/"
+strimzi:
+  url: "https://strimzi.io/charts/"
+  charts: "strimzi-kafka-operator"
+  docs: "https://strimzi.io/documentation/"
+argo:
+  url: "https://argoproj.github.io/argo-helm"
+  charts: "argo-cd"
+  docs: "https://argo-cd.readthedocs.io/en/stable/"
+jenkins:
+  url: "https://charts.jenkins.io"
+  charts: "jenkins"
+  docs: "https://www.jenkins.io/doc/book/installing/kubernetes/"
+opensearch:
+  url: "https://opensearch-project.github.io/helm-charts/"
+  charts: "opensearch"
+  docs: "https://docs.opensearch.org/latest/"
+helm-openldap:
+  url: "https://jp-gouin.github.io/helm-openldap/"
+  charts: "openldap-stack-ha"
+  docs: "https://github.com/jp-gouin/helm-openldap"
+# Container registries the pinned images come from
+registry-docker-hub:
+  url: "docker.io"
+  images: "postgres rabbitmq redis busybox eclipse-temurin curlimages/curl nicolaka/netshoot kindest/node registry"
+registry-quay:
+  url: "quay.io"
+  images: "keycloak/keycloak oauth2-proxy/oauth2-proxy jetstack/* kiali/kiali"
+registry-ghcr:
+  url: "ghcr.io"
+  images: "kedacore/*"
+registry-istio:
+  url: "docker.io/istio"
+  images: "pilot proxyv2"
+  note: "gcr.io/istio-release is the alternative official location."
+registry-k8s:
+  url: "registry.k8s.io"
+  images: "metrics-server/* kube-state-metrics/* ingress and CSI images"

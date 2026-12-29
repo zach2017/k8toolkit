@@ -1,0 +1,3 @@
+# Used only with Dockerfile.prebuilt: send nothing but the finished jar.
+*
+!target/java-home.jar

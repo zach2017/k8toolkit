@@ -1,0 +1,20 @@
+flowchart LR
+  ALL["run-all-tests"] --> U["run-unit-tests"]
+  ALL --> H["run-helm-tests"]
+  ALL --> X["run-cross-platform-tests"]
+  ALL --> J["run-java-tests"]
+  ALL --> I["run-integration-tests"]
+  ALL --> SEC["run-security-tests"]
+  ALL --> SSO["run-sso-tests"]
+  ALL --> M["run-mtls-tests"]
+  ALL --> K["run-keda-tests"]
+  U -. "no cluster" .-> R["output/test-results"]
+  H -. "no cluster" .-> R
+  X -. "no cluster" .-> R
+  J -. "needs JDK 25" .-> R
+  I -. "needs a test cluster" .-> R
+  SEC -. "needs a test cluster" .-> R
+  SSO -. "needs a test cluster" .-> R
+  M -. "needs a test cluster" .-> R
+  K -. "needs a test cluster" .-> R
+  R --> G["generate-test-report"]

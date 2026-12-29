@@ -1,0 +1,21 @@
+{{ include "java-application.fullname" . }} ({{ include "java-application.image" . }}) was deployed to namespace {{ .Release.Namespace }}.
+
+Check it:
+  scripts/30-java-deploy/get-java-application-status.sh --namespace {{ .Release.Namespace }} --name {{ include "java-application.name" . }}
+  scripts/08-logs/get-java-logs.sh --namespace {{ .Release.Namespace }} --app {{ include "java-application.name" . }}
+
+Inside the cluster the application answers at:
+{{- if eq (include "java-application.mtlsServer" .) "true" }}
+  https://{{ include "java-application.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.mtls.port }}   (HTTPS; a client certificate is required)
+{{- else }}
+  http://{{ include "java-application.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+{{- end }}
+{{- if .Values.oidc.enabled }}
+
+OpenID Connect ({{ .Values.oidc.mode }}): issuer {{ .Values.oidc.issuerUri }}
+The issuer must be written exactly as it appears in the tokens (the "iss" claim).
+{{- end }}
+{{- if .Values.autoscaling.enabled }}
+
+CPU autoscaling is ON ({{ .Values.autoscaling.minReplicas }}-{{ .Values.autoscaling.maxReplicas }} replicas). Do not add a KEDA ScaledObject for this Deployment as well.
+{{- end }}

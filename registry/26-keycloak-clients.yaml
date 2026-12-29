@@ -1,0 +1,481 @@
+category: 26-keycloak-clients
+title: Keycloak clients, scopes and mappers
+concept: kc-client
+doc: docs/20-Keycloak-Realm-Configuration.md
+nskey: KEYCLOAK_NAMESPACE
+about: |
+  A "client" is an application that Keycloak knows: it may send users to the
+  sign-in page, or ask for tokens itself. The demonstration uses four:
+
+    java-web-client      Authorization Code with PKCE   a web application that signs users in
+    java-api-server      OAuth 2.0 resource server      an API that only CHECKS tokens
+    java-service-client  Client Credentials             a service that signs in as itself
+    java-admin           Authorization Code with PKCE   the administration application
+
+  Rules these scripts keep:
+    - the password grant ("direct access grants") and the implicit flow stay off;
+    - redirect URIs must be exact - wildcards are refused;
+    - a client secret lives in a Kubernetes Secret (NAME-oidc, key client-secret).
+      Keycloak is told the value from there; it is never printed, never passed
+      as an argument, and never invented by Keycloak behind your back.
+
+  Every script runs the helper kc-admin.sh inside the Keycloak pod.
+docs:
+  - https://www.keycloak.org/docs/latest/server_admin/#assembly-managing-clients_server_administration_guide
+  - https://www.keycloak.org/docs/latest/server_admin/#_protocol-mappers
+  - https://datatracker.ietf.org/doc/html/rfc7636
+  - https://datatracker.ietf.org/doc/html/rfc9700
+
+x-args:
+  realm: &realm "realm=@CFG:KEYCLOAK_REALM|name|Keycloak realm"
+  client: &client "client+|name|Client ID"
+  n:
+    exec: &exec "Runs the helper kc-admin.sh inside the Keycloak pod (kubectl exec). Needs the pods/exec permission in the Keycloak namespace."
+    preview: &preview "Keycloak has no dry run: --dry-run prints the command that WOULD run and changes nothing."
+    secret: &secret "The client secret is read from the Kubernetes Secret and sent to the pod on standard input. It never appears in output, in logs or on a command line."
+
+tpl:
+  client-json: |
+    {
+      "clientId": %{client|q},
+      "name": %{client|q},
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": %{f-public},
+      "bearerOnly": false,
+      "standardFlowEnabled": %{f-standard},
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": %{f-service},
+      "frontchannelLogout": true,
+      "rootUrl": %{root-url|q}, #?root-url
+      "redirectUris": [ #?redirect-uri
+        %{item|q}, #*redirect-uri
+        %{last-redirect|q} #?redirect-uri
+      ], #?redirect-uri
+      "redirectUris": [], #?!redirect-uri
+      "webOrigins": [ #?web-origin
+        %{item|q}, #*web-origin
+        %{last-origin|q} #?web-origin
+      ], #?web-origin
+      "webOrigins": [], #?!web-origin
+      "attributes": {
+        "pkce.code.challenge.method": "S256", #?pkce
+        "post.logout.redirect.uris": %{post-logout-uri|q}, #?post-logout-uri
+        "oauth2.device.authorization.grant.enabled": "false"
+      }
+    }
+  client-update: |
+    {
+      "%{k}": %{v|q}, #*set
+      "clientId": %{client|q}
+    }
+  redirect-update: |
+    {
+      "redirectUris": [
+        %{item|q}, #*redirect-uri
+        %{last-redirect|q}
+      ],
+      "webOrigins": [ #?web-origin
+        %{item|q}, #*web-origin
+        %{last-origin|q} #?web-origin
+      ], #?web-origin
+      "rootUrl": %{root-url|q}, #?root-url
+      "clientId": %{client|q}
+    }
+  mapper-audience: |
+    {
+      "name": %{name|q},
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "config": {
+        "included.client.audience": %{audience|q},
+        "access.token.claim": "true",
+        "id.token.claim": "false"
+      }
+    }
+  mapper-realm-roles: |
+    {
+      "name": %{name|q},
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-usermodel-realm-role-mapper",
+      "config": {
+        "claim.name": %{claim|q},
+        "jsonType.label": "String",
+        "multivalued": "true",
+        "access.token.claim": "true",
+        "id.token.claim": "true",
+        "userinfo.token.claim": "true"
+      }
+    }
+  mapper-groups: |
+    {
+      "name": %{name|q},
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-group-membership-mapper",
+      "config": {
+        "claim.name": %{claim|q},
+        "full.path": "false",
+        "access.token.claim": "true",
+        "id.token.claim": "true",
+        "userinfo.token.claim": "true"
+      }
+    }
+
+tasks:
+  create-keycloak-client-secret:
+    p: Generate a client secret and store it as a Kubernetes Secret in the Keycloak namespace and in the application's namespace.
+    a: [*client, "name|k8sname|Name of the Secret (default: CLIENT-oidc)", "app-namespace=@CFG:DEMO_NAMESPACE|label|Namespace of the application that uses the client", "value-file|file|File that holds the secret (default: generate one)", "generate=48|posint|Length of the generated secret", "keep-newline!|Store the file byte for byte (by default trailing line breaks are removed)", "force!|Replace the value of an existing Secret"]
+    op: change
+    concept: secret
+    b: |
+      default name = ${client}-oidc
+      set exists = ""
+      if ok kn get secret ${name} -o name
+        set exists = true
+      end
+      if exists and !force
+        note "Secret ${name} already exists in namespace ${NS}; its value is kept (client secrets are never replaced by accident)."
+      else
+        if value-file
+          set generate = ""
+        end
+        ensure "Create or update secret/${name} (client ID only; the secret follows)" secret generic ${name} --from-literal=client-id=${client}
+        if dry-run and !exists
+          note "PREVIEW: the client secret would then be stored in the new Secret (value hidden)."
+        else
+          secret-patch-file ${TMP}/client-secret.json client-secret
+          mutate "Store the client secret in secret/${name} (value hidden)" patch secret ${name} --type=merge --patch-file=${TMP}/client-secret.json
+        end
+      end
+      if dry-run and !exists
+        note "PREVIEW: secret/${name} would then be copied to namespace ${app-namespace}."
+      else
+        secret-copy ${name} ${NS} ${app-namespace}
+      end
+      if !dry-run
+        note "Next: install-keycloak-realm (or sync-keycloak-client-secret --client ${client}) tells Keycloak this secret."
+      end
+    ex: ["--client java-web-client --dry-run", "--client java-web-client", "--client java-service-client --app-namespace demo"]
+    noauto_ex: true
+    x: "A client secret is the password of an APPLICATION. Two parties must know it: Keycloak and the application. This script makes one, puts a copy into each party's safe (namespace) and shows it to nobody."
+    notes:
+      - "Keys of the Secret: client-id and client-secret. The toolkit's Helm charts read them (oidc.existingSecret)."
+      - "The value exists in two namespaces because Kubernetes Secrets cannot be shared across namespaces."
+      - "An existing Secret keeps its value unless --force is given; with --force use sync-keycloak-client-secret afterwards and restart the application."
+    rel: [install-keycloak-realm, sync-keycloak-client-secret, rotate-keycloak-client-secret, create-keycloak-client]
+
+  sync-keycloak-client-secret:
+    p: Tell Keycloak the client secret that is stored in the Kubernetes Secret (repair a mismatch without creating a new value).
+    a: [*realm, *client, "name|k8sname|Name of the Secret (default: CLIENT-oidc)"]
+    op: change
+    b: |
+      default name = ${client}-oidc
+      if !ok kn get secret ${name} -o name
+        fail 6 "Secret ${name} was not found in namespace ${NS}. Create it with create-keycloak-client-secret."
+      end
+      kc-secret ${NS} "" ${NS}/${name} client-secret set-client-secret ${realm} ${client}
+      if !dry-run
+        note "Keycloak now uses the secret from secret/${name}. Applications already holding the same value need no restart."
+      end
+    ex: ["--client java-web-client --dry-run", "--client java-web-client"]
+    noauto_ex: true
+    notes: [*exec, *secret, *preview, "Use it when sign-in fails with 'invalid_client' or 'unauthorized_client: Invalid client or Invalid client credentials' after a restore or a manual change."]
+    rel: [rotate-keycloak-client-secret, create-keycloak-client-secret, test-client-credentials, diagnose-keycloak]
+
+  rotate-keycloak-client-secret:
+    p: Replace a client's secret with a new random value - in the Kubernetes Secrets and in Keycloak together.
+    a: [*realm, *client, "name|k8sname|Name of the Secret (default: CLIENT-oidc)", "app-namespace=@CFG:DEMO_NAMESPACE|label|Namespace of the application that uses the client", "generate=48|posint|Length of the new secret"]
+    op: change
+    b: |
+      default name = ${client}-oidc
+      set value-file = ""
+      set keep-newline = ""
+      if !ok kn get secret ${name} -o name
+        fail 6 "Secret ${name} was not found in namespace ${NS}. Create it with create-keycloak-client-secret."
+      end
+      if !ok fn tk_kc ${NS} id clients ${realm} ${client}
+        fail 6 "Client ${client} was not found in realm ${realm}."
+      end
+      confirm "Rotating the secret of client ${client}: the application must be restarted afterwards, and until then its sign-ins fail."
+      secret-patch-file ${TMP}/client-secret.json client-secret
+      mutate "Store the NEW client secret in secret/${name} (value hidden)" patch secret ${name} --type=merge --patch-file=${TMP}/client-secret.json
+      kc-secret ${NS} "" ${NS}/${name} client-secret set-client-secret ${realm} ${client}
+      if !dry-run
+        secret-copy ${name} ${NS} ${app-namespace}
+        note "Rotated. Restart the application so that it reads the new secret: restart-java-application --namespace ${app-namespace} --name ${client}"
+        note "If a step above failed halfway, run sync-keycloak-client-secret --client ${client}: the Kubernetes Secret is the source of truth."
+      end
+    traits: [kube, ns, change, confirm]
+    ex: ["--client java-web-client --dry-run", "--client java-web-client --yes"]
+    noauto_ex: true
+    downtime: "From the rotation until the application has restarted, the application's sign-ins and token requests fail (invalid_client). Users who are already signed in are not affected until their session needs the client secret again."
+    x: "Rotating is changing the lock while people are inside: the old key stops working at once. Do it in a quiet moment, hand the new key to the application (restart) straight away."
+    notes: [*exec, *secret, "Order: Kubernetes Secret first, then Keycloak, then the copy in the application namespace. The Kubernetes Secret is the source of truth; sync-keycloak-client-secret repairs a half-finished rotation.", "Rotate after a suspected leak, when someone with access leaves, and on a schedule."]
+    rel: [sync-keycloak-client-secret, create-keycloak-client-secret, restart-java-application, test-client-credentials]
+
+  list-keycloak-clients:
+    p: List the clients of a realm with the sign-in flows they may use.
+    a: [*realm]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "CLIENT-ID,ENABLED,PUBLIC,CODE-FLOW,SERVICE-ACCOUNT,PASSWORD-GRANT,IMPLICIT" fn tk_kc_table ${NS} clientId,enabled,publicClient,standardFlowEnabled,serviceAccountsEnabled,directAccessGrantsEnabled,implicitFlowEnabled clients -r ${realm}
+    ex: ["", "--realm demorealm --output json"]
+    noauto_ex: true
+    notes: [*exec, "CODE-FLOW: users sign in through the browser (Authorization Code). SERVICE-ACCOUNT: the client may sign in as itself (Client Credentials). PASSWORD-GRANT and IMPLICIT should be false everywhere.", "Keycloak's own clients (account, admin-cli, broker, realm-management, security-admin-console) are listed too."]
+    rel: [describe-keycloak-client, create-keycloak-client, validate-keycloak-realm]
+
+  describe-keycloak-client:
+    p: Show one client in detail - flows, redirect URIs, web origins and mappers (never the secret).
+    a: [*realm, *client]
+    fmt: text
+    b: |
+      let cid = fn tk_kc ${NS} id clients ${realm} ${client}
+      print fn tk_kc ${NS} get clients/${cid} -r ${realm} --fields clientId,name,enabled,publicClient,bearerOnly,standardFlowEnabled,implicitFlowEnabled,directAccessGrantsEnabled,serviceAccountsEnabled,rootUrl,redirectUris,webOrigins,attributes,defaultClientScopes,optionalClientScopes
+      note ""
+      note "Protocol mappers:"
+      print fn tk_kc_table ${NS} name,protocolMapper clients/${cid}/protocol-mappers/models -r ${realm}
+    ex: ["--client java-web-client", "--realm demorealm --client java-api-server"]
+    noauto_ex: true
+    notes: [*exec, "The secret field is not requested. To check that Keycloak and the application agree on the secret, run test-client-credentials (for service clients) or sign in."]
+    rel: [list-keycloak-clients, update-keycloak-client, configure-keycloak-redirect-uri, create-keycloak-protocol-mapper]
+
+  create-keycloak-client:
+    p: Create a client of one of four safe types - web (code flow with PKCE), service (client credentials), api (resource server) or public (browser app with PKCE).
+    a:
+      - *realm
+      - *client
+      - "type+|enum:web,service,api,public|web: confidential, users sign in; service: signs in as itself; api: only checks tokens; public: browser or mobile app without a secret"
+      - "redirect-uri*|url|Exact address Keycloak may send users back to after sign-in (repeatable; web and public)"
+      - "web-origin*|url|Origin allowed to call Keycloak from browser code (repeatable)"
+      - "post-logout-uri|url|Address users may be sent to after sign-out"
+      - "root-url|url|Base address of the application"
+      - "secret-name|k8sname|Kubernetes Secret with the client secret (default: CLIENT-oidc; web and service)"
+    op: change
+    b: |
+      default secret-name = ${client}-oidc
+      set f-public = false
+      set f-standard = false
+      set f-service = false
+      set pkce = ""
+      set last-redirect = ""
+      set last-origin = ""
+      if type == web
+        set f-standard = true
+        set pkce = true
+      end
+      if type == public
+        set f-public = true
+        set f-standard = true
+        set pkce = true
+      end
+      if type == service
+        set f-service = true
+      end
+      if type == web or type == public
+        if !redirect-uri
+          fail 2 "A ${type} client needs at least one --redirect-uri (the exact address users return to after sign-in)."
+        end
+      else
+        if redirect-uri
+          fail 2 "A ${type} client never sends users to a sign-in page, so it has no redirect URI."
+        end
+      end
+      each redirect-uri
+        sh: case "$_i" in *'*'*) tk_die 2 "Wildcard redirect URIs are refused (${_i}). Give the exact address, for example https://app.demo.local/login/oauth2/code/keycloak" ;; esac
+        ps: if ($i.Contains('*')) { Stop-Tk 2 "Wildcard redirect URIs are refused ($i). Give the exact address, for example https://app.demo.local/login/oauth2/code/keycloak" }
+        set last-redirect = ${_}
+      end
+      each web-origin
+        sh: case "$_i" in *'*'*) tk_die 2 "Wildcard web origins are refused (${_i})." ;; esac
+        ps: if ($i.Contains('*')) { Stop-Tk 2 "Wildcard web origins are refused ($i)." }
+        set last-origin = ${_}
+      end
+      if ok fn tk_kc ${NS} id clients ${realm} ${client}
+        note "Client ${client} already exists in realm ${realm}. Nothing was changed (use update-keycloak-client or configure-keycloak-redirect-uri)."
+      else
+        if type == web or type == service
+          if !ok kn get secret ${secret-name} -o name
+            fail 6 "Secret ${secret-name} is missing in namespace ${NS}. Run create-keycloak-client-secret --client ${client} first: the client secret comes from there."
+          end
+        end
+        render-to ${TMP}/client.json @client-json
+        kc-file ${NS} ${TMP}/client.json create clients -r ${realm} -f -
+        if type == web or type == service
+          kc-secret ${NS} "" ${NS}/${secret-name} client-secret set-client-secret ${realm} ${client}
+        end
+        if !dry-run
+          note "Client ${client} (${type}) was created in realm ${realm}."
+        end
+      end
+    ex:
+      - "--client shop-web --type web --redirect-uri https://shop.demo.local/login/oauth2/code/keycloak --web-origin https://shop.demo.local --dry-run"
+      - "--client shop-batch --type service"
+      - "--client shop-api --type api"
+    noauto_ex: true
+    x: "Registering a client is registering an application at the ID office: what it is called, whether it has its own password (secret), and to which address the office may send people back after checking them."
+    notes:
+      - *exec
+      - *preview
+      - "web: Authorization Code flow with PKCE (S256) and a client secret. public: the same flow without a secret, for code that runs in the browser. service: Client Credentials - the application signs in as itself. api: a resource server that only validates tokens and never asks for one."
+      - "Never enabled here: the password grant (the application would see users' passwords) and the implicit flow (tokens in the address bar)."
+      - "The redirect URI must match EXACTLY what the application sends; Spring Security uses BASE-URL/login/oauth2/code/REGISTRATION-ID."
+      - *secret
+    rel: [create-keycloak-client-secret, list-keycloak-clients, describe-keycloak-client, configure-keycloak-audience, configure-keycloak-redirect-uri]
+
+  update-keycloak-client:
+    p: Change simple settings of a client, given as NAME=VALUE pairs.
+    a: [*realm, *client, "set+*|kv|Setting to change as NAME=VALUE, for example enabled=false (repeatable)", "allow-password-grant!|Permit directAccessGrantsEnabled=true (not recommended)"]
+    op: change
+    b: |
+      each set
+        if _k == secret
+          fail 2 "Do not set the secret here: it would appear on a command line. Use rotate-keycloak-client-secret or sync-keycloak-client-secret."
+        end
+        if _k == implicitFlowEnabled and _v == true
+          fail 2 "The implicit flow puts tokens into the browser address bar and is refused by this toolkit."
+        end
+        if _k == directAccessGrantsEnabled and _v == true
+          if !allow-password-grant
+            fail 2 "directAccessGrantsEnabled=true lets the application collect users' passwords (deprecated password grant). Pass --allow-password-grant if you really need it for a legacy test."
+          end
+          warn "Enabling the password grant for client ${client}. Applications then handle users' passwords directly."
+        end
+      end
+      let cid = fn tk_kc ${NS} id clients ${realm} ${client}
+      render-to ${TMP}/client-update.json @client-update
+      kc-file ${NS} ${TMP}/client-update.json update clients/${cid} -r ${realm} -m -f -
+    ex: ["--client java-web-client --set enabled=false --dry-run", "--client java-web-client --set 'description=Demonstration web application'"]
+    noauto_ex: true
+    notes: [*exec, *preview, "Only simple text, number and true/false settings. Lists (redirect URIs) have their own script: configure-keycloak-redirect-uri.", "A client managed by the realm chart is set back to the chart's values by the next upgrade-keycloak-realm."]
+    rel: [describe-keycloak-client, configure-keycloak-redirect-uri, rotate-keycloak-client-secret]
+
+  configure-keycloak-redirect-uri:
+    p: Replace the redirect URIs (and optionally web origins and root URL) of a client.
+    a: [*realm, *client, "redirect-uri+*|url|Exact address users may be sent back to (repeatable); replaces the current list", "web-origin*|url|Allowed browser origin (repeatable); replaces the current list", "root-url|url|Base address of the application"]
+    op: change
+    b: |
+      set last-redirect = ""
+      set last-origin = ""
+      each redirect-uri
+        sh: case "$_i" in *'*'*) tk_die 2 "Wildcard redirect URIs are refused (${_i}). Give the exact address." ;; http://localhost*|http://127.0.0.1*|https://*) ;; *) tk_die 2 "Redirect URIs must use https (plain http is only accepted for localhost): ${_i}" ;; esac
+        ps: if ($i.Contains('*')) { Stop-Tk 2 "Wildcard redirect URIs are refused ($i). Give the exact address." }; if (-not ($i.StartsWith('https://') -or $i.StartsWith('http://localhost') -or $i.StartsWith('http://127.0.0.1'))) { Stop-Tk 2 "Redirect URIs must use https (plain http is only accepted for localhost): $i" }
+        set last-redirect = ${_}
+      end
+      each web-origin
+        sh: case "$_i" in *'*'*) tk_die 2 "Wildcard web origins are refused (${_i})." ;; esac
+        ps: if ($i.Contains('*')) { Stop-Tk 2 "Wildcard web origins are refused ($i)." }
+        set last-origin = ${_}
+      end
+      let cid = fn tk_kc ${NS} id clients ${realm} ${client}
+      render-to ${TMP}/redirect-update.json @redirect-update
+      kc-file ${NS} ${TMP}/redirect-update.json update clients/${cid} -r ${realm} -m -f -
+      if !dry-run
+        note "Redirect URIs of client ${client} were replaced."
+      end
+    ex:
+      - "--client java-web-client --redirect-uri https://app.demo.local/login/oauth2/code/keycloak --web-origin https://app.demo.local --dry-run"
+      - "--client java-web-client --redirect-uri https://app.example.com/login/oauth2/code/keycloak --root-url https://app.example.com"
+    noauto_ex: true
+    x: "The redirect URI is the return address on the envelope with the login result. If anyone could write any return address, a thief could have your login code sent to himself. That is why the address must be registered exactly, and why wildcards are refused."
+    notes: [*exec, *preview, "The error 'Invalid parameter: redirect_uri' on the sign-in page means the application sent an address that is not in this list - compare scheme, host, port and path character by character.", "Host-based routing gives each application ONE redirect URI. With path-based routing the path prefix is part of it."]
+    rel: [describe-keycloak-client, create-keycloak-client, check-oidc-redirect, diagnose-keycloak]
+
+  create-keycloak-client-scope:
+    p: Create a client scope - a named bundle of claims that clients can request.
+    a: [*realm, "scope+|name|Name of the scope", "description|str|What the scope adds to tokens"]
+    op: change
+    b: |
+      if ok fn tk_kc ${NS} id client-scopes ${realm} ${scope}
+        note "Client scope ${scope} already exists in realm ${realm}. Nothing was changed."
+      else
+        if description
+          kc-run ${NS} create client-scopes -r ${realm} -s name=${scope} -s protocol=openid-connect -s "description=${description}"
+        else
+          kc-run ${NS} create client-scopes -r ${realm} -s name=${scope} -s protocol=openid-connect
+        end
+      end
+    ex: ["--scope orders.read --description 'Read access to orders' --dry-run", "--scope orders.read --description 'Read access to orders'"]
+    noauto_ex: true
+    x: "A scope is a tick box on the pass application: 'may I also have the reading-room stamp?'. The application asks for scopes, Keycloak decides which ones it grants, and the API checks which ones the token carries."
+    notes: [*exec, *preview, "The new scope is not attached to any client yet: add it as a default or optional scope of a client in the administration console, or in your realm values file."]
+    rel: [create-keycloak-protocol-mapper, describe-keycloak-client, configure-keycloak-audience]
+
+  create-keycloak-protocol-mapper:
+    p: Add a protocol mapper to a client - a rule that writes a claim into its tokens (audience, realm roles or groups).
+    a: [*realm, *client, "type+|enum:audience,realm-roles,groups|What the mapper adds", "name|name|Name of the mapper (default: derived from the type)", "audience|name|audience: the client ID to add to the aud claim", "claim|str|realm-roles and groups: name of the claim (defaults: roles, groups)"]
+    op: change
+    b: |
+      if type == audience
+        require audience
+        default name = audience-${audience}
+        set tplname = mapper-audience
+      end
+      if type == realm-roles
+        default claim = roles
+        default name = realm-roles-${claim}
+        set tplname = mapper-realm-roles
+      end
+      if type == groups
+        default claim = groups
+        default name = groups-${claim}
+        set tplname = mapper-groups
+      end
+      let cid = fn tk_kc ${NS} id clients ${realm} ${client}
+      let? have = grep '^${name}$' fn tk_kc_table ${NS} name clients/${cid}/protocol-mappers/models -r ${realm}
+      if have
+        note "Mapper ${name} already exists on client ${client}. Nothing was changed."
+      else
+        if type == audience
+          render-to ${TMP}/mapper.json @mapper-audience
+        end
+        if type == realm-roles
+          render-to ${TMP}/mapper.json @mapper-realm-roles
+        end
+        if type == groups
+          render-to ${TMP}/mapper.json @mapper-groups
+        end
+        kc-file ${NS} ${TMP}/mapper.json create clients/${cid}/protocol-mappers/models -r ${realm} -f -
+        if !dry-run
+          note "Mapper ${name} was added to client ${client}. It applies to tokens issued from now on."
+        end
+      end
+    ex:
+      - "--client java-web-client --type audience --audience java-api-server --dry-run"
+      - "--client java-web-client --type realm-roles --claim roles"
+      - "--client java-web-client --type groups"
+    noauto_ex: true
+    x: "A mapper is a stamp rule at the ID office: 'on every pass for this application, also print the holder's departments'. Without the rule the information exists in Keycloak but never reaches the token."
+    notes:
+      - *exec
+      - *preview
+      - "audience: adds a client ID to the aud claim, so that an API can check the token was meant for it."
+      - "realm-roles: writes the user's realm roles as a flat list claim (default name 'roles'). Spring Security and Istio rules in this toolkit read that claim. Keycloak's own nested claim realm_access.roles exists as well."
+      - "groups: writes the names of the user's groups (without the leading slash) as the claim 'groups'."
+    rel: [configure-keycloak-audience, describe-keycloak-client, decode-jwt, allow-jwt-role]
+
+  configure-keycloak-audience:
+    p: Make a client's tokens name an API as their audience (adds an audience mapper).
+    a: [*realm, *client, "audience+|name|Client ID of the API the tokens are meant for"]
+    op: change
+    b: |
+      set name = audience-${audience}
+      let cid = fn tk_kc ${NS} id clients ${realm} ${client}
+      if !ok fn tk_kc ${NS} id clients ${realm} ${audience}
+        warn "No client named ${audience} exists in realm ${realm}. The audience is added anyway, but check the spelling: APIs compare it exactly."
+      end
+      let? have = grep '^${name}$' fn tk_kc_table ${NS} name clients/${cid}/protocol-mappers/models -r ${realm}
+      if have
+        note "Client ${client} already adds the audience ${audience}. Nothing was changed."
+      else
+        render-to ${TMP}/mapper.json @mapper-audience
+        kc-file ${NS} ${TMP}/mapper.json create clients/${cid}/protocol-mappers/models -r ${realm} -f -
+        if !dry-run
+          note "Tokens issued to ${client} will now contain aud: ${audience}. Verify with get-access-token and decode-jwt."
+        end
+      end
+    ex: ["--client java-web-client --audience java-api-server --dry-run", "--client java-service-client --audience java-api-server"]
+    noauto_ex: true
+    x: "The audience is the 'valid for' line on a ticket. A cinema ticket does not open the swimming pool even though the same company sells both. An API that checks the audience refuses tokens that were issued for some other API."
+    notes: [*exec, *preview, "Without an audience mapper Keycloak sets aud to 'account' only, and an API that validates the audience answers 401.", "The API side: Spring (APP_OIDC_AUDIENCE in this toolkit) and Istio RequestAuthentication (--audience) must expect the same value."]
+    rel: [create-keycloak-protocol-mapper, create-request-authentication, decode-jwt, diagnose-jwt]

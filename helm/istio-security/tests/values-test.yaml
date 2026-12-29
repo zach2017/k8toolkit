@@ -1,0 +1,10 @@
+stages:
+  mtls: true
+  jwt: true
+  authorization: true
+  defaultDeny: true
+mtls:
+  exceptions:
+    - name: keycloak-http
+      labels: {app.kubernetes.io/name: keycloak}
+      portLevelMtls: {"8080": PERMISSIVE}

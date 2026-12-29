@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2016
+# =============================================================================
+# run-basic-demo.sh - Run the smallest demonstration - check the cluster, create the namespace and deploy the public home page.
+#
+# Category  : 46-demos (Demonstrations)
+# Operation : CHANGE (modifies resources)
+# Help      : ./run-basic-demo.sh --help
+#
+# Generated from registry/46-demos.yaml by tools/generate.py.
+# To change this script, edit the registry entry (or the shared library in
+# lib/bash) and run tools/generate.py again.
+# =============================================================================
+TK_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../lib/bash/tk.sh
+. "${TK_SCRIPT_DIR}/../../lib/bash/tk.sh"
+
+TK_NAME='run-basic-demo'
+TK_PURPOSE='Run the smallest demonstration - check the cluster, create the namespace and deploy the public home page.'
+TK_DEPS='kubectl'
+IFS= read -r -d '' TK_HELP <<'TK_HELP_EOF' || true
+============================================================
+KUBERNETES PLATFORM TOOLKIT
+============================================================
+
+SCRIPT
+  run-basic-demo  (version 1.0.0, category 46-demos)
+
+PURPOSE
+  Run the smallest demonstration - check the cluster, create the namespace
+  and deploy the public home page.
+
+SIMPLE EXPLANATION
+  The smallest possible shop: one counter, one sign above the door. If this
+  works, the building (the cluster), the delivery of goods (images) and the
+  shop window (the Service) are all in order. Everything else builds on it.
+
+WHEN TO USE
+  - You want the whole flow, not a single task.
+
+USAGE
+  Linux/macOS   ./run-basic-demo.sh [OPTIONS]
+  Windows       run-basic-demo.bat [OPTIONS]
+  PowerShell    .\run-basic-demo.ps1 [OPTIONS]
+
+REQUIRED ARGUMENTS
+  (none)
+
+OPTIONAL ARGUMENTS
+  --tag VALUE           Image tag of the Java applications [default: 1.0.0]
+  --build-mode VALUE    Where the applications are compiled: inside Docker
+                        (needs only Docker) or on this computer (needs a JDK
+                        25) [default: docker]
+  --skip-build          Do not build images (they exist already with this
+                        tag)
+  --registry VALUE      Container registry to push to, for example
+                        myregistry (Azure) or registry.example.com. Without
+                        it images are loaded into Kind or used locally
+                        [default: profile AZURE_CONTAINER_REGISTRY]
+  --start-at VALUE      Begin at this step id
+  --stop-after VALUE    Stop after this step id
+  --skip VALUE          Comma-separated step ids to skip
+  --resume              Skip steps that already completed
+  --namespace VALUE     Namespace of the component (default: profile value
+                        DEMO_NAMESPACE)
+  --dry-run             Preview the change without applying it
+  --yes                 Confirm an authorized change without prompting
+  --context VALUE       Kubernetes context (default: profile value, else the
+                        current context)
+  --kubeconfig VALUE    Path to a kubeconfig file
+  --help, -h, /?        Show this help and exit
+  --version             Show the script version and exit
+  --examples            Show usage examples and exit
+  --explain             Explain what the script does and exit
+  --profile VALUE       Configuration profile (kind, aks, generic, ...)
+  --verbose             Show additional details
+  --debug               Show diagnostic information (commands that run)
+  --no-color            Disable terminal colors
+  --non-interactive     Never prompt; fail instead of asking
+
+EXAMPLES
+  Linux/macOS
+    ./run-basic-demo.sh --namespace demo --profile kind --dry-run
+    ./run-basic-demo.sh --namespace demo --profile kind
+    ./run-basic-demo.sh --namespace demo --profile aks --registry myregistry
+  Windows
+    run-basic-demo.bat --namespace demo --profile kind --dry-run
+    run-basic-demo.bat --namespace demo --profile kind
+    run-basic-demo.bat --namespace demo --profile aks --registry myregistry
+
+EXPECTED OUTPUT
+  A banner on standard error that names the action, context, cluster and
+  namespace.
+  Then the tool output and a "Done:" line, or the dry-run result when
+  --dry-run is used.
+
+WHAT IT RUNS
+  step prerequisites: check-prerequisites --for core
+  step context: check-cluster-connectivity
+  step cluster: get-cluster-info
+  step namespace: create-namespace --namespace <ns>
+  step build-home: build-java-docker-image --name java-home --tag <tag> --build-mode <build-mode>
+  step push-home: push-java-docker-image --name java-home --tag <tag>
+  step load-home: load-java-image-kind --name java-home --tag <tag>
+  step deploy-home: deploy-java-home --namespace <ns> --tag <tag>
+  step status: get-java-application-status --namespace <ns> --name java-home
+
+SAFETY
+  CHANGE operation. It modifies resources in the target cluster or system.
+  Changes cluster resources: yes.
+  Possible downtime: none.
+  Administrator permissions: not required.
+  Stopped by an error? Fix it and run the same command with --resume.
+  --start-at ID, --stop-after ID and --skip ID,ID choose steps; the step IDs
+  are shown in square brackets.
+  --dry-run passes through every step: nothing is changed.
+  With build mode 'host' build-java-application must have produced the jar
+  first (the image is then made from it).
+
+REQUIRED DEPENDENCIES
+  kubectl
+
+REQUIRED PERMISSIONS
+  The permissions needed by the commands under WHAT IT RUNS.
+
+COMMON ERRORS
+  - Invalid arguments (exit 2): an option is missing, unknown or has a bad
+    value.
+  - Missing prerequisite (exit 3): kubectl not found on PATH.
+  - Cluster unavailable (exit 4): the API server did not answer or the
+    kubeconfig is wrong.
+  - Permission denied (exit 5): your account lacks a permission listed
+    above.
+
+TROUBLESHOOTING
+  - Add --debug to print every command before it runs.
+  - Run check-cluster-access to test the connection, and
+    check-user-permission for RBAC.
+  - Pass --context and --namespace explicitly to be sure you are looking at
+    the right place.
+  - Use --dry-run first to preview the change.
+
+RELATED SCRIPTS
+  run-complete-demo, run-istio-demo, cleanup-demo, deploy-java-home,
+  get-deployment-inventory
+
+EXIT CODES
+  0   Success
+  1   General error
+  2   Invalid arguments
+  3   Missing prerequisite
+  4   Cluster unavailable
+  5   Permission denied
+  6   Resource missing
+  7   Timeout
+  8   Validation failure
+  9   Deployment failure
+  10  Authentication failure
+  11  Network failure
+  12  TLS or certificate failure
+  13  Helm failure
+  14  Configuration failure
+  15  Health check failure
+  16  Unsupported operation
+  17  Resource conflict
+  18  User cancellation
+  19  Partial success
+  20  Warning promoted to failure
+  130 Interrupted with Ctrl+C
+
+DOCUMENTATION
+  docs/45-Hands-On-Labs.md
+  https://kubernetes.io/docs/concepts/overview/
+  https://istio.io/latest/docs/setup/getting-started/
+  https://www.keycloak.org/getting-started/getting-started-kube
+============================================================
+TK_HELP_EOF
+
+tk_begin
+tk_arg tag value '1.0.0' 'name' 0 'Image tag of the Java applications'
+tk_arg build-mode value 'docker' 'enum:docker,host' 0 'Where the applications are compiled: inside Docker (needs only Docker) or on this computer (needs a JDK 25)'
+tk_arg skip-build flag '' '' 0 'Do not build images (they exist already with this tag)'
+tk_arg registry value '@CFG:AZURE_CONTAINER_REGISTRY' 'str' 0 'Container registry to push to, for example myregistry (Azure) or registry.example.com. Without it images are loaded into Kind or used locally'
+tk_arg start-at value '' 'name' 0 'Begin at this step id'
+tk_arg stop-after value '' 'name' 0 'Stop after this step id'
+tk_arg skip value '' 'str' 0 'Comma-separated step ids to skip'
+tk_arg resume flag '' '' 0 'Skip steps that already completed'
+tk_arg namespace value '@CFG:DEMO_NAMESPACE' 'label' 0 'Namespace of the component (default: profile value DEMO_NAMESPACE)'
+tk_arg dry-run flag '' '' 0 'Preview the change without applying it'
+tk_arg yes flag '' '' 0 'Confirm an authorized change without prompting'
+tk_arg context value '@CFG:KUBE_CONTEXT' 'ctx' 0 'Kubernetes context (default: profile value, else the current context)'
+tk_arg kubeconfig value '' 'file' 0 'Path to a kubeconfig file'
+tk_parse "$@"
+
+main() {
+  OPT_PLAT="$(tk_value 'CFG.PLATFORM')"
+  if [ -n "${OPT_REGISTRY:-}" ]; then case "$OPT_REGISTRY" in *.*|*:*) TK_REGISTRY_HOST="$OPT_REGISTRY" ;; *) TK_REGISTRY_HOST="${OPT_REGISTRY}.azurecr.io" ;; esac; export TK_REGISTRY_HOST; fi
+  tk_steps_begin basic
+  tk_step prerequisites 'Check the tools on this computer' check-prerequisites --for core
+  tk_step context 'Check the connection to the cluster' check-cluster-connectivity
+  tk_step cluster 'Show the target cluster' get-cluster-info
+  tk_step namespace "Create the namespace $(tk_value 'NS')" create-namespace --namespace "$(tk_value 'NS')"
+  if [ -z "${OPT_SKIP_BUILD}" ]; then
+    tk_step build-home 'Build the image of java-home' build-java-docker-image --name java-home --tag "${OPT_TAG}" --build-mode "${OPT_BUILD_MODE}"
+    if [ -n "${OPT_REGISTRY}" ]; then
+      tk_step push-home 'Push the image of java-home' push-java-docker-image --name java-home --tag "${OPT_TAG}"
+    elif [ "${OPT_PLAT}" = kind ]; then
+      tk_step load-home 'Load the image into Kind' load-java-image-kind --name java-home --tag "${OPT_TAG}"
+    fi
+  fi
+  tk_step deploy-home 'Deploy java-home' deploy-java-home --namespace "$(tk_value 'NS')" --tag "${OPT_TAG}"
+  tk_step status 'Check the application' get-java-application-status --namespace "$(tk_value 'NS')" --name java-home
+  tk_steps_end
+  if [ -z "${OPT_DRY_RUN}" ]; then
+    tk_note "The home page runs as Service java-home in namespace $(tk_value 'NS'). Look at it: port-forward-service --namespace $(tk_value 'NS') --name java-home --port 8080, then open http://localhost:8080"
+    tk_note 'Next: run-istio-demo (gateway and HTTPS), or run-complete-demo for everything.'
+  fi
+}
+
+tk_run main

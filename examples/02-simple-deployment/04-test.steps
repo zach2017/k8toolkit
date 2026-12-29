@@ -1,0 +1,14 @@
+# example: 02-simple-deployment
+# step: 04-test
+# title: Test
+# about: Exercises the example "a first deployment and service" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+scale-deployment {NS} --name hello-web --replicas 2 --wait
+get-deployment-replicas {NS} --name hello-web
+restart-deployment {NS} --name hello-web --wait
+get-deployment-history {NS} --name hello-web

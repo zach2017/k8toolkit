@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Air-Gapped Installation - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="air-gapped-installation">Air-Gapped Installation</h1>
+<blockquote>
+<p>Install the platform where there is no internet: list, download,
+seal, carry in, verify, mirror, install.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>An air-gapped network has no connection to the internet. Nothing can
+be downloaded during the installation, so everything must be brought in
+beforehand: charts, container images, tools and Java libraries.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Many organisations keep important systems away from the internet on
+purpose. There, an installation that quietly reaches for a public
+registry fails - or worse, tells you about a hole in the wall.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><strong>Outside</strong>, on a computer with internet access, you
+list what is needed (from the same pinned versions the installation
+uses), download it and seal it into a bundle with checksums.
+<strong>Inside</strong>, you check the seal, load the images into the
+internal registry, and point the toolkit at internal sources.</p>
+<p>With the <code>airgap</code> profile the install scripts take charts
+from a folder or an internal registry and images from REGISTRY_HOST.
+<code>install-offline-components</code> refuses to say "ready" while a
+source is missing, so that nothing falls back to a public address
+unnoticed.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>An air-gapped cluster is like a school on an island: every book it
+needs must be shipped in advance.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Air-gapped deployment</strong></p>
+<figure><img src="img/airgap-deployment.png" alt="Diagram: Air-gapped deployment"><figcaption>Air-gapped deployment</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Outside: <code>helm</code>, Docker, internet access.</li>
+<li>Inside: <code>kubectl</code>, <code>helm</code>, Docker (to load and
+push images), an internal registry.</li>
+<li>A trusted way to carry files in.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Outside: <code>list-required-charts</code>,
+<code>list-required-images</code>,
+<code>list-required-tools</code>.</li>
+<li>Outside: <code>generate-offline-bundle</code> (with
+<code>--dry-run</code> first).</li>
+<li>Carry the bundle and the toolkit inside.</li>
+<li>Inside: <code>validate-offline-bundle</code>.</li>
+<li>Inside: <code>import-image-archives</code>, then
+<code>mirror-container-images</code> and
+<code>mirror-helm-charts</code>.</li>
+<li>Inside: <code>rewrite-image-references</code>, and copy its lines
+into <code>config/airgap.env</code>.</li>
+<li>Inside: <code>check-internal-registry</code>,
+<code>check-internal-repositories</code>,
+<code>install-offline-components</code>.</li>
+<li>Install as usual with <code>--profile airgap</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>REGISTRY_HOST</code></td>
+<td><code>(empty)</code></td>
+<td>Internal registry (and path) for all images.</td>
+</tr>
+<tr class="even">
+<td><code>AIRGAP_CHART_DIR</code></td>
+<td><code>(empty)</code></td>
+<td>Folder with chart archives.</td>
+</tr>
+<tr class="odd">
+<td><code>INTERNAL_HELM_OCI</code></td>
+<td><code>(empty)</code></td>
+<td>Internal OCI registry for charts.</td>
+</tr>
+<tr class="even">
+<td><code>INTERNAL_HELM_REPO_URL</code></td>
+<td><code>(empty)</code></td>
+<td>Internal chart repository.</td>
+</tr>
+<tr class="odd">
+<td><code>INTERNAL_MAVEN_REPO_URL</code></td>
+<td><code>(empty)</code></td>
+<td>Internal Maven repository for the Java builds.</td>
+</tr>
+<tr class="even">
+<td><code>HTTP_PROXY_URL</code></td>
+<td><code>(empty)</code></td>
+<td>HTTP proxy, if one must be used.</td>
+</tr>
+<tr class="odd">
+<td><code>NO_PROXY_LIST</code></td>
+<td><code>(empty)</code></td>
+<td>Names that must not go through the proxy.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>List the Helm charts (name, version, repository) that an
+installation needs</td>
+<td><code>./scripts/47-airgap/list-required-charts.sh</code></td>
+<td><code>scripts\47-airgap\list-required-charts.bat</code></td>
+</tr>
+<tr class="even">
+<td>List the container images an installation needs - the pinned ones
+and, with --chart-dir, the images inside downloaded charts</td>
+<td><code>./scripts/47-airgap/list-required-images.sh</code></td>
+<td><code>scripts\47-airgap\list-required-images.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List the command-line tools and versions that must be available
+inside the restricted network</td>
+<td><code>./scripts/47-airgap/list-required-tools.sh</code></td>
+<td><code>scripts\47-airgap\list-required-tools.bat</code></td>
+</tr>
+<tr class="even">
+<td>Build a complete offline bundle - charts, image archives, the
+version list and checksums (run where the internet is reachable)</td>
+<td><code>./scripts/47-airgap/generate-offline-bundle.sh --dry-run</code></td>
+<td><code>scripts\47-airgap\generate-offline-bundle.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Check an offline bundle after transport - every file against its
+checksum, and that all pinned charts are there</td>
+<td><code>./scripts/47-airgap/validate-offline-bundle.sh</code></td>
+<td><code>scripts\47-airgap\validate-offline-bundle.bat</code></td>
+</tr>
+<tr class="even">
+<td>Load image archives (.tar files) into this computer's Docker - the
+first step inside the restricted network</td>
+<td><code>./scripts/47-airgap/import-image-archives.sh --dry-run</code></td>
+<td><code>scripts\47-airgap\import-image-archives.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Copy every pinned container image into the internal registry (pull,
+tag, push)</td>
+<td><code>./scripts/47-airgap/mirror-container-images.sh --registry registry.internal.example.com/mirror --dry-run</code></td>
+<td><code>scripts\47-airgap\mirror-container-images.bat --registry registry.internal.example.com/mirror --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Push downloaded chart archives to an internal OCI registry</td>
+<td><code>./scripts/47-airgap/mirror-helm-charts.sh --target oci://registry.internal.example.com/charts --dry-run</code></td>
+<td><code>scripts\47-airgap\mirror-helm-charts.bat --target oci://registry.internal.example.com/charts --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Write the settings that make the toolkit use mirrored images - a
+table from public name to internal name and a profile snippet</td>
+<td><code>./scripts/47-airgap/rewrite-image-references.sh --registry registry.internal.example.com/mirror</code></td>
+<td><code>scripts\47-airgap\rewrite-image-references.bat --registry registry.internal.example.com/mirror</code></td>
+</tr>
+<tr class="even">
+<td>Check that an internal registry is configured, that the toolkit's
+own test images point at it, and - optionally - that this computer can
+pull from it</td>
+<td><code>./scripts/47-airgap/check-internal-registry.sh --profile airgap</code></td>
+<td><code>scripts\47-airgap\check-internal-registry.bat --profile airgap</code></td>
+</tr>
+<tr class="odd">
+<td>Check that charts and Java libraries come from internal sources -
+settings, files on disk and reachability</td>
+<td><code>./scripts/47-airgap/check-internal-repositories.sh --profile airgap</code></td>
+<td><code>scripts\47-airgap\check-internal-repositories.bat --profile airgap</code></td>
+</tr>
+<tr class="even">
+<td>Check that everything is ready for an offline installation, then
+show the installation commands in order (the normal install scripts do
+the work)</td>
+<td><code>./scripts/47-airgap/install-offline-components.sh --profile airgap</code></td>
+<td><code>scripts\47-airgap\install-offline-components.bat --profile airgap</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="list-required-charts"><code>list-required-charts</code></h3>
+<p>List the Helm charts (name, version, repository) that an installation
+needs.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script lists the offline artifacts that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/list-required-charts.sh --output csv --output-file ./output/required-charts.csv</code></li>
+</ul>
+<h3 id="list-required-images"><code>list-required-images</code></h3>
+<p>List the container images an installation needs - the pinned ones
+and, with --chart-dir, the images inside downloaded charts.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script lists the offline artifacts that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/list-required-images.sh --output csv --output-file ./output/required-images.csv</code></li>
+</ul>
+<h3 id="list-required-tools"><code>list-required-tools</code></h3>
+<p>List the command-line tools and versions that must be available
+inside the restricted network.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script lists the offline artifacts that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: get-tool-versions</code></li>
+</ul></li>
+</ul>
+<h3
+id="generate-offline-bundle"><code>generate-offline-bundle</code></h3>
+<p>Build a complete offline bundle - charts, image archives, the version
+list and checksums (run where the internet is reachable).</p>
+<p>Packing for an expedition to a place without shops: you write the
+list at home, pack everything, tick it off, and seal the boxes. At the
+destination you first check the seals - then you unpack.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: download-required-charts --output-dir &lt;output-dir&gt;/charts</code></li>
+<li><code>toolkit script: download-required-images</code></li>
+<li><code>toolkit script: export-image-archives --output-dir &lt;output-dir&gt;/images</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/generate-offline-bundle.sh</code></li>
+</ul>
+<h3
+id="validate-offline-bundle"><code>validate-offline-bundle</code></h3>
+<p>Check an offline bundle after transport - every file against its
+checksum, and that all pinned charts are there.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script checks the offline artifacts against the rules before anything is
+applied.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/validate-offline-bundle.sh --bundle-dir /media/usb/offline-bundle</code></li>
+</ul>
+<h3 id="import-image-archives"><code>import-image-archives</code></h3>
+<p>Load image archives (.tar files) into this computer's Docker - the
+first step inside the restricted network.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script loads saved offline artifacts into the target system.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/import-image-archives.sh</code></li>
+</ul>
+<h3
+id="mirror-container-images"><code>mirror-container-images</code></h3>
+<p>Copy every pinned container image into the internal registry (pull,
+tag, push).</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script copies the offline artifacts into your own registry or
+repository.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/mirror-container-images.sh --registry registry.internal.example.com/mirror</code></li>
+</ul>
+<h3 id="mirror-helm-charts"><code>mirror-helm-charts</code></h3>
+<p>Push downloaded chart archives to an internal OCI registry.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script copies the offline artifacts into your own registry or
+repository.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/mirror-helm-charts.sh --target oci://registry.internal.example.com/charts</code></li>
+</ul>
+<h3
+id="rewrite-image-references"><code>rewrite-image-references</code></h3>
+<p>Write the settings that make the toolkit use mirrored images - a
+table from public name to internal name and a profile snippet.</p>
+<p>After moving house every address in your address book is wrong. This
+script writes the new address book: for every public image name, the
+name under which it now lives in your own registry.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/rewrite-image-references.sh --registry registry.internal.example.com/mirror --output-dir ./output/airgap --force</code></li>
+</ul>
+<h3
+id="check-internal-registry"><code>check-internal-registry</code></h3>
+<p>Check that an internal registry is configured, that the toolkit's own
+test images point at it, and - optionally - that this computer can pull
+from it.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script inspects the offline artifacts and tells you PASS or FAIL for
+each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker pull --quiet &lt;test-image&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/check-internal-registry.sh --registry registry.internal.example.com/mirror --test-image registry.internal.example.com/mirror/curlimages/curl:8.24.0</code></li>
+</ul>
+<h3
+id="check-internal-repositories"><code>check-internal-repositories</code></h3>
+<p>Check that charts and Java libraries come from internal sources -
+settings, files on disk and reachability.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script inspects the offline artifacts and tells you PASS or FAIL for
+each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>curl --silent --output &lt;devnull&gt; --max-time 15 --write-out %{http_code} &lt;maven&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/check-internal-repositories.sh --profile airgap --output json</code></li>
+</ul>
+<h3
+id="install-offline-components"><code>install-offline-components</code></h3>
+<p>Check that everything is ready for an offline installation, then show
+the installation commands in order (the normal install scripts do the
+work).</p>
+<p>Before a ship leaves the harbour the captain walks the checklist:
+fuel, water, charts. Only when every box is ticked does the ship sail.
+This script is that walk - the sailing itself is done by the normal
+install scripts.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: validate-offline-bundle --bundle-dir &lt;bundle-dir&gt;</code></li>
+<li><code>toolkit script: check-internal-repositories</code></li>
+<li><code>toolkit script: check-internal-registry</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/install-offline-components.sh --profile airgap --bundle-dir ./offline-bundle</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>list-required-charts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>list-required-images</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>list-required-tools</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>generate-offline-bundle</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>validate-offline-bundle</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>import-image-archives</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>mirror-container-images</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>mirror-helm-charts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>rewrite-image-references</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>check-internal-registry</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-internal-repositories</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>install-offline-components</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/47-airgap/validate-offline-bundle.sh</code> - Check
+an offline bundle after transport - every file against its checksum, and
+that all pinned charts are there.</li>
+<li><code>./scripts/47-airgap/check-internal-registry.sh --profile airgap</code>
+- Check that an internal registry is configured, that the toolkit's own
+test images point at it, and - optionally - that this computer can pull
+from it.</li>
+<li><code>./scripts/47-airgap/check-internal-repositories.sh --profile airgap</code>
+- Check that charts and Java libraries come from internal sources -
+settings, files on disk and reachability.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Forgetting the images inside third-party charts.</td>
+<td>Run <code>list-required-images</code> with <code>--chart-dir</code>
+after downloading the charts.</td>
+</tr>
+<tr class="even">
+<td>Images for the wrong processor type.</td>
+<td>The bundle is built for the processor of the computer that made it.
+Build it on a matching machine.</td>
+</tr>
+<tr class="odd">
+<td>Skipping the checksum check.</td>
+<td>A damaged archive fails in the middle of an installation.
+<code>import-image-archives</code> checks first and loads nothing if a
+file differs.</td>
+</tr>
+<tr class="even">
+<td>A proxy that swallows cluster traffic.</td>
+<td>List the internal names (<code>.svc</code>,
+<code>.cluster.local</code>, the API server) in NO_PROXY_LIST.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The bundle does not validate.</td>
+<td><code>validate-offline-bundle</code></td>
+</tr>
+<tr class="even">
+<td>Pods cannot pull from the internal registry.</td>
+<td><code>diagnose-image-pull</code></td>
+</tr>
+<tr class="odd">
+<td>A chart is still fetched from the internet.</td>
+<td><code>check-internal-repositories</code></td>
+</tr>
+<tr class="even">
+<td>The registry certificate is not trusted.</td>
+<td><code>diagnose-certificate</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Checksums prove that nothing changed on the way. They do not prove
+who made the bundle: carry it on trusted media, or sign the checksum
+file with your organisation's tool.</li>
+<li>Registry and repository passwords are handled by
+<code>docker login</code>, <code>helm registry login</code> and your
+Maven settings - never by the toolkit.</li>
+<li>After installing, list the images that really run
+(<code>get-pod-images</code>) and look for public registry names.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Delete the bundle folder by hand when you no longer need it. Mirrored
+images stay in your registry until you remove them there.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/concepts/containers/images/#using-a-private-registry">https://kubernetes.io/docs/concepts/containers/images/#using-a-private-registry</a></li>
+<li><a
+href="https://helm.sh/docs/topics/registries/">https://helm.sh/docs/topics/registries/</a></li>
+<li><a
+href="https://docs.docker.com/reference/cli/docker/image/save/">https://docs.docker.com/reference/cli/docker/image/save/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/install/helm/">https://istio.io/latest/docs/setup/install/helm/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="36-Production-Readiness.html">Production Readiness</a>
+- Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

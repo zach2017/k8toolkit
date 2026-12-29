@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Azure AKS Guide - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="azure-aks-guide">Azure AKS Guide</h1>
+<blockquote>
+<p>Use the toolkit with Azure Kubernetes Service: sign in, get
+credentials, respect what Azure already manages, and know what costs
+money.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>AKS is Kubernetes run by Azure. Azure looks after the control plane;
+you look after your workloads. Around it are other Azure services: a
+registry for images (ACR), a key vault, load balancers and
+identities.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>On AKS some things are already there. Azure can manage Istio and KEDA
+for you as add-ons. Installing a second copy next to them causes
+hard-to-find faults. And many Azure resources cost money from the minute
+they exist.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>You sign in with <code>az</code>. <code>get-aks-credentials</code>
+writes a context for the cluster into your kubeconfig - only when you
+ask for it. From then on the normal scripts work.</p>
+<p>The AKS scripts are read-only unless their name says otherwise. They
+show the cluster, node pools, network, identity and add-ons.
+<code>get-aks-istio-status</code> and <code>get-aks-keda-status</code>
+tell you whether Azure already manages those parts.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the
+departments.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>AKS is like a school building run by the district: they run the
+office, you run the classes.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Azure AKS networking</strong></p>
+<figure><img src="img/aks-networking.png" alt="Diagram: Azure AKS networking"><figcaption>Azure AKS networking</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Azure CLI (<code>az</code>) and <code>kubelogin</code>.</li>
+<li>An existing AKS cluster and the right to read it.</li>
+<li>For images: an Azure Container Registry the cluster may pull
+from.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Check the tools: <code>check-prerequisites</code> with
+<code>--for aks</code>.</li>
+<li>Sign in: <code>azure-login</code> (opens the normal Azure sign-in;
+the toolkit never sees your password).</li>
+<li>Create the profile: <code>initialize-config</code> with
+<code>--name aks</code>, then set AZURE_RESOURCE_GROUP,
+AZURE_AKS_CLUSTER and AZURE_CONTAINER_REGISTRY.</li>
+<li>Get credentials: <code>get-aks-credentials</code>.</li>
+<li>Look before you install: <code>get-aks-addons</code>,
+<code>get-aks-istio-status</code>,
+<code>get-aks-keda-status</code>.</li>
+<li>Check image pulls: <code>check-aks-acr-integration</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>AZURE_SUBSCRIPTION_ID</code></td>
+<td><code>(empty)</code></td>
+<td>Subscription to use. Empty means the one that is active in
+<code>az</code>.</td>
+</tr>
+<tr class="even">
+<td><code>AZURE_RESOURCE_GROUP</code></td>
+<td><code>(empty)</code></td>
+<td>Resource group of the cluster.</td>
+</tr>
+<tr class="odd">
+<td><code>AZURE_AKS_CLUSTER</code></td>
+<td><code>(empty)</code></td>
+<td>Name of the AKS cluster.</td>
+</tr>
+<tr class="even">
+<td><code>AZURE_CONTAINER_REGISTRY</code></td>
+<td><code>(empty)</code></td>
+<td>Name of the registry (without <code>.azurecr.io</code>).</td>
+</tr>
+<tr class="odd">
+<td><code>AZURE_KEY_VAULT</code></td>
+<td><code>(empty)</code></td>
+<td>Optional key vault for secrets.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check whether the Azure CLI is signed in and which subscription is
+active</td>
+<td><code>./scripts/19-azure-aks/check-azure-login.sh</code></td>
+<td><code>scripts\19-azure-aks\check-azure-login.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the signed-in Azure account and the active subscription</td>
+<td><code>./scripts/19-azure-aks/get-azure-account.sh</code></td>
+<td><code>scripts\19-azure-aks\get-azure-account.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List the AKS clusters of the subscription or of one resource
+group</td>
+<td><code>./scripts/19-azure-aks/list-aks-clusters.sh</code></td>
+<td><code>scripts\19-azure-aks\list-aks-clusters.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the main facts of an AKS cluster (version, region, tier,
+address, node resource group)</td>
+<td><code>./scripts/19-azure-aks/get-aks-cluster-info.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-cluster-info.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="odd">
+<td>Add the access details of an AKS cluster to your kubeconfig (or
+write them to a separate file)</td>
+<td><code>./scripts/19-azure-aks/get-aks-credentials.sh --subscription Development --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-credentials.bat --subscription Development --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="even">
+<td>List the node pools of an AKS cluster with size, count, autoscaling
+and version</td>
+<td><code>./scripts/19-azure-aks/get-aks-node-pools.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-node-pools.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="odd">
+<td>List the add-ons and managed features that are enabled on an AKS
+cluster</td>
+<td><code>./scripts/19-azure-aks/get-aks-addons.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-addons.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="even">
+<td>Show whether AKS manages Istio on a cluster (the service mesh
+add-on) and how it is set up</td>
+<td><code>./scripts/19-azure-aks/get-aks-istio-status.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-istio-status.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="odd">
+<td>Show whether AKS manages KEDA on a cluster (the KEDA add-on)</td>
+<td><code>./scripts/19-azure-aks/get-aks-keda-status.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\get-aks-keda-status.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+<tr class="even">
+<td>Check that an AKS cluster can pull images from an Azure Container
+Registry</td>
+<td><code>./scripts/19-azure-aks/check-aks-acr-integration.sh --resource-group rg-demo --cluster aks-demo --registry myregistry</code></td>
+<td><code>scripts\19-azure-aks\check-aks-acr-integration.bat --resource-group rg-demo --cluster aks-demo --registry myregistry</code></td>
+</tr>
+<tr class="odd">
+<td>Sign Docker in to an Azure Container Registry with your Azure CLI
+identity</td>
+<td><code>./scripts/19-azure-aks/login-acr.sh --registry myregistry</code></td>
+<td><code>scripts\19-azure-aks\login-acr.bat --registry myregistry</code></td>
+</tr>
+<tr class="even">
+<td>Produce one report about an AKS cluster (Azure settings, add-ons,
+identity, network and the view from kubectl)</td>
+<td><code>./scripts/19-azure-aks/generate-aks-report.sh --resource-group rg-demo --cluster aks-demo</code></td>
+<td><code>scripts\19-azure-aks\generate-aks-report.bat --resource-group rg-demo --cluster aks-demo</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-azure-login"><code>check-azure-login</code></h3>
+<p>Check whether the Azure CLI is signed in and which subscription is
+active.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script inspects the AKS clusters and tells you PASS or FAIL for
+each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az account show --query name -o tsv</code></li>
+<li><code>az account show --query user.name -o tsv</code></li>
+<li><code>az account show --query id -o tsv</code></li>
+<li><code>az account show --query tenantId -o tsv</code></li>
+<li><code>az account show --query environmentName -o tsv</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/check-azure-login.sh --output json</code></li>
+</ul>
+<h3 id="get-azure-account"><code>get-azure-account</code></h3>
+<p>Show the signed-in Azure account and the active subscription.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az account show --query {subscription:name,subscriptionId:id,tenantId:tenantId,user:user.name,userType:user.type,cloud:environmentName,state:state}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-azure-account.sh --output json</code></li>
+</ul>
+<h3 id="list-aks-clusters"><code>list-aks-clusters</code></h3>
+<p>List the AKS clusters of the subscription or of one resource
+group.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script lists the AKS clusters that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks list [--resource-group=&lt;resource-group&gt;] --query [].{name:name,resourceGroup:resourceGroup,location:location,kubernetesVersion:kubernetesVersion,state:provisioningState,power:powerState.code,tier:sku.tier}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/list-aks-clusters.sh --resource-group rg-demo</code></li>
+</ul>
+<h3 id="get-aks-cluster-info"><code>get-aks-cluster-info</code></h3>
+<p>Show the main facts of an AKS cluster (version, region, tier,
+address, node resource group).</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query {name:name,location:location,kubernetesVersion:kubernetesVersion,state:provisioningState,power:powerState.code,tier:sku.tier,supportPlan:supportPlan,fqdn:fqdn,privateCluster:apiServerAccessProfile.enablePrivateCluster,nodeResourceGroup:nodeResourceGroup,upgradeChannel:autoUpgradeProfile.upgradeChannel}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-cluster-info.sh --subscription Development --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3 id="get-aks-credentials"><code>get-aks-credentials</code></h3>
+<p>Add the access details of an AKS cluster to your kubeconfig (or write
+them to a separate file).</p>
+<p>kubectl needs an address card for every cluster it talks to: where
+the cluster is and how to prove who you are. This script asks Azure for
+that card and files it in your kubeconfig. It does not contain your
+password - on clusters with Microsoft Entra ID it tells kubectl to ask
+Azure for a short-lived token.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks get-credentials --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --file=&lt;file&gt; [--context=&lt;context-name&gt;] [--overwrite-existing] [--admin] [--subscription=&lt;subscription&gt;] --only-show-errors</code></li>
+<li><code>az aks get-credentials --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; [--context=&lt;context-name&gt;] [--overwrite-existing] [--admin] [--subscription=&lt;subscription&gt;] --only-show-errors</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-credentials.sh --resource-group rg-demo --cluster aks-demo --file ./output/aks-demo.kubeconfig</code></li>
+</ul>
+<h3 id="get-aks-node-pools"><code>get-aks-node-pools</code></h3>
+<p>List the node pools of an AKS cluster with size, count, autoscaling
+and version.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks nodepool list --resource-group=&lt;resource-group&gt; --cluster-name=&lt;cluster&gt; --query [].{name:name,mode:mode,vmSize:vmSize,count:count,autoscale:enableAutoScaling,min:minCount,max:maxCount,version:orchestratorVersion,os:osSku,priority:scaleSetPriority,zones:availabilityZones,state:provisioningState}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-node-pools.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3 id="get-aks-addons"><code>get-aks-addons</code></h3>
+<p>List the add-ons and managed features that are enabled on an AKS
+cluster.</p>
+<p>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the departments.
+This script reads the current AKS clusters and shows them, so you can
+see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks addon list --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query [].[name,enabled] -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query serviceMeshProfile.mode -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query serviceMeshProfile.istio.revisions -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query workloadAutoScalerProfile.keda.enabled -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query workloadAutoScalerProfile.verticalPodAutoscaler.enabled -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query azureMonitorProfile.metrics.enabled -o tsv</code></li>
+<li>... and 4 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-addons.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3 id="get-aks-istio-status"><code>get-aks-istio-status</code></h3>
+<p>Show whether AKS manages Istio on a cluster (the service mesh add-on)
+and how it is set up.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script reads the current Istio components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query serviceMeshProfile.mode -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query serviceMeshProfile.istio.revisions -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query serviceMeshProfile.istio.components.ingressGateways[].[mode,enabled] -o tsv</code></li>
+<li><code>kubectl get deployments --namespace=aks-istio-system -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployments --namespace=aks-istio-ingress -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-istio-status.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3 id="get-aks-keda-status"><code>get-aks-keda-status</code></h3>
+<p>Show whether AKS manages KEDA on a cluster (the KEDA add-on).</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script reads the current KEDA components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query workloadAutoScalerProfile.keda.enabled -o tsv</code></li>
+<li><code>kubectl get deployments --namespace=kube-system --selector=app.kubernetes.io/part-of=keda-operator -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/get-aks-keda-status.sh --resource-group rg-demo --cluster aks-demo --output json</code></li>
+</ul>
+<h3
+id="check-aks-acr-integration"><code>check-aks-acr-integration</code></h3>
+<p>Check that an AKS cluster can pull images from an Azure Container
+Registry.</p>
+<p>A node that wants to pull an image is like a delivery driver at the
+warehouse gate: the gate must be findable (DNS), reachable (network),
+and the driver needs a pass (the kubelet identity with the AcrPull
+role). This script lets AKS test all three from inside the cluster.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az aks check-acr --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --acr=&lt;registry&gt;.azurecr.io [--subscription=&lt;subscription&gt;] --only-show-errors</code></li>
+</ul></li>
+</ul>
+<h3 id="login-acr"><code>login-acr</code></h3>
+<p>Sign Docker in to an Azure Container Registry with your Azure CLI
+identity.</p>
+<p>Azure Container Registry is like your company's private warehouse for
+sealed boxes (images). This script signs this computer in.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az acr login --name=&lt;registry&gt; [--subscription=&lt;subscription&gt;] --only-show-errors</code></li>
+</ul></li>
+</ul>
+<h3 id="generate-aks-report"><code>generate-aks-report</code></h3>
+<p>Produce one report about an AKS cluster (Azure settings, add-ons,
+identity, network and the view from kubectl).</p>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page. This script collects information about
+the reports and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>az account show --query name -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query provisioningState -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query powerState.code -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query location -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query kubernetesVersion -o tsv</code></li>
+<li><code>az aks show --resource-group=&lt;resource-group&gt; --name=&lt;cluster&gt; --query sku.tier -o tsv</code></li>
+<li>... and 17 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/19-azure-aks/generate-aks-report.sh --resource-group rg-demo --cluster aks-demo --output html --output-file ./output/aks-report.html</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-azure-login</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-azure-account</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>list-aks-clusters</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-aks-cluster-info</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-aks-credentials</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>get-aks-node-pools</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-aks-addons</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-aks-istio-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-aks-keda-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-aks-acr-integration</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>login-acr</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>generate-aks-report</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/19-azure-aks/check-aks-connectivity.sh --resource-group rg-demo --cluster aks-demo</code>
+- Check every step between this computer and an AKS cluster (Azure
+sign-in, cluster state, kubeconfig, API server, permissions).</li>
+<li><code>./scripts/19-azure-aks/get-aks-cluster-status.sh --resource-group rg-demo --cluster aks-demo</code>
+- Check that an AKS cluster is running, provisioned successfully and
+reachable with kubectl.</li>
+<li><code>./scripts/19-azure-aks/check-aks-acr-integration.sh --resource-group rg-demo --cluster aks-demo --registry myregistry</code>
+- Check that an AKS cluster can pull images from an Azure Container
+Registry.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Installing Istio or KEDA with Helm although AKS manages them.</td>
+<td>Check with <code>get-aks-istio-status</code> and
+<code>get-aks-keda-status</code> first. The install scripts refuse when
+they find a managed installation.</td>
+</tr>
+<tr class="even">
+<td>Working in the wrong subscription.</td>
+<td>Look at <code>get-azure-account</code>; pass
+<code>--subscription</code> or set AZURE_SUBSCRIPTION_ID.</td>
+</tr>
+<tr class="odd">
+<td>Creating a LoadBalancer Service "just to test".</td>
+<td>A public IP and load balancer rules cost money. Use
+<code>port-forward-service</code> for tests.</td>
+</tr>
+<tr class="even">
+<td>Using the admin credentials.</td>
+<td>Use your own identity. <code>--admin</code> is only for emergencies
+and is logged.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>kubectl</code> asks to sign in again and again.</td>
+<td><code>convert-aks-kubeconfig</code></td>
+</tr>
+<tr class="even">
+<td>The cluster cannot be reached from your network.</td>
+<td><code>check-aks-private-cluster</code></td>
+</tr>
+<tr class="odd">
+<td>Pods cannot pull from ACR.</td>
+<td><code>check-aks-acr-integration</code></td>
+</tr>
+<tr class="even">
+<td>Something is wrong and you need the whole picture.</td>
+<td><code>diagnose-aks</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The toolkit never creates, changes or deletes Azure infrastructure,
+subscriptions, identities, role assignments or node pools.</li>
+<li>Operations that may cost money say so in their help under
+SAFETY.</li>
+<li>Use Microsoft Entra ID and Azure RBAC for access; do not share
+kubeconfig files.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Azure resources you created outside the toolkit (cluster, registry,
+public IPs) keep costing money until you delete them in Azure.</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo --dry-run</code>
+- Remove what the complete demonstration installed - by default only in
+the demonstration namespace.</li>
+<li><code>./scripts/19-azure-aks/azure-logout.sh --yes</code> - Sign out
+of the Azure CLI on this computer.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://learn.microsoft.com/azure/aks/cluster-container-registry-integration">https://learn.microsoft.com/azure/aks/cluster-container-registry-integration</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/keda-about">https://learn.microsoft.com/azure/aks/keda-about</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/istio-about">https://learn.microsoft.com/azure/aks/istio-about</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/">https://learn.microsoft.com/azure/aks/</a></li>
+<li><a
+href="https://learn.microsoft.com/cli/azure/aks">https://learn.microsoft.com/cli/azure/aks</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/concepts-identity">https://learn.microsoft.com/azure/aks/concepts-identity</a></li>
+<li><a
+href="https://azure.github.io/kubelogin/">https://azure.github.io/kubelogin/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="09-Generic-Kubernetes-Guide.html">Generic Kubernetes
+Guide</a> - Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

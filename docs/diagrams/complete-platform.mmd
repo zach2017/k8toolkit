@@ -1,0 +1,20 @@
+flowchart TB
+  B["Browser"] -->|"HTTPS"| GW["Istio ingress gateway"]
+  GW --> HOME["java-home (public)"]
+  GW --> WEB["java-web-client (login)"]
+  GW --> ADMIN["java-admin (admin role)"]
+  GW --> API["java-api-server (tokens)"]
+  GW --> KC["Keycloak"]
+  WEB -->|"Bearer token"| API
+  ADMIN -->|"Bearer token"| API
+  SVC["java-service-client"] -->|"client credentials token"| API
+  WEB -. "sign-in" .-> KC
+  ADMIN -. "sign-in" .-> KC
+  SVC -. "token" .-> KC
+  API -. "signing keys" .-> KC
+  KC --> PG[("PostgreSQL")]
+  MC["java-mtls-client"] ==>|"mutual TLS"| MS["java-mtls-server"]
+  KEDA["KEDA"] -. "scales" .-> API
+  PROM["Prometheus"] -. "scrapes" .-> API
+  PROM --> GRAF["Grafana"]
+  ISTIOD["istiod"] -. "certificates and rules" .-> GW

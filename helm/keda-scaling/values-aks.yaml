@@ -1,0 +1,24 @@
+# Azure AKS: more headroom; the cluster autoscaler adds nodes when pods no
+# longer fit. With managed Prometheus, point prometheusAddress at the Azure
+# Monitor workspace query endpoint and add a TriggerAuthentication that uses
+# workload identity (see docs/26-KEDA-Autoscaling.md).
+scaledObjects:
+  - name: java-api-server
+    target: {kind: Deployment, name: java-api-server}
+    minReplicas: 2
+    maxReplicas: 10
+    pollingInterval: 15
+    cooldownPeriod: 180
+    fallback: {failureThreshold: 3, replicas: 3}
+    triggers:
+      - type: prometheus
+        metricType: AverageValue
+        metadata:
+          serverAddress: "{{ .Values.prometheusAddress }}"
+          query: sum(rate(istio_requests_total{reporter="destination",destination_workload="java-api-server",destination_workload_namespace="{{ .Release.Namespace }}"}[1m]))
+          threshold: "20"
+          activationThreshold: "1"
+      - type: cpu
+        metricType: Utilization
+        metadata:
+          value: "70"

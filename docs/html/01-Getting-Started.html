@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Getting Started - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="getting-started">Getting Started</h1>
+<blockquote>
+<p>Check your tools, choose a profile, look at your cluster and run the
+first demonstration.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>This toolkit is a large set of small scripts for Kubernetes. Each
+script does one job: list pods, install Keycloak, test a login. There is
+a version for Linux and macOS (<code>.sh</code>) and one for Windows
+(<code>.bat</code>).</p>
+<p>On top of Kubernetes it covers Istio (a service mesh), Keycloak
+(sign-in), KEDA (autoscaling), mutual TLS, and seven small Java 25
+Spring Boot applications that show how the parts work together.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>A real platform has many parts, and each part has its own commands.
+It is easy to forget one flag or one step. A script that does one job,
+explains itself and can be previewed first makes the work repeatable and
+safe.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>You start a script. It reads your settings, checks its arguments, and
+then calls the real tools - <code>kubectl</code>, <code>helm</code>,
+<code>docker</code>, <code>az</code> - for you. It prints what it found
+or did, and ends with an exit code that tells a program whether it
+worked.</p>
+<p>Every script has the same options: <code>--help</code> explains it,
+<code>--dry-run</code> previews a change, <code>--yes</code> confirms a
+deletion, <code>--output json</code> gives data for other programs.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A toolkit is like the drawer of tools behind the customer service
+desk: each tool does one job.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A toolkit is like the supply cupboard in a school office: each item
+has one use.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>How a script of this toolkit works</strong></p>
+<figure><img src="img/toolkit-structure.png" alt="Diagram: How a script of this toolkit works"><figcaption>How a script of this toolkit works</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>A computer with Linux, macOS or Windows.</li>
+<li><code>kubectl</code>, and for most platform tasks <code>helm</code>.
+Docker to build images.</li>
+<li>A cluster you may experiment with: Kind, Docker Desktop, or a test
+cluster.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Unpack the toolkit into any folder. Paths with spaces are fine.</li>
+<li>Check your tools: <code>check-prerequisites</code>.</li>
+<li>Create your first profile: <code>initialize-config</code>. It copies
+an example file such as <code>config/kind.env.example</code> to
+<code>config/kind.env</code>.</li>
+<li>Look at the settings: <code>display-config</code>.</li>
+<li>Check the cluster: <code>check-cluster-access</code>.</li>
+<li>Run the smallest demonstration: <code>run-basic-demo</code> with
+<code>--dry-run</code> first, then without.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PLATFORM</code></td>
+<td><code>generic</code></td>
+<td>Which kind of cluster the profile is for: kind, docker-desktop, aks,
+generic.</td>
+</tr>
+<tr class="even">
+<td><code>KUBE_CONTEXT</code></td>
+<td><code>(empty)</code></td>
+<td>The kubeconfig context to use. Empty means the current one.</td>
+</tr>
+<tr class="odd">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Namespace for the demonstration applications.</td>
+</tr>
+<tr class="even">
+<td><code>DEFAULT_TIMEOUT</code></td>
+<td><code>300</code></td>
+<td>How many seconds a script waits for the cluster.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check the required tools, their versions and (optionally) access to
+the cluster</td>
+<td><code>./scripts/00-prerequisites/check-prerequisites.sh</code></td>
+<td><code>scripts\00-prerequisites\check-prerequisites.bat</code></td>
+</tr>
+<tr class="even">
+<td>Create your own profile files (config/NAME.env) from the
+examples</td>
+<td><code>./scripts/01-configuration/initialize-config.sh</code></td>
+<td><code>scripts\01-configuration\initialize-config.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Show every effective setting with its value and where the value came
+from</td>
+<td><code>./scripts/01-configuration/display-config.sh</code></td>
+<td><code>scripts\01-configuration\display-config.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that the cluster answers, who you are signed in as, and that
+basic reads work</td>
+<td><code>./scripts/00-prerequisites/check-cluster-access.sh --namespace demo</code></td>
+<td><code>scripts\00-prerequisites\check-cluster-access.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List the scripts of the toolkit with their purpose - all of them or
+one category</td>
+<td><code>./scripts/42-testing/list-scripts.sh --category pods</code></td>
+<td><code>scripts\42-testing\list-scripts.bat --category pods</code></td>
+</tr>
+<tr class="even">
+<td>Find scripts by words in their name or purpose</td>
+<td><code>./scripts/42-testing/search-scripts.sh --text certificate</code></td>
+<td><code>scripts\42-testing\search-scripts.bat --text certificate</code></td>
+</tr>
+<tr class="odd">
+<td>Show the help of any script without knowing its folder</td>
+<td><code>./scripts/42-testing/get-script-help.sh --name get-pods</code></td>
+<td><code>scripts\42-testing\get-script-help.bat --name get-pods</code></td>
+</tr>
+<tr class="even">
+<td>Run the smallest demonstration - check the cluster, create the
+namespace and deploy the public home page</td>
+<td><code>./scripts/46-demos/run-basic-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-basic-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-prerequisites"><code>check-prerequisites</code></h3>
+<p>Check the required tools, their versions and (optionally) access to
+the cluster.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/readyz</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-prerequisites.sh --output json</code></li>
+</ul>
+<h3 id="initialize-config"><code>initialize-config</code></h3>
+<p>Create your own profile files (config/NAME.env) from the
+examples.</p>
+<p>A configuration profile is like the opening-day checklist for one
+store. The toolkit ships example checklists; this script makes your own
+copies so you can fill in your store's details. Your copies are ignored
+by Git, so they are never committed by accident.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/01-configuration/initialize-config.sh --name aks</code></li>
+</ul>
+<h3 id="display-config"><code>display-config</code></h3>
+<p>Show every effective setting with its value and where the value came
+from.</p>
+<p>A configuration profile is like the opening-day checklist for one
+particular store: which doors, which tills, which opening hours. This
+script shows the settings currently in effect.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/01-configuration/display-config.sh --output json</code></li>
+</ul>
+<h3 id="check-cluster-access"><code>check-cluster-access</code></h3>
+<p>Check that the cluster answers, who you are signed in as, and that
+basic reads work.</p>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof. This script inspects the cluster parts and
+tells you PASS or FAIL for each thing it looked at. It only looks; it
+never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/readyz</code></li>
+<li><code>kubectl auth whoami -o jsonpath={.status.userInfo.username}</code></li>
+<li><code>kubectl auth can-i list namespaces</code></li>
+<li><code>kubectl auth can-i list pods</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-cluster-access.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="list-scripts"><code>list-scripts</code></h3>
+<p>List the scripts of the toolkit with their purpose - all of them or
+one category.</p>
+<p>The index at the back of a cookbook: every recipe with one line about
+what it makes, grouped by chapter.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/list-scripts.sh --category 24</code></li>
+</ul>
+<h3 id="search-scripts"><code>search-scripts</code></h3>
+<p>Find scripts by words in their name or purpose.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script looks through the tests for the
+text you give it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/search-scripts.sh --text "client secret"</code></li>
+</ul>
+<h3 id="get-script-help"><code>get-script-help</code></h3>
+<p>Show the help of any script without knowing its folder.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script reads the current tests and shows
+them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/get-script-help.sh --name install-keycloak --examples</code></li>
+</ul>
+<h3 id="run-basic-demo"><code>run-basic-demo</code></h3>
+<p>Run the smallest demonstration - check the cluster, create the
+namespace and deploy the public home page.</p>
+<p>The smallest possible shop: one counter, one sign above the door. If
+this works, the building (the cluster), the delivery of goods (images)
+and the shop window (the Service) are all in order. Everything else
+builds on it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>step prerequisites: check-prerequisites --for core</code></li>
+<li><code>step context: check-cluster-connectivity</code></li>
+<li><code>step cluster: get-cluster-info</code></li>
+<li><code>step namespace: create-namespace --namespace &lt;ns&gt;</code></li>
+<li><code>step build-home: build-java-docker-image --name java-home --tag &lt;tag&gt; --build-mode &lt;build-mode&gt;</code></li>
+<li><code>step push-home: push-java-docker-image --name java-home --tag &lt;tag&gt;</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-basic-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-prerequisites</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>initialize-config</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>display-config</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>check-cluster-access</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>list-scripts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>search-scripts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-script-help</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>run-basic-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/00-prerequisites/check-prerequisites.sh</code> -
+Check the required tools, their versions and (optionally) access to the
+cluster.</li>
+<li><code>./scripts/01-configuration/validate-config.sh</code> - Check
+the effective configuration for missing or invalid values.</li>
+<li><code>./scripts/00-prerequisites/check-cluster-access.sh --namespace demo</code>
+- Check that the cluster answers, who you are signed in as, and that
+basic reads work.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Running a script against the wrong cluster.</td>
+<td>Every script prints the context first. Name it yourself with
+<code>--context</code>, or set KUBE_CONTEXT in the profile.</td>
+</tr>
+<tr class="even">
+<td>Editing a file in <code>scripts/</code> by hand.</td>
+<td>Scripts are generated. Change <code>registry/*.yaml</code> and run
+<code>generate-script-index</code>.</td>
+</tr>
+<tr class="odd">
+<td>Skipping <code>--dry-run</code> for a change you do not know.</td>
+<td>Preview first. A dry run asks the API server to check the change
+without storing it.</td>
+</tr>
+<tr class="even">
+<td>Looking for one big "do everything" script.</td>
+<td>There are orchestration scripts (<code>run-complete-demo</code>),
+but they only call the small ones in order.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A script says a tool is missing (exit code 3).</td>
+<td><code>check-prerequisites</code></td>
+</tr>
+<tr class="even">
+<td>The cluster does not answer (exit code 4).</td>
+<td><code>check-cluster-connectivity</code></td>
+</tr>
+<tr class="odd">
+<td>You do not know which script to use.</td>
+<td><code>search-scripts</code></td>
+</tr>
+<tr class="even">
+<td>A profile seems to be ignored.</td>
+<td><code>validate-config</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Scripts never install software or change your computer by
+themselves.</li>
+<li>Secret values are never printed, and never belong on a command
+line.</li>
+<li>Deleting always asks for <code>--yes</code>; system namespaces are
+protected.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/45-cleanup/cleanup-demo.sh --namespace demo --demo complete --dry-run</code>
+- Remove what one demonstration created - its Helm releases, the objects
+the toolkit made in its namespace, test pods and load tests.</li>
+<li><code>./scripts/45-cleanup/get-deployment-inventory.sh</code> - Show
+what this toolkit has installed in the current cluster, and for which
+demonstration.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/tutorials/kubernetes-basics/">https://kubernetes.io/docs/tutorials/kubernetes-basics/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/">https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/</a></li>
+<li><a
+href="https://www.shellcheck.net/wiki/Home">https://www.shellcheck.net/wiki/Home</a></li>
+<li><a
+href="https://bats-core.readthedocs.io/en/stable/">https://bats-core.readthedocs.io/en/stable/</a></li>
+<li><a
+href="https://pester.dev/docs/quick-start">https://pester.dev/docs/quick-start</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_lint/">https://helm.sh/docs/helm/helm_lint/</a></li>
+<li><a
+href="https://playwright.dev/docs/intro">https://playwright.dev/docs/intro</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/">https://kubernetes.io/docs/concepts/overview/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="02-Kubernetes-Basics.html">Kubernetes Basics</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

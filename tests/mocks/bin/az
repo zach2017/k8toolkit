@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stand-in for az in the tests; see mock-tool.sh.
+TK_MOCK_TOOL=az exec bash "$(dirname "${BASH_SOURCE[0]}")/mock-tool.sh" "$@"

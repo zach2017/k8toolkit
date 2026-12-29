@@ -1,0 +1,582 @@
+category: 48-optional-components
+title: Optional components
+concept: component
+doc: docs/36-Production-Readiness.md
+about: |
+  Extra building blocks that some demonstrations use and that you may want
+  around the platform: a message queue, secret managers, log and trace
+  stores, GitOps and CI tools, a directory server.
+
+  Nothing here is part of the base installation. Each component has the same
+  small set of scripts - install, status, verify, errors, upgrade, uninstall
+  (and logs, in the logs category) - and each can be removed again without
+  touching the rest.
+
+  Versions are pinned in config/versions.yaml. Components installed from
+  public Helm charts use the chart's own defaults unless a file
+  config/values/COMPONENT.yaml exists; review those defaults before you rely
+  on a component for more than a demonstration.
+
+  GitOps mode (Argo CD plus Jenkins): Jenkins builds, tests and publishes
+  images and writes the new image version into Git; Argo CD applies what is
+  in Git to the cluster. In that mode do not also install or upgrade the same
+  applications with the Helm scripts - two owners of one Deployment undo each
+  other's changes. The diagnostic scripts stay useful either way.
+docs:
+  - https://www.rabbitmq.com/docs
+  - https://external-secrets.io/latest/
+  - https://strimzi.io/documentation/
+  - https://argo-cd.readthedocs.io/en/stable/
+  - https://gateway-api.sigs.k8s.io/guides/
+
+x-args:
+  n:
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+    demo: &demo "A demonstration set-up: one replica, no redundancy. Do not put data you need into it."
+
+tpl:
+  rabbitmq: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: rabbitmq
+      labels:
+        app.kubernetes.io/name: rabbitmq
+        app.kubernetes.io/part-of: k8s-platform-toolkit
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      replicas: 1
+      strategy:
+        type: Recreate
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: rabbitmq
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: rabbitmq
+            app.kubernetes.io/part-of: k8s-platform-toolkit
+        spec:
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 30
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: rabbitmq
+              image: %{image}
+              imagePullPolicy: IfNotPresent
+              ports:
+                - {name: amqp, containerPort: 5672}
+                - {name: management, containerPort: 15672}
+              env:
+                - name: RABBITMQ_DEFAULT_USER
+                  valueFrom:
+                    secretKeyRef: {name: rabbitmq-auth, key: username}
+                - name: RABBITMQ_DEFAULT_PASS
+                  valueFrom:
+                    secretKeyRef: {name: rabbitmq-auth, key: password}
+              startupProbe:
+                exec:
+                  command: ["rabbitmq-diagnostics", "-q", "ping"]
+                periodSeconds: 10
+                timeoutSeconds: 10
+                failureThreshold: 30
+              readinessProbe:
+                exec:
+                  command: ["rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+                periodSeconds: 20
+                timeoutSeconds: 10
+              livenessProbe:
+                exec:
+                  command: ["rabbitmq-diagnostics", "-q", "ping"]
+                periodSeconds: 30
+                timeoutSeconds: 10
+              resources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {memory: 512Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+              volumeMounts:
+                - {name: data, mountPath: /var/lib/rabbitmq}
+          volumes:
+            - name: data
+              emptyDir: {}
+    ---
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: rabbitmq
+      labels:
+        app.kubernetes.io/name: rabbitmq
+        app.kubernetes.io/part-of: k8s-platform-toolkit
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      type: ClusterIP
+      selector:
+        app.kubernetes.io/name: rabbitmq
+      ports:
+        - {name: tcp-amqp, port: 5672, targetPort: amqp}
+        - {name: http-management, port: 15672, targetPort: management}
+  redis: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: redis
+      labels:
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/part-of: k8s-platform-toolkit
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      replicas: 1
+      strategy:
+        type: Recreate
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: redis
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: redis
+            app.kubernetes.io/part-of: k8s-platform-toolkit
+        spec:
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: redis
+              image: %{image}
+              imagePullPolicy: IfNotPresent
+              command:
+                - sh
+                - -c
+                - 'umask 077; printf "requirepass %s\nsave \"\"\nappendonly no\ndir /data\n" "$REDIS_PASSWORD" > /tmp/redis.conf; exec redis-server /tmp/redis.conf'
+              ports:
+                - {name: redis, containerPort: 6379}
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: redis-auth, key: password}
+              readinessProbe:
+                tcpSocket: {port: redis}
+                periodSeconds: 10
+              livenessProbe:
+                tcpSocket: {port: redis}
+                periodSeconds: 20
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - {name: data, mountPath: /data}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: data
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {medium: Memory}
+    ---
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: redis
+      labels:
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/part-of: k8s-platform-toolkit
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      type: ClusterIP
+      selector:
+        app.kubernetes.io/name: redis
+      ports:
+        - {name: tcp-redis, port: 6379, targetPort: redis}
+  not-ready: '{{if not .items}}nothing found{{"\n"}}{{end}}{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}'
+  waiting: '{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{$c := .name}}{{with .state.waiting}}{{if and (ne .reason "PodInitializing") (ne .reason "ContainerCreating")}}{{$n}}/{{$c}}: {{.reason}}{{with .message}} - {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  restarts: '{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{if gt .restartCount 3}}{{$n}}/{{.name}}: {{.restartCount}} restarts{{"\n"}}{{end}}{{end}}{{end}}'
+  pod-rows: '{{range .items}}{{.metadata.name}}  {{.status.phase}}  restarts {{range .status.containerStatuses}}{{.restartCount}} {{end}} {{range .spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}'
+
+tasks:
+  get-optional-components:
+    p: Show which optional components this toolkit knows and which of them are installed in the cluster.
+    traits: [kube, nons]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Optional components"
+      show "Metrics Server" fn tk_component_state metrics-server
+      show "cert-manager" fn tk_component_state cert-manager
+      show "Gateway API CRDs" fn tk_component_state gateway-api
+      show "Monitoring stack" fn tk_component_state monitoring
+      evidence "Helm releases of optional components (name, namespace, revision, updated, status, chart, app version)" grep '(external-secrets|csi-secrets-store|keda-add-ons-http|strimzi|loki|tempo|argo-cd|jenkins|opensearch|openldap|jaeger|opentelemetry|oauth2-proxy|kiali|metrics-server|cert-manager)' h list --all-namespaces --no-headers
+      evidence "RabbitMQ and Redis installed by the toolkit (namespace/name, ready)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}  ready {{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}{{"\n"}}{{end}}' deployments --all-namespaces '--selector=app.kubernetes.io/name in (rabbitmq,redis),app.kubernetes.io/managed-by=k8s-platform-toolkit'
+      evidence "Kafka clusters" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}{{"\n"}}{{end}}' kafkas.kafka.strimzi.io --all-namespaces
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["'(unavailable ...)' on a line means the component's objects do not exist in this cluster - it is simply not installed."]
+    rel: [install-rabbitmq, install-external-secrets, install-argocd, install-metrics-server, install-cert-manager, get-cluster-addons]
+
+  install-gateway-api-crds:
+    p: Install the Kubernetes Gateway API CRDs (the standard channel) in the version that matches the pinned Istio.
+    a: ["file|file|Install from this local manifest instead of downloading (for clusters without internet access)"]
+    op: change
+    admin: yes
+    traits: [kube, nons, change]
+    b: |
+      let? have = ctpl '{{with .metadata.annotations}}{{index . "gateway.networking.k8s.io/bundle-version"}}{{end}}' customresourcedefinition gateways.gateway.networking.k8s.io
+      if have
+        note "Gateway API CRDs are already installed (bundle version ${have}); the pinned version is ${VER.gateway_api.version}."
+        if have != ${VER.gateway_api.version}
+          warn "The installed version differs from the pinned one. Another component (a cloud add-on, another mesh) may own these CRDs: check before you replace them."
+        end
+      end
+      set src = https://github.com/kubernetes-sigs/gateway-api/releases/download/${VER.gateway_api.version}/standard-install.yaml
+      if file
+        set src = ${file}
+      end
+      cmutate "Apply the Gateway API CRDs ${VER.gateway_api.version} from ${src}" apply --server-side --filename=${src}
+    ex: ["--dry-run", "", "--file ./output/offline-bundle/manifests/gateway-api-standard-install.yaml"]
+    noauto_ex: true
+    notes: ["Without --file the manifest is downloaded by kubectl from the project's GitHub release page; that needs internet access.", "Only CRDs are installed - no controller. Istio implements the Gateway API once the CRDs exist.", "On AKS the managed Istio add-on brings its own way to enable the Gateway API: follow Microsoft's documentation instead of installing CRDs by hand.", "CRDs are cluster-wide and shared: removing them deletes every Gateway and HTTPRoute in the cluster. This toolkit has no uninstall script for them on purpose."]
+    rel: [get-gateway-classes, create-gateway-api-route, install-gateway-config, detect-istio-installation]
+
+  install-rabbitmq:
+    p: Install a small RabbitMQ (one pod, management plugin, no persistent storage) for the event-driven autoscaling demonstration.
+    a: ["image|image|Container image (default: the pinned Docker Official Image)", "username=demo|name|RabbitMQ user to create", "app-namespace=@CFG:DEMO_NAMESPACE|k8sname|Application namespace that gets the connection Secret for KEDA"]
+    op: change
+    nskey: MESSAGING_NAMESPACE
+    traits: [kube, ns, change, timeout]
+    b: |
+      default image = ${VER.rabbitmq.image}
+      if !ok fn tk_image_pinned ${image}
+        fail 8 "The image '${image}' has no fixed tag or digest. Pin it, never 'latest'."
+      end
+      set nsmissing = ""
+      if !ok k get namespace ${NS} -o name
+        set nsmissing = true
+      end
+      censure "Namespace ${NS}" namespace ${NS}
+      if dry-run and nsmissing
+        note "PREVIEW ONLY: namespace ${NS} does not exist yet, so the API server cannot check the objects that would be created in it (a Secret rabbitmq-auth with a generated password, a Deployment and a Service). Nothing was changed."
+      elif ok kn get secret rabbitmq-auth -o name
+        note "Secret rabbitmq-auth exists; its user name and password are kept."
+      else
+        ensure "Create secret/rabbitmq-auth (user name only; the password follows)" secret generic rabbitmq-auth --from-literal=username=${username}
+        if dry-run
+          note "PREVIEW: a random password would then be stored in the new Secret (value hidden)."
+        else
+          set generate = 28
+          secret-patch-file ${TMP}/rabbit-password.json password
+          mutate "Store a generated password in secret/rabbitmq-auth (value hidden)" patch secret rabbitmq-auth --type=merge --patch-file=${TMP}/rabbit-password.json
+        end
+      end
+      if !dry-run or !nsmissing
+        apply @rabbitmq
+      end
+      if !dry-run
+        rollout-wait deployment/rabbitmq
+        if ok k get namespace ${app-namespace} -o name
+          rabbit-connection-secret ${app-namespace}
+        else
+          warn "Namespace ${app-namespace} does not exist yet, so the Secret rabbitmq-connection was not created there. Run this script again once it exists."
+        end
+        note "RabbitMQ answers inside the cluster at rabbitmq.${NS}.svc:5672 (AMQP) and :15672 (management)."
+        note "Next: create-trigger-authentication --namespace ${app-namespace} --name rabbitmq-auth --secret rabbitmq-connection --parameter host=host"
+      end
+    ex: ["--dry-run", "", "--app-namespace demo --timeout 5m"]
+    noauto_ex: true
+    x: "RabbitMQ is the shop's order counter with a ticket queue: producers hand in orders (messages), workers take them one by one. KEDA counts the waiting tickets to decide how many workers are needed."
+    notes:
+      - *demo
+      - "Messages are kept in the pod's own temporary storage: they are lost when the pod restarts."
+      - "The password is generated on this computer, stored in the Secret rabbitmq-auth and never shown. The pod reads it from the Secret."
+      - "A second Secret, rabbitmq-connection, is written to the application namespace. It holds the full AMQP address including the password, which KEDA's rabbitmq trigger needs. kubectl builds it from the first Secret; the value never appears on screen or on a command line."
+      - "The messaging namespace has no sidecar injection, so KEDA (which has no sidecar either) can reach the queue."
+      - "Not exposed outside the cluster. The management interface is reachable with port-forward-service."
+      - *own
+    rel: [get-rabbitmq-status, create-trigger-authentication, create-scaled-object, generate-queue-messages, uninstall-rabbitmq]
+
+  uninstall-rabbitmq:
+    p: Remove the demonstration RabbitMQ and its Secrets (all queued messages are lost).
+    a: ["app-namespace=@CFG:DEMO_NAMESPACE|k8sname|Application namespace whose connection Secret is removed too", "keep-secrets!|Keep the Secrets rabbitmq-auth and rabbitmq-connection"]
+    op: destroy
+    nskey: MESSAGING_NAMESPACE
+    b: |
+      let? own = tpl '{{with .metadata.labels}}{{index . "app.kubernetes.io/managed-by"}}{{end}}' deployment rabbitmq
+      if !ok kn get deployment rabbitmq -o name
+        note "No Deployment rabbitmq in namespace ${NS}. Nothing to remove."
+      else
+        if own != k8s-platform-toolkit
+          fail 16 "Deployment rabbitmq in namespace ${NS} was not installed by this toolkit (label app.kubernetes.io/managed-by is '${own}'). Not deleting it."
+        end
+        destroy "Delete the RabbitMQ Deployment and Service in namespace ${NS}" delete deployment,service rabbitmq --ignore-not-found
+        if !keep-secrets
+          mutate "Delete secret/rabbitmq-auth" delete secret rabbitmq-auth --ignore-not-found
+          cmutate "Delete secret/rabbitmq-connection in namespace ${app-namespace}" delete secret rabbitmq-connection --namespace=${app-namespace} --ignore-not-found
+        end
+      end
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "Workloads that use the queue fail to connect; KEDA rules with a rabbitmq trigger fall back or stop scaling."
+    notes: ["The namespace itself is kept.", "Delete ScaledObjects that watch the queue first (delete-scaled-object), or they report errors."]
+    rel: [install-rabbitmq, get-scaled-objects, delete-scaled-object]
+
+  install-redis:
+    p: Install a small Redis (one pod, password required, no persistence) for demonstrations.
+    a: ["image|image|Container image (default: the pinned Docker Official Image)"]
+    op: change
+    traits: [kube, nons, change, timeout]
+    b: |
+      default image = ${VER.redis.image}
+      if !ok fn tk_image_pinned ${image}
+        fail 8 "The image '${image}' has no fixed tag or digest. Pin it, never 'latest'."
+      end
+      set rns = ${VER.redis.namespace}
+      set nsmissing = ""
+      if !ok k get namespace ${rns} -o name
+        set nsmissing = true
+      end
+      censure "Namespace ${rns}" namespace ${rns}
+      if dry-run and nsmissing
+        note "PREVIEW ONLY: namespace ${rns} does not exist yet, so the API server cannot check the objects that would be created in it (a Secret redis-auth with a generated password, a Deployment and a Service). Nothing was changed."
+      elif ok k get secret redis-auth --namespace=${rns} -o name
+        note "Secret redis-auth exists; its password is kept."
+      else
+        censure "Create secret/redis-auth in namespace ${rns} (the password follows)" secret generic redis-auth --namespace=${rns} --from-literal=purpose=demonstration
+        if dry-run
+          note "PREVIEW: a random password would then be stored in the new Secret (value hidden)."
+        else
+          set generate = 32
+          secret-patch-file ${TMP}/redis-password.json password
+          cmutate "Store a generated password in secret/redis-auth (value hidden)" patch secret redis-auth --namespace=${rns} --type=merge --patch-file=${TMP}/redis-password.json
+        end
+      end
+      if !dry-run or !nsmissing
+        render-to ${TMP}/redis.yaml @redis
+        cmutate "Apply the Redis Deployment and Service in namespace ${rns}" apply --namespace=${rns} --filename=${TMP}/redis.yaml
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    notes: [*demo, "Redis requires the password from the Secret redis-auth (key password). The container writes it into a private configuration file at start, so it does not appear in the process list.", "Runs as a non-root user with a read-only root file system; data is kept in memory and temporary storage only.", "Inside the cluster: redis.cache.svc:6379 (the namespace comes from config/versions.yaml).", *own]
+    rel: [get-redis-status, uninstall-redis, get-optional-components]
+
+  uninstall-redis:
+    p: Remove the demonstration Redis and its Secret (all cached data is lost).
+    op: destroy
+    traits: [kube, nons, confirm]
+    b: |
+      set rns = ${VER.redis.namespace}
+      let? own = ctpl '{{with .metadata.labels}}{{index . "app.kubernetes.io/managed-by"}}{{end}}' deployment redis --namespace=${rns}
+      if !ok k get deployment redis --namespace=${rns} -o name
+        note "No Deployment redis in namespace ${rns}. Nothing to remove."
+      else
+        if own != k8s-platform-toolkit
+          fail 16 "Deployment redis in namespace ${rns} was not installed by this toolkit. Not deleting it."
+        end
+        cdestroy "Delete the Redis Deployment, Service and Secret in namespace ${rns}" delete deployment/redis service/redis secret/redis-auth --namespace=${rns} --ignore-not-found
+      end
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    rel: [install-redis, get-redis-status]
+
+  install-kafka:
+    p: Create a single-node Kafka cluster with the Strimzi operator (the official Strimzi example, sized for a demonstration).
+    a: ["manifest|file|Kafka manifest to apply (default: manifests/optional/kafka/kafka-single-node.yaml)"]
+    op: change
+    traits: [kube, nons, change]
+    b: |
+      if !ok k get customresourcedefinition kafkas.kafka.strimzi.io -o name
+        fail 6 "The Strimzi operator is not installed (no Kafka CRD). Run install-strimzi first."
+      end
+      default manifest = ${ROOT}/manifests/optional/kafka/kafka-single-node.yaml
+      set kns = ${VER.kafka.namespace}
+      censure "Namespace ${kns}" namespace ${kns}
+      cmutate "Apply the Kafka cluster from ${manifest} in namespace ${kns}" apply --namespace=${kns} --filename=${manifest}
+      if !dry-run
+        note "Strimzi now creates the cluster (two to five minutes). Watch: get-kafka-status"
+        note "Inside the cluster: demo-kafka-kafka-bootstrap.${kns}.svc:9092"
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    notes: [*demo, "The manifest is Strimzi's own single-node example (API kafka.strimzi.io/v1, Kafka 4.4.0) with other names and a 5 GiB volume.", "The operator must watch the namespace: install-strimzi installs it into the same namespace (kafka).", "The volume survives uninstall-kafka unless you delete its PersistentVolumeClaim."]
+    rel: [install-strimzi, get-kafka-status, uninstall-kafka, create-scaled-object]
+
+  get-kafka-status:
+    p: Show the state of the Kafka clusters that Strimzi manages - readiness, version, listeners and pods.
+    traits: [kube, nons]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set kns = ${VER.kafka.namespace}
+      lreport "Kafka status"
+      field "Namespace" "${kns}"
+      check "The Kafka CRD is installed" ok "" 6 "The Strimzi operator is not installed." "install-strimzi" k get customresourcedefinition kafkas.kafka.strimzi.io -o name
+      check "A Kafka cluster exists" nonempty "" 6 "No Kafka object in the namespace." "install-kafka" k get kafkas.kafka.strimzi.io --namespace=${kns} -o name
+      check "Every Kafka cluster is Ready" empty "" 15 "Kafka clusters that are not Ready. Right after creation that is normal for a few minutes." "get-strimzi-status get-strimzi-errors" ctpl '{{range .items}}{{$n := .metadata.name}}{{$r := "Unknown"}}{{$m := "no status yet"}}{{range .status.conditions}}{{if eq .type "Ready"}}{{$r = .status}}{{end}}{{if eq .type "NotReady"}}{{$m = .message}}{{end}}{{end}}{{if ne $r "True"}}{{$n}}: {{$m}}{{"\n"}}{{end}}{{end}}' kafkas.kafka.strimzi.io --namespace=${kns}
+      evidence "Clusters (name, Kafka version, listeners)" ctpl '{{range .items}}{{.metadata.name}}  {{.status.kafkaVersion}}  {{range .status.listeners}}{{.name}}={{.bootstrapServers}} {{end}}{{"\n"}}{{end}}' kafkas.kafka.strimzi.io --namespace=${kns}
+      evidence "Pods" ctpl @pod-rows pods --namespace=${kns}
+      evidence "Volume claims" ctpl '{{range .items}}{{.metadata.name}}  {{.status.phase}}  {{.spec.resources.requests.storage}}{{"\n"}}{{end}}' persistentvolumeclaims --namespace=${kns}
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    rel: [install-kafka, get-strimzi-status, uninstall-kafka]
+
+  uninstall-kafka:
+    p: Delete the demonstration Kafka cluster (its volume claim, and with it the data, is kept unless you delete it).
+    a: ["name=demo-kafka|k8sname|Name of the Kafka cluster"]
+    op: destroy
+    traits: [kube, nons, confirm]
+    b: |
+      set kns = ${VER.kafka.namespace}
+      if !ok k get crd kafkas.kafka.strimzi.io -o name
+        note "The Kafka resource type of Strimzi is not installed in this cluster, so there is no Kafka cluster to delete. Nothing was changed."
+      else
+        confirm "Delete Kafka cluster '${name}' and its node pools in namespace '${kns}'?"
+        cmutate "Delete the node pools of Kafka cluster ${name} in namespace ${kns}" delete kafkanodepools.kafka.strimzi.io --selector=strimzi.io/cluster=${name} --namespace=${kns} --ignore-not-found
+        cmutate "Delete Kafka cluster ${name} in namespace ${kns}" delete kafkas.kafka.strimzi.io ${name} --namespace=${kns} --ignore-not-found
+        if !dry-run
+          note "PersistentVolumeClaims are kept: kubectl get persistentvolumeclaims --namespace ${kns}. Deleting them deletes the data for good (delete-persistent-volume-claim)."
+        end
+      end
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    rel: [install-kafka, get-kafka-status, uninstall-strimzi, delete-persistent-volume-claim]
+
+families:
+  - rows:
+      - {name: rabbitmq, title: RabbitMQ, ns: "${CFG.MESSAGING_NAMESPACE}", inst: install-rabbitmq}
+      - {name: redis, title: Redis, ns: "${VER.redis.namespace}", inst: install-redis}
+    tasks:
+      "get-<<name>>-status":
+        p: "Show the state of the demonstration <<title>> - pod, image, Service and restarts."
+        traits: [kube, nons]
+        fmt: text,json,yaml,csv,markdown,html
+        b: |
+          lreport "<<title>> status"
+          field "Namespace" "<<ns>>"
+          check "<<title>> is installed and ready" empty "" 15 "<<title>> is missing or not ready." "<<inst>> describe-pod get-pod-logs" ctpl @not-ready deployments --namespace=<<ns>> --selector=app.kubernetes.io/name=<<name>>
+          evidence "Pods (name, phase, restarts, image)" ctpl @pod-rows pods --namespace=<<ns>> --selector=app.kubernetes.io/name=<<name>>
+          show "Service (name type ports)" ctpl '{{range .items}}{{.metadata.name}} {{.spec.type}} {{range .spec.ports}}{{.port}} {{end}}{{end}}' services --namespace=<<ns>> --selector=app.kubernetes.io/name=<<name>>
+          check "No container is blocked" empty "" 15 "CreateContainerConfigError: the Secret <<name>>-auth is missing. ImagePullBackOff: the image cannot be downloaded." "<<inst>> diagnose-image-pull" ctpl @waiting pods --namespace=<<ns>> --selector=app.kubernetes.io/name=<<name>>
+          check "The credentials Secret exists" ok "" 6 "Secret <<name>>-auth is missing." "<<inst>>" k get secret <<name>>-auth --namespace=<<ns>> -o name
+          wcheck "It did not restart often" empty "" 20 "Many restarts - usually the memory limit." "diagnose-oom" ctpl @restarts pods --namespace=<<ns>> --selector=app.kubernetes.io/name=<<name>>
+          endreport
+        ex: ["", "--output json"]
+        noauto_ex: true
+        rel: ["<<inst>>", "uninstall-<<name>>", "get-<<name>>-logs", get-optional-components]
+  - rows:
+      - {name: external-secrets, comp: external_secrets, title: "the External Secrets Operator", admin: "yes", sel: "app.kubernetes.io/instance=external-secrets", what: "It copies secrets from an outside store (Azure Key Vault, HashiCorp Vault, AWS, GCP ...) into Kubernetes Secrets and keeps them up to date.", tip: "After installing, create a SecretStore (how to reach the outside store) and ExternalSecret objects (which secrets to copy). On AKS use workload identity for the store, not a stored client secret."}
+      - {name: keyvault-csi-provider, comp: keyvault_csi, title: "the Azure Key Vault provider for the Secrets Store CSI driver", admin: "yes", sel: "app.kubernetes.io/instance=csi-secrets-store-provider-azure", what: "It mounts secrets, keys and certificates from Azure Key Vault into pods as files.", tip: "On AKS prefer the managed add-on (az aks enable-addons --addons azure-keyvault-secrets-provider): Azure then updates it for you. check-keyvault-integration shows which one is present."}
+      - {name: keda-http-addon, comp: keda_http, title: "the KEDA HTTP add-on", admin: "yes", sel: "app.kubernetes.io/part-of=keda-add-ons-http", what: "It lets HTTP workloads scale to zero: an interceptor holds incoming requests while the first pod starts, and reports the request rate to KEDA.", tip: "Needs KEDA. Route traffic to the add-on's interceptor Service and describe the workload with an HTTPScaledObject (see the add-on's documentation); a plain ScaledObject is not enough for HTTP scale-to-zero."}
+      - {name: strimzi, comp: strimzi, title: "the Strimzi operator for Apache Kafka", admin: "yes", sel: "strimzi.io/kind=cluster-operator", what: "It runs Kafka clusters described by Kafka and KafkaNodePool objects.", tip: "The operator alone runs no Kafka. Create a cluster with install-kafka."}
+      - {name: loki, comp: loki, title: "Grafana Loki (log storage)", admin: "no", sel: "app.kubernetes.io/instance=loki", what: "It stores and indexes logs so that Grafana can search them.", tip: "Loki only stores logs; an agent (Grafana Alloy, Promtail's successors, or the OpenTelemetry Collector) must ship them. Add it to Grafana with configure-grafana-datasource --type loki. The chart's defaults expect object storage - read its values before installing."}
+      - {name: tempo, comp: tempo, title: "Grafana Tempo (trace storage)", admin: "no", sel: "app.kubernetes.io/instance=tempo", what: "It stores distributed traces for Grafana.", tip: "An alternative to the demonstration Jaeger for longer retention. Add it to Grafana with configure-grafana-datasource --type tempo and point the tracing provider at it."}
+      - {name: argocd, comp: argocd, title: "Argo CD (GitOps deployment)", admin: "yes", sel: "app.kubernetes.io/part-of=argocd", what: "It keeps the cluster in step with manifests and Helm charts stored in Git.", tip: "In GitOps mode Argo CD OWNS the applications: do not also install or upgrade them with the Helm scripts, or the two undo each other. Its first administrator password is in the Secret argocd-initial-admin-secret - read it on purpose, change it, then delete that Secret. Not exposed by default; use port-forward-service."}
+      - {name: jenkins, comp: jenkins, title: "Jenkins (build server)", admin: "no", sel: "app.kubernetes.io/instance=jenkins", what: "It builds and tests the applications, publishes images, and - in GitOps mode - writes the new image version into Git.", tip: "The chart stores the administrator password in the Secret jenkins (key jenkins-admin-password). Give build jobs their own narrow credentials; never the cluster administrator's. Not exposed by default; use port-forward-service."}
+      - {name: opensearch, comp: opensearch, title: "OpenSearch (search and log analytics)", admin: "yes", sel: "app.kubernetes.io/instance=opensearch", what: "It stores and searches logs and other documents.", tip: "OpenSearch needs a lot of memory (several GiB per node) and the kernel setting vm.max_map_count=262144 on the nodes; it is too heavy for most laptop clusters. The chart requires you to set an initial administrator password - give it through a values file that you keep out of Git."}
+      - {name: openldap, comp: openldap, title: "OpenLDAP (directory server)", admin: "no", sel: "app.kubernetes.io/instance=openldap", what: "It is a directory of users and groups that Keycloak can use as a user federation source.", tip: "Set the administrator passwords through a values file that you keep out of Git (the chart's defaults are examples, not secrets). Connect it in Keycloak under User federation; use LDAPS or StartTLS."}
+    tasks:
+      "install-<<name>>":
+        p: "Install <<title>> with its official Helm chart, pinned in config/versions.yaml."
+        op: change
+        admin: "<<admin>>"
+        traits: [kube, nons, change, timeout]
+        b: |
+          censure "Namespace ${VER.<<comp>>.namespace}" namespace ${VER.<<comp>>.namespace}
+          helm-component <<comp>>
+          if !dry-run
+            note "Next: verify-<<name>>"
+          end
+        ex: ["--dry-run", ""]
+        noauto_ex: true
+        notes: ["<<what>>", "<<tip>>", "Chart and version come from config/versions.yaml; settings from config/values/<<comp>>.yaml if that file exists, otherwise the chart's own defaults.", "Optional: nothing else in the toolkit needs it unless a demonstration says so."]
+        rel: ["verify-<<name>>", "get-<<name>>-status", "upgrade-<<name>>", "uninstall-<<name>>", get-optional-components]
+      "upgrade-<<name>>":
+        p: "Upgrade <<title>> to the pinned (or given) chart version."
+        op: change
+        admin: "<<admin>>"
+        traits: [kube, nons, change, timeout]
+        b: |
+          if !ok h status ${VER.<<comp>>.release} --namespace=${VER.<<comp>>.namespace}
+            fail 6 "Release ${VER.<<comp>>.release} was not found in namespace ${VER.<<comp>>.namespace}. Use install-<<name>>."
+          end
+          helm-component <<comp>>
+        ex: ["--dry-run", ""]
+        noauto_ex: true
+        downtime: "The component's pods are replaced; what depends on it pauses meanwhile."
+        notes: ["Read the component's release notes first: CRDs and stored data may need manual steps between major versions.", "Helm does not upgrade CRDs that it installed from a chart's crds/ folder."]
+        rel: ["get-<<name>>-status", "verify-<<name>>", get-helm-release-history, rollback-helm-release]
+      "uninstall-<<name>>":
+        p: "Remove <<title>> (its Helm release). CRDs and persistent volumes are kept."
+        op: destroy
+        admin: "<<admin>>"
+        traits: [kube, nons, confirm]
+        b: |
+          helm-uninstall ${VER.<<comp>>.release} ${VER.<<comp>>.namespace}
+          if !dry-run
+            note "Helm keeps CRDs and PersistentVolumeClaims. Objects of those CRDs stay as inert records; remove them on purpose if you want a clean cluster."
+          end
+        ex: ["--dry-run", "--yes"]
+        noauto_ex: true
+        notes: ["What depended on the component stops working: check that first (get-<<name>>-status).", "The namespace is kept."]
+        rel: ["install-<<name>>", "get-<<name>>-status", get-optional-components]
+      "get-<<name>>-status":
+        p: "Show the state of <<title>> - Helm release, pods, images and Services."
+        traits: [kube, nons]
+        fmt: text,json,yaml,csv,markdown,html
+        b: |
+          lreport "Status of <<name>>"
+          field "Namespace" "${VER.<<comp>>.namespace}"
+          field "Pinned chart" "${VER.<<comp>>.chart} ${VER.<<comp>>.chart_version}"
+          show "Helm release" h list --namespace=${VER.<<comp>>.namespace} --filter=^${VER.<<comp>>.release}$ --no-headers
+          check "Pods of the component exist" nonempty "" 6 "No pod carries the label <<sel>> in the namespace: the component is not installed (or labels its pods differently - look at get-pods)." "install-<<name>> get-pods" k get pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>> -o name
+          check "Every pod is ready" empty "" 15 "Pods of the component that are not ready." "get-<<name>>-errors describe-pod" ctpl @not-ready-pods pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>>
+          evidence "Pods (name, phase, restarts, images)" ctpl @pod-rows pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>>
+          evidence "Services in the namespace (name, type, ports)" ctpl '{{range .items}}{{.metadata.name}}  {{.spec.type}}  {{range .spec.ports}}{{.port}} {{end}}{{"\n"}}{{end}}' services --namespace=${VER.<<comp>>.namespace}
+          endreport
+        ex: ["", "--output json"]
+        noauto_ex: true
+        notes: ["<<what>>"]
+        rel: ["verify-<<name>>", "get-<<name>>-errors", "get-<<name>>-logs", "install-<<name>>"]
+      "verify-<<name>>":
+        p: "Verify that <<title>> is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident."
+        traits: [kube, nons]
+        fmt: text,json,yaml,csv,markdown,html
+        b: |
+          lreport "Verification of <<name>>"
+          field "Namespace" "${VER.<<comp>>.namespace}"
+          check "The Helm release is deployed" match 'deployed' 13 "The release is missing, failed or pending." "install-<<name>> diagnose-helm" h list --namespace=${VER.<<comp>>.namespace} --filter=^${VER.<<comp>>.release}$ --no-headers
+          check "Pods of the component exist" nonempty "" 6 "No pod with the label <<sel>>." "install-<<name>>" k get pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>> -o name
+          check "Every pod is ready" empty "" 15 "Pods that are not ready." "get-<<name>>-errors" ctpl @not-ready-pods pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>>
+          check "No container is blocked or crashing" empty "" 15 "Containers that cannot run." "get-<<name>>-errors diagnose-pod" ctpl @waiting pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>>
+          wcheck "No container restarted often" empty "" 20 "More than three restarts." "diagnose-crashloop diagnose-oom" ctpl @restarts pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>>
+          wcheck "No Service of the namespace is exposed outside the cluster" empty "" 20 "Services of type NodePort or LoadBalancer in this namespace. Administration interfaces should stay inside the cluster." "get-service-status" ctpl '{{range .items}}{{if ne .spec.type "ClusterIP"}}{{.metadata.name}} ({{.spec.type}}){{"\n"}}{{end}}{{end}}' services --namespace=${VER.<<comp>>.namespace}
+          endreport
+        ex: ["", "--output json"]
+        noauto_ex: true
+        notes: ["<<tip>>"]
+        rel: ["get-<<name>>-status", "get-<<name>>-errors", "install-<<name>>", "upgrade-<<name>>"]
+      "get-<<name>>-errors":
+        p: "Collect signs of trouble in <<title>> - unready pods, blocked containers, restarts and warning events."
+        traits: [kube, nons]
+        fmt: text,json,yaml,csv,markdown,html
+        b: |
+          lreport "Errors of <<name>>"
+          field "Namespace" "${VER.<<comp>>.namespace}"
+          check "Every pod is ready" empty "" 15 "Pods that are not ready." "describe-pod get-<<name>>-logs" ctpl @not-ready-pods pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>>
+          check "No container is blocked or crashing" empty "" 15 "ImagePullBackOff, CrashLoopBackOff, CreateContainerConfigError ..." "diagnose-pod diagnose-image-pull diagnose-crashloop" ctpl @waiting pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>>
+          wcheck "No container restarted often" empty "" 20 "More than three restarts." "get-previous-logs diagnose-oom" ctpl @restarts pods --namespace=${VER.<<comp>>.namespace} --selector=<<sel>>
+          wcheck "Every volume claim in the namespace is Bound" empty "" 20 "Claims without a volume." "diagnose-storage" ctpl '{{range .items}}{{if ne .status.phase "Bound"}}{{.metadata.name}}: {{.status.phase}}{{"\n"}}{{end}}{{end}}' persistentvolumeclaims --namespace=${VER.<<comp>>.namespace}
+          wcheck "No recent warning events in the namespace" empty "" 20 "The latest warnings." "get-namespace-events" last 12 ctpl @warn-events events --namespace=${VER.<<comp>>.namespace} --field-selector=type=Warning --sort-by=.lastTimestamp
+          endreport
+        ex: ["", "--output json"]
+        noauto_ex: true
+        notes: ["Log lines are not included; read them with get-<<name>>-logs, which masks passwords and tokens."]
+        rel: ["get-<<name>>-status", "get-<<name>>-logs", "verify-<<name>>", diagnose-pod]

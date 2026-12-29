@@ -1,0 +1,12 @@
+# example: 04-java-application
+# step: 04-test
+# title: Test
+# about: Exercises the example "a java 25 spring boot application with helm" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+get-java-application-logs {NS} --name java-home
+get-java-application-errors {NS} --name java-home

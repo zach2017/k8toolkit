@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Single Sign-On - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="single-sign-on">Single Sign-On</h1>
+<blockquote>
+<p>Sign in once, use several applications, sign out everywhere - the
+whole browser journey, step by step.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Single sign-on (SSO) means: you sign in once at Keycloak, and every
+application of the realm accepts you without asking for the password
+again.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>One login page to protect instead of many. One place to switch on a
+second factor. One sign-out that really ends everything. And users type
+their password in exactly one place.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><strong>The journey in 13 steps.</strong> (1) You open the public
+home page - no login. (2) You click a link to the web client. (3) The
+web client sees no session and (4) sends your browser to Keycloak, with
+a one-time PKCE challenge. (5) Keycloak shows its login page. (6) You
+sign in. (7) Keycloak sends the browser back with a one-time code. (8)
+The web client swaps the code for tokens - directly with Keycloak, using
+its client secret and the PKCE verifier. (9) It starts a session and
+shows the page. (10) You open the administration: it also sends you to
+Keycloak, (11) but Keycloak still knows you and sends you straight back
+- no password. (12) The applications call the API with your access
+token. (13) You sign out: the application ends its session and tells
+Keycloak, which ends the single sign-on session for all
+applications.</p>
+<p><strong>Option A (used by the demonstration):</strong> each
+application uses Spring Security's OIDC login. <strong>Option
+B:</strong> a login proxy (OAuth2 Proxy) at the gateway with Istio
+external authorization logs users in before requests reach the
+applications. Use B for applications that cannot do OIDC themselves.</p>
+<p><strong>Try it by hand in a browser:</strong> open
+<code>https://home.demo.local</code>, follow the link to the
+application, sign in as <code>user1</code>, open
+<code>https://admin.demo.local</code> (you are refused: no admin role -
+but not asked for a password), sign out, and open the profile page
+again: Keycloak asks for the password.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Single sign-on is like showing your ID once at the school gate and
+then entering every classroom without being asked again.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>OpenID Connect login (browser authentication)</strong></p>
+<figure><img src="img/oidc-login.png" alt="Diagram: OpenID Connect login (browser authentication)"><figcaption>OpenID Connect login (browser authentication)</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Istio with routing, Keycloak with the realm, and Docker to build the
+applications.</li>
+<li>Host names that resolve on your computer
+(<code>configure-demo-hosts</code>).</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Prepare everything in one go: <code>run-sso-demo</code> (with
+<code>--dry-run</code> first). It calls <code>configure-sso</code>,
+builds and deploys the applications and runs the tests.</li>
+<li>Or step by step: <code>configure-sso</code>, then
+<code>deploy-java-home</code>, <code>deploy-java-api-server</code>,
+<code>deploy-java-web-client</code>,
+<code>deploy-java-admin</code>.</li>
+<li>Check the redirect address: <code>check-oidc-redirect</code>.</li>
+<li>Test the journey: <code>test-public-home</code>,
+<code>test-protected-page</code>, <code>test-oidc-login</code>,
+<code>test-sso-login</code>, <code>test-sso-logout</code>.</li>
+<li>For Option B: <code>create-oauth2-proxy-secret</code>,
+<code>install-oauth2-proxy</code>,
+<code>configure-external-authorization</code>,
+<code>configure-gateway-authentication</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>HOME_HOST</code></td>
+<td><code>home.demo.local</code></td>
+<td>Public home page.</td>
+</tr>
+<tr class="even">
+<td><code>APPLICATION_HOST</code></td>
+<td><code>app.demo.local</code></td>
+<td>Web client; its redirect address is built from it.</td>
+</tr>
+<tr class="odd">
+<td><code>ADMIN_HOST</code></td>
+<td><code>admin.demo.local</code></td>
+<td>Administration.</td>
+</tr>
+<tr class="even">
+<td><code>API_HOST</code></td>
+<td><code>api.demo.local</code></td>
+<td>API.</td>
+</tr>
+<tr class="odd">
+<td><code>KEYCLOAK_HOST</code></td>
+<td><code>keycloak.demo.local</code></td>
+<td>Keycloak.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_REALM</code></td>
+<td><code>demorealm</code></td>
+<td>Realm.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Build and deploy the Java applications with single sign-on and test
+the sign-in (needs Keycloak; run-keycloak-demo provides it)</td>
+<td><code>./scripts/46-demos/run-sso-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-sso-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Prepare single sign-on for the demonstration applications (Option A)
+- client secrets, user passwords, realm, and a check</td>
+<td><code>./scripts/31-sso/configure-sso.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\31-sso\configure-sso.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Make one sign-in client ready - its secret in Kubernetes and its
+redirect address in Keycloak</td>
+<td><code>./scripts/31-sso/configure-oidc-client.sh --namespace demo --client java-web-client --dry-run</code></td>
+<td><code>scripts\31-sso\configure-oidc-client.bat --namespace demo --client java-web-client --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Check that an application sends visitors to the right Keycloak
+address, with PKCE, and that its redirect address is the registered
+one</td>
+<td><code>./scripts/31-sso/check-oidc-redirect.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\check-oidc-redirect.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Test that the public home page and its assets need no sign-in, and
+that nothing else is served there</td>
+<td><code>./scripts/31-sso/test-public-home.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-public-home.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Test that a protected page is not shown without sign-in - the
+visitor is redirected to the sign-in instead</td>
+<td><code>./scripts/31-sso/test-protected-page.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-protected-page.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Sign one demonstration user in like a browser does and check the
+tokens Keycloak returns</td>
+<td><code>./scripts/31-sso/test-oidc-login.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-oidc-login.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Test the whole sign-in journey - public page, redirect to Keycloak,
+sign-in, and a call to the API with the user's token</td>
+<td><code>./scripts/31-sso/test-sso-login.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-sso-login.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Test that a logout really ends the Keycloak session - afterwards the
+refresh token is refused</td>
+<td><code>./scripts/31-sso/test-sso-logout.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-sso-logout.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Show every clock of a sign-in (session and token lifetimes) and
+check that they are sensible and that old tokens are refused</td>
+<td><code>./scripts/31-sso/test-session-expiration.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-session-expiration.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Write one report about single sign-on - Keycloak addresses, issuer,
+keys, redirects, client credentials and the role table</td>
+<td><code>./scripts/31-sso/generate-sso-report.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\generate-sso-report.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Install OAuth2 Proxy, the sign-in helper for the gateway (Option B),
+wired to the Keycloak realm</td>
+<td><code>./scripts/31-sso/install-oauth2-proxy.sh --dry-run</code></td>
+<td><code>scripts\31-sso\install-oauth2-proxy.bat --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="run-sso-demo"><code>run-sso-demo</code></h3>
+<p>Build and deploy the Java applications with single sign-on and test
+the sign-in (needs Keycloak; run-keycloak-demo provides it).</p>
+<p>Now the school opens: every classroom (application) accepts the hall
+passes of the front office. One pass is enough for all rooms - that is
+single sign-on.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get statefulset keycloak --namespace=&lt;keycloak_namespace&gt; -o name</code></li>
+<li><code>step sso: configure-sso --namespace &lt;ns&gt;</code></li>
+<li><code>step build-&lt;_&gt;: build-java-docker-image --name &lt;_&gt; --tag &lt;tag&gt; --build-mode &lt;build-mode&gt;</code></li>
+<li><code>step push-&lt;_&gt;: push-java-docker-image --name &lt;_&gt; --tag &lt;tag&gt;</code></li>
+<li><code>step load-&lt;_&gt;: load-java-image-kind --name &lt;_&gt; --tag &lt;tag&gt;</code></li>
+<li><code>step deploy-java-home: deploy-java-home --namespace &lt;ns&gt; --tag &lt;tag&gt;</code></li>
+<li>... and 9 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-sso-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="configure-sso"><code>configure-sso</code></h3>
+<p>Prepare single sign-on for the demonstration applications (Option A)
+- client secrets, user passwords, realm, and a check.</p>
+<p>Before a school year starts the front office prints the hall passes,
+writes the class lists and tells every teacher which pass to accept.
+This script is that preparation: it creates the secrets the applications
+share with Keycloak, the passwords of the demonstration users, and the
+realm with its roles, groups, clients and users.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>step secret-web: create-keycloak-client-secret --client java-web-client --app-namespace &lt;ns&gt;</code></li>
+<li><code>step secret-admin: create-keycloak-client-secret --client java-admin --app-namespace &lt;ns&gt;</code></li>
+<li><code>step secret-service: create-keycloak-client-secret --client java-service-client --app-namespace &lt;ns&gt;</code></li>
+<li><code>step user-passwords: create-keycloak-demo-users-secret</code></li>
+<li><code>step realm: install-keycloak-realm --realm &lt;realm&gt;</code></li>
+<li><code>step discovery: check-oidc-discovery --namespace &lt;ns&gt; --realm &lt;realm&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/configure-sso.sh --namespace demo</code></li>
+</ul>
+<h3 id="configure-oidc-client"><code>configure-oidc-client</code></h3>
+<p>Make one sign-in client ready - its secret in Kubernetes and its
+redirect address in Keycloak.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script sets up the sign-on flows so the parts of the platform work
+together.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: create-keycloak-client-secret --client &lt;client&gt; --app-namespace &lt;ns&gt;</code></li>
+<li><code>toolkit script: configure-keycloak-redirect-uri --realm &lt;realm&gt; --client &lt;client&gt; --redirect-uri https://&lt;host&gt;/login/oauth2/code/keycloak --web-origin https://&lt;host&gt; --root-url https://&lt;host&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/configure-oidc-client.sh --namespace demo --client java-web-client</code></li>
+</ul>
+<h3 id="check-oidc-redirect"><code>check-oidc-redirect</code></h3>
+<p>Check that an application sends visitors to the right Keycloak
+address, with PKCE, and that its redirect address is the registered
+one.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script inspects the sign-on flows and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/check-oidc-redirect.sh --namespace demo --client java-admin</code></li>
+</ul>
+<h3 id="test-public-home"><code>test-public-home</code></h3>
+<p>Test that the public home page and its assets need no sign-in, and
+that nothing else is served there.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script runs a controlled experiment against the sign-on flows and
+reports whether the result matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-public-home.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="test-protected-page"><code>test-protected-page</code></h3>
+<p>Test that a protected page is not shown without sign-in - the visitor
+is redirected to the sign-in instead.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script runs a controlled experiment against the sign-on flows and
+reports whether the result matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-protected-page.sh --namespace demo --service java-admin --path /dashboard</code></li>
+</ul>
+<h3 id="test-oidc-login"><code>test-oidc-login</code></h3>
+<p>Sign one demonstration user in like a browser does and check the
+tokens Keycloak returns.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script runs a controlled experiment against the sign-on flows and
+reports whether the result matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-oidc-login.sh --namespace demo --user admin --client java-admin</code></li>
+</ul>
+<h3 id="test-sso-login"><code>test-sso-login</code></h3>
+<p>Test the whole sign-in journey - public page, redirect to Keycloak,
+sign-in, and a call to the API with the user's token.</p>
+<p>A new student walks the whole way once: reads the notice board in the
+hall (public page), knocks at the classroom (protected page), is sent to
+the front office, signs in there, comes back with a hall pass, and uses
+the pass in the library next door (the API).</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployment java-home -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-sso-login.sh --namespace demo --user admin</code></li>
+</ul>
+<h3 id="test-sso-logout"><code>test-sso-logout</code></h3>
+<p>Test that a logout really ends the Keycloak session - afterwards the
+refresh token is refused.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script runs a controlled experiment against the sign-on flows and
+reports whether the result matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-sso-logout.sh --namespace demo --user admin --client java-admin --output json</code></li>
+</ul>
+<h3
+id="test-session-expiration"><code>test-session-expiration</code></h3>
+<p>Show every clock of a sign-in (session and token lifetimes) and check
+that they are sensible and that old tokens are refused.</p>
+<p>Three clocks run after you sign in. The classroom forgets you when
+you sit still too long (application session). The hall pass has a time
+printed on it (access token). And the front office closes your file at
+the end of the day (single sign-on session). This script reads all three
+clocks.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-session-expiration.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="generate-sso-report"><code>generate-sso-report</code></h3>
+<p>Write one report about single sign-on - Keycloak addresses, issuer,
+keys, redirects, client credentials and the role table.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script collects information about the sign-on flows and writes a report
+you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: check-oidc-discovery --namespace &lt;ns&gt; --realm &lt;realm&gt; --output html --output-file &lt;output-dir&gt;/01-discovery.html</code></li>
+<li><code>toolkit script: check-oidc-issuer --namespace &lt;ns&gt; --realm &lt;realm&gt; --output html --output-file &lt;output-dir&gt;/02-issuer.html</code></li>
+<li><code>toolkit script: check-jwks --namespace &lt;ns&gt; --realm &lt;realm&gt; --from-pod &lt;from-pod&gt; --output html --output-file &lt;output-dir&gt;/03-keys.html</code></li>
+<li><code>toolkit script: check-oidc-redirect --namespace &lt;ns&gt; --realm &lt;realm&gt; --from-pod &lt;from-pod&gt; --output html --output-file &lt;output-dir&gt;/04-redirect.html</code></li>
+<li><code>toolkit script: test-api-authentication --namespace &lt;ns&gt; --realm &lt;realm&gt; --from-pod &lt;from-pod&gt; --output html --output-file &lt;output-dir&gt;/05-api-authentication.html</code></li>
+<li><code>toolkit script: test-client-credentials --namespace &lt;ns&gt; --realm &lt;realm&gt; --from-pod &lt;from-pod&gt; --output html --output-file &lt;output-dir&gt;/06-client-credentials.html</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/generate-sso-report.sh --namespace demo --output-dir ./reports/sso-2026-01 --skip-logins</code></li>
+</ul>
+<h3 id="install-oauth2-proxy"><code>install-oauth2-proxy</code></h3>
+<p>Install OAuth2 Proxy, the sign-in helper for the gateway (Option B),
+wired to the Keycloak realm.</p>
+<p>Some rooms of the school have no teacher at the door to check passes.
+So a hall monitor is placed at the main entrance: whoever has no pass is
+walked to the front office (Keycloak) first. OAuth2 Proxy is that hall
+monitor.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install &lt;pinned oauth2_proxy chart from config/versions.yaml&gt; --wait --set=extraArgs.oidc-issuer-url=&lt;issuer&gt; --set-string=extraArgs.skip-oidc-discovery=true --set=extraArgs.login-url=&lt;issuer&gt;/protocol/openid-connect/auth --set=extraArgs.redeem-url=&lt;internal&gt;/protocol/openid-connect/token --set=extraArgs.oidc-jwks-url=&lt;internal&gt;/protocol/openid-connect/certs --set=extraArgs.cookie-domain=.&lt;cookie-domain&gt; --set=extraArgs.whitelist-domain=.&lt;cookie-domain&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/install-oauth2-proxy.sh</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>run-sso-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>configure-sso</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>configure-oidc-client</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>check-oidc-redirect</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>test-public-home</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>test-protected-page</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>test-oidc-login</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>test-sso-login</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>test-sso-logout</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>test-session-expiration</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>generate-sso-report</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>install-oauth2-proxy</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/31-sso/check-oidc-discovery.sh</code> - Check the
+addresses and settings Keycloak publishes for a realm (the OpenID
+Connect discovery document).</li>
+<li><code>./scripts/31-sso/check-oidc-redirect.sh --namespace demo</code>
+- Check that an application sends visitors to the right Keycloak
+address, with PKCE, and that its redirect address is the registered
+one.</li>
+<li><code>./scripts/31-sso/test-sso-login.sh --namespace demo</code> -
+Test the whole sign-in journey - public page, redirect to Keycloak,
+sign-in, and a call to the API with the user's token.</li>
+<li><code>./scripts/31-sso/test-sso-logout.sh --namespace demo</code> -
+Test that a logout really ends the Keycloak session - afterwards the
+refresh token is refused.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Expecting Istio RequestAuthentication to show a login page.</td>
+<td>It never does. It validates tokens. Login is done by the application
+(A) or the login proxy (B).</td>
+</tr>
+<tr class="even">
+<td>A redirect address that does not match exactly.</td>
+<td>Keycloak refuses with "invalid redirect uri".
+<code>check-oidc-redirect</code> compares both sides.</td>
+</tr>
+<tr class="odd">
+<td>Signing out only in the application.</td>
+<td>The Keycloak session stays, and the next click signs you in again.
+The demonstration uses OIDC logout, which ends both.</td>
+</tr>
+<tr class="even">
+<td>Several replicas with sessions in memory.</td>
+<td>A request to another pod has no session: a redirect loop. Use one
+replica or sticky sessions; the deploy script warns you.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The browser loops between application and Keycloak.</td>
+<td><code>diagnose-sso</code></td>
+</tr>
+<tr class="even">
+<td>"Invalid redirect uri".</td>
+<td><code>check-oidc-redirect</code></td>
+</tr>
+<tr class="odd">
+<td>Login works, the API says 401.</td>
+<td><code>diagnose-401</code></td>
+</tr>
+<tr class="even">
+<td>You want a written summary.</td>
+<td><code>generate-sso-report</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Authorization Code with PKCE is used for every browser login. The
+password grant is disabled.</li>
+<li>Tokens stay on the server side; the browser only holds a session
+cookie (HttpOnly, Secure, SameSite).</li>
+<li>Redirect addresses are exact - no wildcards.</li>
+<li>APIs answer 401 or 403 and never redirect to a login page; that also
+prevents redirect loops.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/45-cleanup/cleanup-demo.sh --namespace demo --demo complete --dry-run</code>
+- Remove what one demonstration created - its Helm releases, the objects
+the toolkit made in its namespace, test pods and load tests.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://oauth2-proxy.github.io/oauth2-proxy/">https://oauth2-proxy.github.io/oauth2-proxy/</a></li>
+<li><a
+href="https://openid.net/specs/openid-connect-rpinitiated-1_0.html">https://openid.net/specs/openid-connect-rpinitiated-1_0.html</a></li>
+<li><a
+href="https://docs.spring.io/spring-security/reference/servlet/oauth2/login/core.html">https://docs.spring.io/spring-security/reference/servlet/oauth2/login/core.html</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/">https://kubernetes.io/docs/concepts/overview/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/getting-started/">https://istio.io/latest/docs/setup/getting-started/</a></li>
+<li><a
+href="https://www.keycloak.org/getting-started/getting-started-kube">https://www.keycloak.org/getting-started/getting-started-kube</a></li>
+<li><a
+href="https://www.keycloak.org/securing-apps/oidc-layers">https://www.keycloak.org/securing-apps/oidc-layers</a></li>
+<li><a
+href="https://docs.spring.io/spring-security/reference/servlet/oauth2/index.html">https://docs.spring.io/spring-security/reference/servlet/oauth2/index.html</a></li>
+<li><a
+href="https://istio.io/latest/docs/tasks/security/authorization/authz-custom/">https://istio.io/latest/docs/tasks/security/authorization/authz-custom/</a></li>
+<li><a
+href="https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview">https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview</a></li>
+</ul>
+<hr />
+<p>Next: <a href="23-Java25-Spring-Boot.html">Java 25 Spring Boot</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

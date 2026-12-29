@@ -1,0 +1,34 @@
+# "helm test" pod: the realm publishes its OpenID Connect discovery document.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "keycloak-realm.fullname" . }}-test-discovery
+  labels:
+    {{- include "keycloak-realm.labels" . | nindent 4 }}
+    tk.toolkit/test-pod: "true"
+    {{- with .Values.job.podLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: curl
+      image: curlimages/curl:8.24.0
+      command: ["curl", "--fail", "--silent", "--show-error", "--max-time", "10", "--output", "/dev/null",
+                "{{ .Values.keycloak.url }}/realms/{{ .Values.realm.name }}/.well-known/openid-configuration"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}

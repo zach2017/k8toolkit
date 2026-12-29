@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>OAuth2 and OIDC - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="oauth2-and-oidc">OAuth2 and OIDC</h1>
+<blockquote>
+<p>Tokens in plain words: who issues them, what is inside, how an API
+checks them, and what 401 and 403 mean.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p><strong>OAuth 2</strong> is a way to give a program a limited pass
+instead of your password. <strong>OpenID Connect (OIDC)</strong> adds a
+way to tell the program who you are. The pass is a
+<strong>token</strong>: a small signed text, usually a JWT.</p>
+<p>An <strong>access token</strong> is shown to an API. An <strong>ID
+token</strong> tells the application who signed in. A <strong>refresh
+token</strong> gets new access tokens.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Applications never see your password - only Keycloak does. A stolen
+access token is useless after a few minutes. And an API can check a
+token by itself, without asking Keycloak on every request.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Keycloak signs each token with a private key and publishes the
+matching public keys (the JWKS). An API checks four things: the
+signature, the <strong>issuer</strong> (was it my realm?), the
+<strong>audience</strong> (is it meant for me?) and the expiry time.
+Then it looks at the roles.</p>
+<p>No valid token: <strong>401</strong>. A valid token without the
+needed role: <strong>403</strong>. An API never answers with a redirect
+to a login page - a program could not use one.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A JWT is like a temporary access badge with your name, your roles and
+an expiry time printed on it, stamped so it cannot be forged.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A JWT is like a signed permission slip: it says who you are and what
+you may do, until it expires.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>JWT validation</strong></p>
+<figure><img src="img/jwt-validation.png" alt="Diagram: JWT validation"><figcaption>JWT validation</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>The realm and at least the API (<code>java-api-server</code>)
+deployed.</li>
+<li>The test pod in the application namespace.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Look at what Keycloak publishes:
+<code>check-oidc-discovery</code>.</li>
+<li>Get a token as a program: <code>get-access-token</code> (it is
+written to a private file, never to the screen).</li>
+<li>Look inside without revealing the signature:
+<code>decode-jwt</code>.</li>
+<li>Check the three fields that matter: <code>check-oidc-issuer</code>,
+<code>check-oidc-audience</code>, <code>check-jwks</code>.</li>
+<li>Test the API: <code>test-api-authentication</code> and
+<code>test-api-authorization</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KEYCLOAK_REALM</code></td>
+<td><code>demorealm</code></td>
+<td>Realm that issues the tokens.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_HOST</code></td>
+<td><code>keycloak.demo.local</code></td>
+<td>Public host: the issuer is
+<code>https://HOST/realms/REALM</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>API_HOST</code></td>
+<td><code>api.demo.local</code></td>
+<td>Public host of the API.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check the addresses and settings Keycloak publishes for a realm (the
+OpenID Connect discovery document)</td>
+<td><code>./scripts/31-sso/check-oidc-discovery.sh</code></td>
+<td><code>scripts\31-sso\check-oidc-discovery.bat</code></td>
+</tr>
+<tr class="even">
+<td>Compare the issuer in three places - Keycloak, the applications and
+the mesh. They must be identical, character by character</td>
+<td><code>./scripts/31-sso/check-oidc-issuer.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\check-oidc-issuer.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Check that tokens for the API carry its name as audience, and that
+the API asks for it</td>
+<td><code>./scripts/31-sso/check-oidc-audience.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\check-oidc-audience.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Check that Keycloak publishes its signing keys and that the
+applications and the mesh fetch them from an address they can reach</td>
+<td><code>./scripts/31-sso/check-jwks.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\check-jwks.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Fetch a token from Keycloak into a private file - for a program
+(client credentials) or for a demonstration user (browser-style
+sign-in)</td>
+<td><code>./scripts/31-sso/get-access-token.sh --namespace demo --token-file ./output/service.token</code></td>
+<td><code>scripts\31-sso\get-access-token.bat --namespace demo --token-file .\output/service.token</code></td>
+</tr>
+<tr class="even">
+<td>Show what is written in a token (issuer, user, roles, audience,
+expiry) without printing the token itself</td>
+<td><code>./scripts/31-sso/decode-jwt.sh --token-file ./output/user1.token</code></td>
+<td><code>scripts\31-sso\decode-jwt.bat --token-file .\output/user1.token</code></td>
+</tr>
+<tr class="odd">
+<td>Test that the API tells callers apart - no token, a forged token, an
+outdated token and a real token</td>
+<td><code>./scripts/31-sso/test-api-authentication.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-api-authentication.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Test that the API gives one user exactly the rights of the user's
+roles - reading, stock, and administration data</td>
+<td><code>./scripts/31-sso/test-api-authorization.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-api-authorization.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Test the whole role table - sign in as admin, developer, user1 and
+viewer and compare what each may read with the design</td>
+<td><code>./scripts/31-sso/test-role-access.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-role-access.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Test the sign-in of a program (OAuth 2.0 Client Credentials) from
+token request to a successful API call</td>
+<td><code>./scripts/31-sso/test-client-credentials.sh --namespace demo</code></td>
+<td><code>scripts\31-sso\test-client-credentials.bat --namespace demo</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-oidc-discovery"><code>check-oidc-discovery</code></h3>
+<p>Check the addresses and settings Keycloak publishes for a realm (the
+OpenID Connect discovery document).</p>
+<p>The discovery document is the notice board of the front office: it
+lists where to sign in, where passes are issued and where the stamp can
+be checked. Every application reads the same board.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/check-oidc-discovery.sh --realm demorealm --output json</code></li>
+</ul>
+<h3 id="check-oidc-issuer"><code>check-oidc-issuer</code></h3>
+<p>Compare the issuer in three places - Keycloak, the applications and
+the mesh. They must be identical, character by character.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script inspects the sign-on flows and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get customresourcedefinition requestauthentications.security.istio.io -o name</code></li>
+<li><code>kubectl get requestauthentications.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/check-oidc-issuer.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="check-oidc-audience"><code>check-oidc-audience</code></h3>
+<p>Check that tokens for the API carry its name as audience, and that
+the API asks for it.</p>
+<p>A concert ticket says which hall it is for. A ticket for hall B does
+not get you into hall A, even though it is genuine. The audience is that
+line on the token: the API only accepts tokens made out to it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployments -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/check-oidc-audience.sh --namespace demo --client java-service-client --audience java-api-server --output json</code></li>
+</ul>
+<h3 id="check-jwks"><code>check-jwks</code></h3>
+<p>Check that Keycloak publishes its signing keys and that the
+applications and the mesh fetch them from an address they can reach.</p>
+<p>Every pass carries a stamp. To check a stamp you need a picture of
+the real one. The JWKS address is where Keycloak hangs up pictures of
+its stamps (public keys). If an application cannot get there, it cannot
+tell real passes from forged ones and refuses all.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get customresourcedefinition requestauthentications.security.istio.io -o name</code></li>
+<li><code>kubectl get requestauthentications.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get peerauthentications.security.istio.io --namespace=&lt;kns&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/check-jwks.sh --namespace demo --from-pod tk-mesh-test --output json</code></li>
+</ul>
+<h3 id="get-access-token"><code>get-access-token</code></h3>
+<p>Fetch a token from Keycloak into a private file - for a program
+(client credentials) or for a demonstration user (browser-style
+sign-in).</p>
+<p>This script goes to the front office for you and brings back a hall
+pass in a sealed envelope. It never reads the pass aloud. A program gets
+its pass by showing its own delivery card; a person gets one by signing
+in.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/get-access-token.sh --namespace demo --user user1 --token-file ./output/user1.token</code></li>
+</ul>
+<h3 id="decode-jwt"><code>decode-jwt</code></h3>
+<p>Show what is written in a token (issuer, user, roles, audience,
+expiry) without printing the token itself.</p>
+<p>A token is a hall pass with three parts: a header, the text of the
+pass, and a stamp. The text is not secret writing, only packed (base64).
+This script unpacks the text and reads it to you - who issued the pass,
+for whom, for which room and until when.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/decode-jwt.sh --token-file ./output/service.token --output json</code></li>
+</ul>
+<h3
+id="test-api-authentication"><code>test-api-authentication</code></h3>
+<p>Test that the API tells callers apart - no token, a forged token, an
+outdated token and a real token.</p>
+<p>Authentication answers one question: who are you? The guard is tested
+with four visitors: one with no badge, one with a badge drawn by hand,
+one with last year's badge, and one with a real badge. Only the last may
+be let in - what he may do inside is the next question
+(authorization).</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secret java-service-client-oidc -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-api-authentication.sh --namespace demo --path /api/inventory</code></li>
+</ul>
+<h3 id="test-api-authorization"><code>test-api-authorization</code></h3>
+<p>Test that the API gives one user exactly the rights of the user's
+roles - reading, stock, and administration data.</p>
+<p>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again. This
+script runs a controlled experiment against the sign-on flows and
+reports whether the result matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-api-authorization.sh --namespace demo --user viewer --expect-inventory 403</code></li>
+</ul>
+<h3 id="test-role-access"><code>test-role-access</code></h3>
+<p>Test the whole role table - sign in as admin, developer, user1 and
+viewer and compare what each may read with the design.</p>
+<p>Four students with four different passes try the same three doors:
+the classroom, the store room and the staff room. The list on the wall
+says who may enter where. This test checks every door for every pass
+against that list.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployment java-admin -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-role-access.sh --namespace demo --from-pod tk-mesh-test</code></li>
+</ul>
+<h3
+id="test-client-credentials"><code>test-client-credentials</code></h3>
+<p>Test the sign-in of a program (OAuth 2.0 Client Credentials) from
+token request to a successful API call.</p>
+<p>The delivery truck shows its own delivery card at the office, gets a
+day ticket and drives through the goods entrance. This test follows the
+truck: is the card accepted, is the ticket made out correctly, and does
+the gate open?</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secret &lt;client&gt;-oidc -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/31-sso/test-client-credentials.sh --namespace demo --from-pod tk-mesh-test</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-oidc-discovery</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-oidc-issuer</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-oidc-audience</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-jwks</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-access-token</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>decode-jwt</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>test-api-authentication</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>test-api-authorization</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>test-role-access</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>test-client-credentials</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/31-sso/check-oidc-issuer.sh --namespace demo</code>
+- Compare the issuer in three places - Keycloak, the applications and
+the mesh. They must be identical, character by character.</li>
+<li><code>./scripts/31-sso/check-oidc-audience.sh --namespace demo</code>
+- Check that tokens for the API carry its name as audience, and that the
+API asks for it.</li>
+<li><code>./scripts/31-sso/check-jwks.sh --namespace demo</code> - Check
+that Keycloak publishes its signing keys and that the applications and
+the mesh fetch them from an address they can reach.</li>
+<li><code>./scripts/31-sso/test-api-authentication.sh --namespace demo</code>
+- Test that the API tells callers apart - no token, a forged token, an
+outdated token and a real token.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Checking only the signature.</td>
+<td>A token for another API is also signed correctly. Check issuer
+<strong>and</strong> audience.</td>
+</tr>
+<tr class="even">
+<td>Pasting a token into a website to read it.</td>
+<td>A token is a key. Decode it locally with
+<code>decode-jwt</code>.</td>
+</tr>
+<tr class="odd">
+<td>Long-lived access tokens.</td>
+<td>Keep them short (minutes) and use refresh tokens.</td>
+</tr>
+<tr class="even">
+<td>Returning a login page from an API.</td>
+<td>Programs cannot log in to HTML. Return 401 with a clear error.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The API answers 401.</td>
+<td><code>diagnose-401</code></td>
+</tr>
+<tr class="even">
+<td>The API answers 403.</td>
+<td><code>diagnose-403</code></td>
+</tr>
+<tr class="odd">
+<td>A token looks right but is rejected.</td>
+<td><code>diagnose-jwt</code></td>
+</tr>
+<tr class="even">
+<td>Keycloak's addresses seem wrong.</td>
+<td><code>diagnose-oidc</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Tokens are never printed by the scripts;
+<code>get-access-token</code> writes to a file that only you can
+read.</li>
+<li>The demonstration uses Authorization Code with PKCE for people and
+Client Credentials for programs. The password grant is disabled.</li>
+<li>Roles in a token are a claim by Keycloak. The API still decides what
+each role may do.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/45-cleanup/cleanup-test-pods.sh --namespace demo --dry-run</code>
+- Delete the test pods that the toolkit's network, mesh and token tests
+created.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html">https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html</a></li>
+<li><a
+href="https://openid.net/specs/openid-connect-core-1_0.html">https://openid.net/specs/openid-connect-core-1_0.html</a></li>
+<li><a
+href="https://datatracker.ietf.org/doc/html/rfc7636">https://datatracker.ietf.org/doc/html/rfc7636</a></li>
+<li><a
+href="https://datatracker.ietf.org/doc/html/rfc6749">https://datatracker.ietf.org/doc/html/rfc6749</a></li>
+<li><a
+href="https://www.keycloak.org/securing-apps/oidc-layers">https://www.keycloak.org/securing-apps/oidc-layers</a></li>
+<li><a
+href="https://docs.spring.io/spring-security/reference/servlet/oauth2/index.html">https://docs.spring.io/spring-security/reference/servlet/oauth2/index.html</a></li>
+<li><a
+href="https://istio.io/latest/docs/tasks/security/authorization/authz-custom/">https://istio.io/latest/docs/tasks/security/authorization/authz-custom/</a></li>
+<li><a
+href="https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview">https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview</a></li>
+</ul>
+<hr />
+<p>Next: <a href="22-Single-Sign-On.html">Single Sign-On</a> - Back to
+the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

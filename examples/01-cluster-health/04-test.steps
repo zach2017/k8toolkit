@@ -1,0 +1,13 @@
+# example: 01-cluster-health
+# step: 04-test
+# title: Test
+# about: Exercises the example "cluster health" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+get-cluster-errors
+get-cluster-warnings
+get-cluster-capacity

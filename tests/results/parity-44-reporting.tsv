@@ -1,0 +1,11 @@
+generate-cluster-health-report	44-reporting	read-only	0	0	OK	ok
+generate-namespace-report	44-reporting	read-only	15	15	OK	ok
+generate-deployment-report	44-reporting	read-only	0	0	OK	ok
+generate-pod-report	44-reporting	read-only	6	6	OK	ok
+generate-network-report	44-reporting	read-only	15	15	OK	ok
+generate-storage-report	44-reporting	read-only	0	0	OK	ok
+generate-istio-report	44-reporting	read-only	15	15	OK	ok
+generate-keycloak-report	44-reporting	read-only	0	0	OK	ok
+generate-keda-report	44-reporting	read-only	15	15	OK	ok
+generate-troubleshooting-report	44-reporting	read-only	15	15	OK	ok
+generate-full-platform-report	44-reporting	read-only	0	0	OK	ok

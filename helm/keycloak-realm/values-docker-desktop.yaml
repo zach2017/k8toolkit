@@ -1,0 +1,4 @@
+# Docker Desktop Kubernetes: the default host names (*.demo.local) and the in-cluster
+# Keycloak Service. Nothing to override; kept so that every environment has a file.
+keycloak:
+  url: http://keycloak.identity.svc.cluster.local:8080

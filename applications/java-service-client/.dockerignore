@@ -1,0 +1,16 @@
+# Keep the build context small and free of local state.
+target/
+.git/
+.idea/
+.vscode/
+*.iml
+*.log
+*.md
+Dockerfile*
+.dockerignore
+# Never send key material or local secrets into an image build.
+*.key
+*.p12
+*.jks
+*.pem
+.env

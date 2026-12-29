@@ -1,0 +1,10 @@
+security	No private key is stored in the project files	PASS	
+security	The namespace is hardened	PASS	
+security	Pods meet the Pod Security Standards	PASS	
+security	Pods are isolated by network policies	PASS	
+security	Nothing is published by accident	PASS	
+security	Authorization policies are consistent	PASS	
+security	The mesh rejects a request without a token	NOT RUN	the part under test was not found (not installed, or another namespace), see output/test-results/security/07-test-jwt-authentication.log
+security	The API rejects missing, forged, expired and wrong-audience tokens	PASS	
+security	The API enforces roles	PASS	
+security	Every role gets exactly what the role table says	PASS	

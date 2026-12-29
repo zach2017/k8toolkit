@@ -1,0 +1,5 @@
+helm	helm lint accepts every chart	PASS	9 charts
+helm	Every chart renders with its default and its example values	PASS	9 charts
+helm	Chart unit tests pass	PASS	9 charts
+helm	Rendered manifests match the Kubernetes schemas (kubeconform)	NOT RUN	kubeconform is not installed (schema check without a cluster); with a cluster use the deploy scripts with --dry-run
+helm	No image uses the unpinned tag latest	PASS	

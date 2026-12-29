@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Troubleshooting - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="troubleshooting">Troubleshooting</h1>
+<blockquote>
+<p>From "it does not work" to a cause: start broad, follow the request,
+and keep facts apart from guesses.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Troubleshooting is finding out why reality differs from what you
+asked for. The toolkit has a <code>diagnose-</code> script for each
+common situation. Each one collects the facts for that situation and
+tells you what they mean.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Under pressure people change things at random, and then nobody knows
+what fixed it or what made it worse. A fixed path - look, understand,
+then change one thing - is faster and leaves the system in a known
+state.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Go from outside to inside, or follow the request: cluster, node, pod,
+Service, gateway, sign-in. Each diagnose script prints three kinds of
+lines: <strong>confirmed</strong> findings (it saw this),
+<strong>possible</strong> causes (this would explain it - check with the
+script named next to it), and next steps.</p>
+<p>Diagnose scripts <strong>never change anything</strong>. They do not
+restart, delete or "fix".</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Troubleshooting is like the school nurse's routine: look and measure
+first, then explain, and only then treat.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Troubleshooting flow</strong></p>
+<figure><img src="img/troubleshooting-flow.png" alt="Diagram: Troubleshooting flow"><figcaption>Troubleshooting flow</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> with read access. Some checks start a
+short-lived test pod.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Start broad: <code>get-cluster-health</code>, then
+<code>diagnose-namespace</code>.</li>
+<li>Go to the thing that fails: <code>diagnose-deployment</code>,
+<code>diagnose-pod</code> or <code>diagnose-service</code>.</li>
+<li>For a status code use the matching script:
+<code>diagnose-401</code>, <code>diagnose-403</code>,
+<code>diagnose-404</code>, <code>diagnose-502</code>,
+<code>diagnose-503</code>, <code>diagnose-504</code>.</li>
+<li>Collect everything for a colleague:
+<code>collect-support-bundle</code> (no secret values inside).</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Diagnose the cluster as a whole - API server, nodes, system pods,
+DNS, scheduling and recent warnings</td>
+<td><code>./scripts/43-troubleshooting/diagnose-cluster.sh</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-cluster.bat</code></td>
+</tr>
+<tr class="even">
+<td>Diagnose a namespace - which workloads are unhealthy, and the first
+evidence why</td>
+<td><code>./scripts/43-troubleshooting/diagnose-namespace.sh --namespace demo</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-namespace.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Diagnose one Deployment - rollout, pods, images, probes, Service
+match and sidecar</td>
+<td><code>./scripts/43-troubleshooting/diagnose-deployment.sh --namespace demo --deployment java-api-server</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-deployment.bat --namespace demo --deployment java-api-server</code></td>
+</tr>
+<tr class="even">
+<td>Diagnose one pod - scheduling, containers, exit codes, restarts,
+readiness and events</td>
+<td><code>./scripts/43-troubleshooting/diagnose-pod.sh --namespace demo --pod java-api-server-7d9c8b6f5d-abcde</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-pod.bat --namespace demo --pod java-api-server-7d9c8b6f5d-abcde</code></td>
+</tr>
+<tr class="odd">
+<td>Diagnose one Service - selector, matching pods, ready endpoints,
+ports and policies in the way</td>
+<td><code>./scripts/43-troubleshooting/diagnose-service.sh --namespace demo --service java-api-server</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-service.bat --namespace demo --service java-api-server</code></td>
+</tr>
+<tr class="even">
+<td>Diagnose name resolution in the cluster - CoreDNS, its Service, and
+a lookup from a test pod</td>
+<td><code>./scripts/43-troubleshooting/diagnose-dns.sh --namespace demo</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-dns.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Diagnose the Istio ingress gateway - its pods and address, the
+Gateway objects, routes, backends and TLS Secrets</td>
+<td><code>./scripts/43-troubleshooting/diagnose-ingress-gateway.sh</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-ingress-gateway.bat</code></td>
+</tr>
+<tr class="even">
+<td>Diagnose the service mesh - control plane, injection, gateways, and
+whether the proxies have current configuration</td>
+<td><code>./scripts/43-troubleshooting/diagnose-istio.sh</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-istio.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Diagnose Keycloak - pods, database, Secrets, health endpoints and
+its public address</td>
+<td><code>./scripts/43-troubleshooting/diagnose-keycloak.sh</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-keycloak.bat</code></td>
+</tr>
+<tr class="even">
+<td>Diagnose single sign-on end to end - Keycloak, its public address
+and certificate, the mesh's token rules and the login proxy</td>
+<td><code>./scripts/43-troubleshooting/diagnose-sso.sh</code></td>
+<td><code>scripts\43-troubleshooting\diagnose-sso.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Collect the reports that someone helping you will ask for - cluster,
+namespace, errors, events - into one folder, with secrets masked</td>
+<td><code>./scripts/43-troubleshooting/collect-support-bundle.sh --namespace demo</code></td>
+<td><code>scripts\43-troubleshooting\collect-support-bundle.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Write a troubleshooting report of a namespace - every current
+problem with its evidence, in one document</td>
+<td><code>./scripts/44-reporting/generate-troubleshooting-report.sh --namespace demo --output-file ./reports/troubleshooting-demo.md</code></td>
+<td><code>scripts\44-reporting\generate-troubleshooting-report.bat --namespace demo --output-file .\reports/troubleshooting-demo.md</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="diagnose-cluster"><code>diagnose-cluster</code></h3>
+<p>Diagnose the cluster as a whole - API server, nodes, system pods,
+DNS, scheduling and recent warnings.</p>
+<p>This is the caretaker's morning round: are the lights on (API
+server), are all buildings open (nodes), does the telephone exchange
+work (DNS), is anything blocked?</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/readyz</code></li>
+<li><code>kubectl get nodes -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --namespace=kube-system -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployments --namespace=kube-system --selector=k8s-app=kube-dns -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get apiservices -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-cluster.sh --output markdown --output-file ./reports/cluster-diagnosis.md</code></li>
+</ul>
+<h3 id="diagnose-namespace"><code>diagnose-namespace</code></h3>
+<p>Diagnose a namespace - which workloads are unhealthy, and the first
+evidence why.</p>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix. This script gathers evidence about the problems, explains what it
+found in plain language and suggests what to check next. It never
+changes anything.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;ns&gt; -o jsonpath={.status.phase}</code></li>
+<li><code>kubectl get deployments -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get persistentvolumeclaims -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get resourcequotas -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get events --field-selector=type=Warning --sort-by=.lastTimestamp -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-namespace.sh --namespace identity --output markdown</code></li>
+</ul>
+<h3 id="diagnose-deployment"><code>diagnose-deployment</code></h3>
+<p>Diagnose one Deployment - rollout, pods, images, probes, Service
+match and sidecar.</p>
+<p>A Deployment that is not ready is like a shop counter with no
+cashier: this script asks, in order, whether a cashier was hired
+(scheduled), has arrived (image), keeps fainting (crash loop), and has
+opened the till (ready).</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;deployment&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --selector=&lt;sel&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get services -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get events --field-selector=type=Warning --sort-by=.lastTimestamp -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-deployment.sh --namespace demo --deployment grocery-api --output json</code></li>
+</ul>
+<h3 id="diagnose-pod"><code>diagnose-pod</code></h3>
+<p>Diagnose one pod - scheduling, containers, exit codes, restarts,
+readiness and events.</p>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix. This script gathers evidence about the problems, explains what it
+found in plain language and suggests what to check next. It never
+changes anything.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;pod&gt; -o name</code></li>
+<li><code>kubectl get pod &lt;pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get events --field-selector=involvedObject.name=&lt;pod&gt;,type=Warning -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-pod.sh --namespace demo --pod java-api-server-7d9c8b6f5d-abcde --output markdown</code></li>
+</ul>
+<h3 id="diagnose-service"><code>diagnose-service</code></h3>
+<p>Diagnose one Service - selector, matching pods, ready endpoints,
+ports and policies in the way.</p>
+<p>A Service is the shop's telephone number; the pods are the people who
+answer. This script checks that the number exists, that it is connected
+to somebody, and that somebody is at their desk.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get service &lt;service&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get service &lt;service&gt; -o name</code></li>
+<li><code>kubectl get pods --selector=&lt;sel&gt; -o name</code></li>
+<li><code>kubectl get endpointslices --selector=kubernetes.io/service-name=&lt;service&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --selector=&lt;sel&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-service.sh --namespace identity --service keycloak --output json</code></li>
+</ul>
+<h3 id="diagnose-dns"><code>diagnose-dns</code></h3>
+<p>Diagnose name resolution in the cluster - CoreDNS, its Service, and a
+lookup from a test pod.</p>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix. This script gathers evidence about the problems, explains what it
+found in plain language and suggests what to check next. It never
+changes anything.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments --namespace=kube-system --selector=k8s-app=kube-dns -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get endpointslices --namespace=kube-system --selector=kubernetes.io/service-name=kube-dns -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --namespace=kube-system --selector=k8s-app=kube-dns -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pod &lt;from-pod&gt; -o name</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- nslookup &lt;name&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-dns.sh --namespace demo --name keycloak.identity.svc.cluster.local</code></li>
+</ul>
+<h3
+id="diagnose-ingress-gateway"><code>diagnose-ingress-gateway</code></h3>
+<p>Diagnose the Istio ingress gateway - its pods and address, the
+Gateway objects, routes, backends and TLS Secrets.</p>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix. This script gathers evidence about the problems, explains what it
+found in plain language and suggests what to check next. It never
+changes anything.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods --selector=&lt;istio_gateway_selector&gt; -o name</code></li>
+<li><code>kubectl get pods --selector=&lt;istio_gateway_selector&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get services --selector=&lt;istio_gateway_selector&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get gateways.networking.istio.io --all-namespaces -o name</code></li>
+<li><code>kubectl get gateways.networking.istio.io --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secrets -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-ingress-gateway.sh --output markdown</code></li>
+</ul>
+<h3 id="diagnose-istio"><code>diagnose-istio</code></h3>
+<p>Diagnose the service mesh - control plane, injection, gateways, and
+whether the proxies have current configuration.</p>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix. This script gathers evidence about the problems, explains what it
+found in plain language and suggests what to check next. It never
+changes anything.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments --all-namespaces --selector=app=istiod -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get mutatingwebhookconfigurations --selector=app=sidecar-injector -o name</code></li>
+<li><code>kubectl get pods --namespace=&lt;istio_gateway_namespace&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get events --namespace=&lt;istio_namespace&gt; --field-selector=type=Warning --sort-by=.lastTimestamp -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-istio.sh --output markdown</code></li>
+</ul>
+<h3 id="diagnose-keycloak"><code>diagnose-keycloak</code></h3>
+<p>Diagnose Keycloak - pods, database, Secrets, health endpoints and its
+public address.</p>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix. This script gathers evidence about the problems, explains what it
+found in plain language and suggests what to check next. It never
+changes anything.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get statefulsets --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secret keycloak-admin -o name</code></li>
+<li><code>kubectl get secret keycloak-db -o name</code></li>
+<li><code>kubectl get statefulsets --namespace=&lt;postgres_namespace&gt; --selector=app.kubernetes.io/name=postgresql -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get events --field-selector=type=Warning --sort-by=.lastTimestamp -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-keycloak.sh --output markdown --output-file ./reports/keycloak-diagnosis.md</code></li>
+</ul>
+<h3 id="diagnose-sso"><code>diagnose-sso</code></h3>
+<p>Diagnose single sign-on end to end - Keycloak, its public address and
+certificate, the mesh's token rules and the login proxy.</p>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix. This script gathers evidence about the problems, explains what it
+found in plain language and suggests what to check next. It never
+changes anything.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get statefulsets --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get virtualservices.networking.istio.io --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secrets --namespace=&lt;istio_gateway_namespace&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get requestauthentications.security.istio.io --all-namespaces -o name</code></li>
+<li><code>kubectl get secrets --namespace=&lt;app-namespace&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployments --selector=app.kubernetes.io/name=oauth2-proxy -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/diagnose-sso.sh --app-namespace demo --output markdown</code></li>
+</ul>
+<h3 id="collect-support-bundle"><code>collect-support-bundle</code></h3>
+<p>Collect the reports that someone helping you will ask for - cluster,
+namespace, errors, events - into one folder, with secrets masked.</p>
+<p>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix. This script gathers many pieces of information about the problems
+into one folder.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>mkdir -p &lt;dir&gt;</code></li>
+<li><code>toolkit script: get-cluster-info --output text --output-file &lt;dir&gt;/cluster-info.txt [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: diagnose-cluster --output text --output-file &lt;dir&gt;/diagnose-cluster.txt [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: get-nodes --output text --output-file &lt;dir&gt;/nodes.txt [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: diagnose-namespace --namespace &lt;ns&gt; --output text --output-file &lt;dir&gt;/diagnose-namespace.txt [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: get-pods --namespace &lt;ns&gt; --output text --output-file &lt;dir&gt;/pods.txt [--context=&lt;ctx&gt;]</code></li>
+<li>... and 8 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/43-troubleshooting/collect-support-bundle.sh --namespace demo --output-dir /tmp/support</code></li>
+</ul>
+<h3
+id="generate-troubleshooting-report"><code>generate-troubleshooting-report</code></h3>
+<p>Write a troubleshooting report of a namespace - every current problem
+with its evidence, in one document.</p>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page. This script collects information about
+the reports and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get persistentvolumeclaims -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get endpointslices -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get horizontalpodautoscalers -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get jobs -o go-template=&lt;fields&gt;</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/44-reporting/generate-troubleshooting-report.sh --namespace demo --output html --output-file ./reports/troubleshooting-demo.html</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>diagnose-cluster</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>diagnose-namespace</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>diagnose-deployment</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>diagnose-pod</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>diagnose-service</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>diagnose-dns</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>diagnose-ingress-gateway</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>diagnose-istio</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>diagnose-keycloak</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>diagnose-sso</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>collect-support-bundle</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>generate-troubleshooting-report</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/02-cluster/get-cluster-health.sh</code> - Check the
+health endpoints of the API server, the nodes and the core add-ons.</li>
+<li><code>./scripts/04-namespaces/get-namespace-errors.sh --namespace demo</code>
+- Show the warning events and failing containers of one namespace.</li>
+<li><code>./scripts/09-errors/summarize-errors.sh --namespace demo</code>
+- Count the well-known problems found in events and container states, or
+list every problem the toolkit can recognise.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Restarting things until it works.</td>
+<td>You lose the evidence (logs of the crashed container, events). Look
+first: <code>get-previous-logs</code>.</td>
+</tr>
+<tr class="even">
+<td>Changing several things at once.</td>
+<td>Change one thing, test, then the next.</td>
+</tr>
+<tr class="odd">
+<td>Treating a possible cause as the cause.</td>
+<td>Confirm it with the script the diagnosis names.</td>
+</tr>
+<tr class="even">
+<td>Looking only at the application that reports the error.</td>
+<td>A 503 at the gateway is often a pod that is not ready two hops
+further on.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A pod crashes.</td>
+<td><code>diagnose-crashloop</code></td>
+</tr>
+<tr class="even">
+<td>A request gets 503.</td>
+<td><code>diagnose-503</code></td>
+</tr>
+<tr class="odd">
+<td>Sign-in fails.</td>
+<td><code>diagnose-sso</code></td>
+</tr>
+<tr class="even">
+<td>You need help from someone else.</td>
+<td><code>collect-support-bundle</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Diagnostics do not print secret values, tokens or the contents of
+mounted secrets.</li>
+<li>A support bundle is still internal information: names, addresses,
+images, log lines.</li>
+<li>Diagnose scripts never apply a fix by themselves.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/45-cleanup/cleanup-test-pods.sh --namespace demo --dry-run</code>
+- Delete the test pods that the toolkit's network, mesh and token tests
+created.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://www.keycloak.org/server/logging">https://www.keycloak.org/server/logging</a></li>
+<li><a
+href="https://istio.io/latest/docs/ops/diagnostic-tools/">https://istio.io/latest/docs/ops/diagnostic-tools/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/">https://kubernetes.io/docs/tasks/debug/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/">https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/</a></li>
+<li><a
+href="https://istio.io/latest/docs/ops/common-problems/">https://istio.io/latest/docs/ops/common-problems/</a></li>
+<li><a
+href="https://keda.sh/docs/latest/troubleshooting/">https://keda.sh/docs/latest/troubleshooting/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/kubectl/quick-reference/">https://kubernetes.io/docs/reference/kubectl/quick-reference/</a></li>
+<li><a
+href="https://prometheus.io/docs/prometheus/latest/querying/basics/">https://prometheus.io/docs/prometheus/latest/querying/basics/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/components/">https://kubernetes.io/docs/concepts/overview/components/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-cluster/">https://kubernetes.io/docs/tasks/debug/debug-cluster/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="34-Common-Errors.html">Common Errors</a> - Back to the
+<a href="README.html">list of guides</a>.</p>
+</body>
+</html>

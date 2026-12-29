@@ -1,0 +1,2021 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Compatibility Matrix - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="compatibility-matrix">Compatibility Matrix</h1>
+<blockquote>
+<p>Which versions the toolkit installs and uses, and how to change one
+safely.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Every component of the platform has a version, and not every version
+works with every other. This guide lists the versions the toolkit pins,
+and the rules between them.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>"Latest" changes under your feet. A platform installed today and
+again next month would differ, and a fault could not be traced to a
+change. Pinned versions make an installation repeatable.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>All versions live in one file: <code>config/versions.yaml</code>. The
+install scripts, the air-gap scripts and this guide all read it. Each
+version was checked against the official compatibility pages on the date
+written in the file; <code>VERSION-MATRIX.md</code> lists the source of
+every line.</p>
+<p>The main rules: <code>kubectl</code> within one minor version of the
+cluster; the Kubernetes version inside the range that Istio, KEDA and
+cert-manager support; a Java 25 runtime for the applications.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Optional components are like extra counters a store may add (a coffee
+bar, a pharmacy): useful, but the store runs without them.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Optional components are like after-school clubs: useful, but the
+school runs without them.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>How a script of this toolkit works</strong></p>
+<figure><img src="img/toolkit-structure.png" alt="Diagram: How a script of this toolkit works"><figcaption>How a script of this toolkit works</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>The toolkit folder. No cluster is needed to read the matrix.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Read the current list: <code>get-version-matrix</code>.</li>
+<li>Compare with your tools and cluster:
+<code>check-version-compatibility</code>.</li>
+<li>To change a version: edit <code>config/versions.yaml</code>, read
+the release notes of that component, run
+<code>check-version-compatibility</code>, and try it in a test cluster
+first.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Show the pinned version of every component the toolkit installs or
+uses</td>
+<td><code>./scripts/47-airgap/get-version-matrix.sh</code></td>
+<td><code>scripts\47-airgap\get-version-matrix.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that the installed tools and the cluster fit the pinned,
+tested versions</td>
+<td><code>./scripts/00-prerequisites/check-version-compatibility.sh</code></td>
+<td><code>scripts\00-prerequisites\check-version-compatibility.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List every tool the toolkit can use, with installed version, minimum
+version and status</td>
+<td><code>./scripts/00-prerequisites/get-tool-versions.sh</code></td>
+<td><code>scripts\00-prerequisites\get-tool-versions.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the kubectl client version and the cluster (server)
+version</td>
+<td><code>./scripts/02-cluster/get-cluster-version.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-version.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Show the Istio version of the control plane, the gateways and this
+computer's istioctl</td>
+<td><code>./scripts/20-istio/get-istio-version.sh</code></td>
+<td><code>scripts\20-istio\get-istio-version.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the KEDA version - the images that run and the pinned version
+of this toolkit</td>
+<td><code>./scripts/32-keda/get-keda-version.sh</code></td>
+<td><code>scripts\32-keda\get-keda-version.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Show the Keycloak version - the image of the workload and what the
+running server reports</td>
+<td><code>./scripts/24-keycloak/get-keycloak-version.sh --namespace demo</code></td>
+<td><code>scripts\24-keycloak\get-keycloak-version.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List the Helm charts (name, version, repository) that an
+installation needs</td>
+<td><code>./scripts/47-airgap/list-required-charts.sh</code></td>
+<td><code>scripts\47-airgap\list-required-charts.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List the container images an installation needs - the pinned ones
+and, with --chart-dir, the images inside downloaded charts</td>
+<td><code>./scripts/47-airgap/list-required-images.sh</code></td>
+<td><code>scripts\47-airgap\list-required-images.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="pinned-versions">Pinned versions</h3>
+<p>From <code>config/versions.yaml</code>, verified on the date in that
+file. The source of every line is in <code>VERSION-MATRIX.md</code>.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Component</th>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>toolkit</td>
+<td>version</td>
+<td><code>1.0.0</code></td>
+</tr>
+<tr class="even">
+<td>toolkit</td>
+<td>verified</td>
+<td><code>2026-12-28</code></td>
+</tr>
+<tr class="odd">
+<td>kubernetes</td>
+<td>version</td>
+<td><code>1.36</code></td>
+</tr>
+<tr class="even">
+<td>kubernetes</td>
+<td>tested_range</td>
+<td><code>1.34 - 1.36</code></td>
+</tr>
+<tr class="odd">
+<td>kubernetes</td>
+<td>latest_upstream</td>
+<td><code>1.38.0</code></td>
+</tr>
+<tr class="even">
+<td>kubernetes</td>
+<td>note</td>
+<td><code>1.36 is the AKS default and lies inside the documented ranges of Istio 1.32, KEDA 2.21, cert-manager 1.22 and Helm 4.3.</code></td>
+</tr>
+<tr class="odd">
+<td>kubectl</td>
+<td>version</td>
+<td><code>1.36.8</code></td>
+</tr>
+<tr class="even">
+<td>kubectl</td>
+<td>rule</td>
+<td><code>within one minor version of the cluster</code></td>
+</tr>
+<tr class="odd">
+<td>helm</td>
+<td>version</td>
+<td><code>4.3.3</code></td>
+</tr>
+<tr class="even">
+<td>helm</td>
+<td>minimum</td>
+<td><code>3.14.0</code></td>
+</tr>
+<tr class="odd">
+<td>helm</td>
+<td>note</td>
+<td><code>Scripts detect Helm 3 or 4 and choose --atomic or --rollback-on-failure accordingly.</code></td>
+</tr>
+<tr class="even">
+<td>kind</td>
+<td>version</td>
+<td><code>0.33.0</code></td>
+</tr>
+<tr class="odd">
+<td>kind</td>
+<td>node_image</td>
+<td><code>kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5</code></td>
+</tr>
+<tr class="even">
+<td>kind</td>
+<td>note</td>
+<td><code>Default node image of kind v0.33.0. For Kubernetes 1.36 use the 1.36 image listed in the kind release notes.</code></td>
+</tr>
+<tr class="odd">
+<td>kubelogin</td>
+<td>version</td>
+<td><code>0.2.23</code></td>
+</tr>
+<tr class="even">
+<td>azure_cli</td>
+<td>version</td>
+<td><code>2.94.1</code></td>
+</tr>
+<tr class="odd">
+<td>gateway_api</td>
+<td>version</td>
+<td><code>v1.6.1</code></td>
+</tr>
+<tr class="even">
+<td>gateway_api</td>
+<td>note</td>
+<td><code>Version supported by Istio 1.32 (istio.io supported releases).</code></td>
+</tr>
+<tr class="odd">
+<td>istio</td>
+<td>version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="even">
+<td>istio</td>
+<td>chart</td>
+<td><code>base</code></td>
+</tr>
+<tr class="odd">
+<td>istio</td>
+<td>chart_version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="even">
+<td>istio</td>
+<td>repo_name</td>
+<td><code>istio</code></td>
+</tr>
+<tr class="odd">
+<td>istio</td>
+<td>repo_url</td>
+<td><code>https://istio-release.storage.googleapis.com/charts</code></td>
+</tr>
+<tr class="even">
+<td>istio</td>
+<td>release</td>
+<td><code>istio-base</code></td>
+</tr>
+<tr class="odd">
+<td>istio</td>
+<td>namespace</td>
+<td><code>istio-system</code></td>
+</tr>
+<tr class="even">
+<td>istio</td>
+<td>namespace_key</td>
+<td><code>ISTIO_NAMESPACE</code></td>
+</tr>
+<tr class="odd">
+<td>istio</td>
+<td>k8s</td>
+<td><code>1.33 - 1.37</code></td>
+</tr>
+<tr class="even">
+<td>istiod</td>
+<td>version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="odd">
+<td>istiod</td>
+<td>chart</td>
+<td><code>istiod</code></td>
+</tr>
+<tr class="even">
+<td>istiod</td>
+<td>chart_version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="odd">
+<td>istiod</td>
+<td>repo_name</td>
+<td><code>istio</code></td>
+</tr>
+<tr class="even">
+<td>istiod</td>
+<td>repo_url</td>
+<td><code>https://istio-release.storage.googleapis.com/charts</code></td>
+</tr>
+<tr class="odd">
+<td>istiod</td>
+<td>release</td>
+<td><code>istiod</code></td>
+</tr>
+<tr class="even">
+<td>istiod</td>
+<td>namespace</td>
+<td><code>istio-system</code></td>
+</tr>
+<tr class="odd">
+<td>istiod</td>
+<td>namespace_key</td>
+<td><code>ISTIO_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>istio_gateway</td>
+<td>version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="odd">
+<td>istio_gateway</td>
+<td>chart</td>
+<td><code>gateway</code></td>
+</tr>
+<tr class="even">
+<td>istio_gateway</td>
+<td>chart_version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="odd">
+<td>istio_gateway</td>
+<td>repo_name</td>
+<td><code>istio</code></td>
+</tr>
+<tr class="even">
+<td>istio_gateway</td>
+<td>repo_url</td>
+<td><code>https://istio-release.storage.googleapis.com/charts</code></td>
+</tr>
+<tr class="odd">
+<td>istio_gateway</td>
+<td>release</td>
+<td><code>istio-ingressgateway</code></td>
+</tr>
+<tr class="even">
+<td>istio_gateway</td>
+<td>namespace</td>
+<td><code>istio-ingress</code></td>
+</tr>
+<tr class="odd">
+<td>istio_gateway</td>
+<td>namespace_key</td>
+<td><code>ISTIO_GATEWAY_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>istio_cni</td>
+<td>version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="odd">
+<td>istio_cni</td>
+<td>chart</td>
+<td><code>cni</code></td>
+</tr>
+<tr class="even">
+<td>istio_cni</td>
+<td>chart_version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="odd">
+<td>istio_cni</td>
+<td>repo_name</td>
+<td><code>istio</code></td>
+</tr>
+<tr class="even">
+<td>istio_cni</td>
+<td>repo_url</td>
+<td><code>https://istio-release.storage.googleapis.com/charts</code></td>
+</tr>
+<tr class="odd">
+<td>istio_cni</td>
+<td>release</td>
+<td><code>istio-cni</code></td>
+</tr>
+<tr class="even">
+<td>istio_cni</td>
+<td>namespace</td>
+<td><code>istio-system</code></td>
+</tr>
+<tr class="odd">
+<td>ztunnel</td>
+<td>version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="even">
+<td>ztunnel</td>
+<td>chart</td>
+<td><code>ztunnel</code></td>
+</tr>
+<tr class="odd">
+<td>ztunnel</td>
+<td>chart_version</td>
+<td><code>1.32.2</code></td>
+</tr>
+<tr class="even">
+<td>ztunnel</td>
+<td>repo_name</td>
+<td><code>istio</code></td>
+</tr>
+<tr class="odd">
+<td>ztunnel</td>
+<td>repo_url</td>
+<td><code>https://istio-release.storage.googleapis.com/charts</code></td>
+</tr>
+<tr class="even">
+<td>ztunnel</td>
+<td>release</td>
+<td><code>ztunnel</code></td>
+</tr>
+<tr class="odd">
+<td>ztunnel</td>
+<td>namespace</td>
+<td><code>istio-system</code></td>
+</tr>
+<tr class="even">
+<td>keda</td>
+<td>version</td>
+<td><code>2.21.2</code></td>
+</tr>
+<tr class="odd">
+<td>keda</td>
+<td>chart</td>
+<td><code>keda</code></td>
+</tr>
+<tr class="even">
+<td>keda</td>
+<td>chart_version</td>
+<td><code>2.21.2</code></td>
+</tr>
+<tr class="odd">
+<td>keda</td>
+<td>repo_name</td>
+<td><code>kedacore</code></td>
+</tr>
+<tr class="even">
+<td>keda</td>
+<td>repo_url</td>
+<td><code>https://kedacore.github.io/charts</code></td>
+</tr>
+<tr class="odd">
+<td>keda</td>
+<td>release</td>
+<td><code>keda</code></td>
+</tr>
+<tr class="even">
+<td>keda</td>
+<td>namespace</td>
+<td><code>keda</code></td>
+</tr>
+<tr class="odd">
+<td>keda</td>
+<td>namespace_key</td>
+<td><code>KEDA_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>keda</td>
+<td>k8s</td>
+<td><code>1.34 - 1.36</code></td>
+</tr>
+<tr class="odd">
+<td>keda_http</td>
+<td>version</td>
+<td><code>0.16.0</code></td>
+</tr>
+<tr class="even">
+<td>keda_http</td>
+<td>chart</td>
+<td><code>keda-add-ons-http</code></td>
+</tr>
+<tr class="odd">
+<td>keda_http</td>
+<td>chart_version</td>
+<td><code>0.16.0</code></td>
+</tr>
+<tr class="even">
+<td>keda_http</td>
+<td>repo_name</td>
+<td><code>kedacore</code></td>
+</tr>
+<tr class="odd">
+<td>keda_http</td>
+<td>repo_url</td>
+<td><code>https://kedacore.github.io/charts</code></td>
+</tr>
+<tr class="even">
+<td>keda_http</td>
+<td>release</td>
+<td><code>keda-http-add-on</code></td>
+</tr>
+<tr class="odd">
+<td>keda_http</td>
+<td>namespace</td>
+<td><code>keda</code></td>
+</tr>
+<tr class="even">
+<td>keda_http</td>
+<td>namespace_key</td>
+<td><code>KEDA_NAMESPACE</code></td>
+</tr>
+<tr class="odd">
+<td>keycloak</td>
+<td>version</td>
+<td><code>26.8.4</code></td>
+</tr>
+<tr class="even">
+<td>keycloak</td>
+<td>image</td>
+<td><code>quay.io/keycloak/keycloak:26.8.4</code></td>
+</tr>
+<tr class="odd">
+<td>keycloak</td>
+<td>chart</td>
+<td><code>keycloak</code></td>
+</tr>
+<tr class="even">
+<td>keycloak</td>
+<td>chart_version</td>
+<td><code>1.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>keycloak</td>
+<td>release</td>
+<td><code>keycloak</code></td>
+</tr>
+<tr class="even">
+<td>keycloak</td>
+<td>namespace</td>
+<td><code>identity</code></td>
+</tr>
+<tr class="odd">
+<td>keycloak</td>
+<td>namespace_key</td>
+<td><code>KEYCLOAK_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>keycloak</td>
+<td>note</td>
+<td><code>Installed with the chart in helm/keycloak (official image). Tested database: PostgreSQL 18.</code></td>
+</tr>
+<tr class="odd">
+<td>postgresql</td>
+<td>version</td>
+<td><code>18.7</code></td>
+</tr>
+<tr class="even">
+<td>postgresql</td>
+<td>image</td>
+<td><code>postgres:18.7</code></td>
+</tr>
+<tr class="odd">
+<td>postgresql</td>
+<td>chart</td>
+<td><code>postgresql</code></td>
+</tr>
+<tr class="even">
+<td>postgresql</td>
+<td>chart_version</td>
+<td><code>1.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>postgresql</td>
+<td>release</td>
+<td><code>postgresql</code></td>
+</tr>
+<tr class="even">
+<td>postgresql</td>
+<td>namespace</td>
+<td><code>database</code></td>
+</tr>
+<tr class="odd">
+<td>postgresql</td>
+<td>namespace_key</td>
+<td><code>POSTGRES_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>postgresql</td>
+<td>note</td>
+<td><code>Installed with the chart in helm/postgresql (Docker Official Image).</code></td>
+</tr>
+<tr class="odd">
+<td>java</td>
+<td>version</td>
+<td><code>25</code></td>
+</tr>
+<tr class="even">
+<td>java</td>
+<td>jdk_build</td>
+<td><code>25.0.5.1+2</code></td>
+</tr>
+<tr class="odd">
+<td>java</td>
+<td>build_image</td>
+<td><code>eclipse-temurin:25.0.5.1_2-jdk-noble</code></td>
+</tr>
+<tr class="even">
+<td>java</td>
+<td>runtime_image</td>
+<td><code>eclipse-temurin:25.0.5.1_2-jre-noble</code></td>
+</tr>
+<tr class="odd">
+<td>spring_boot</td>
+<td>version</td>
+<td><code>4.2.1</code></td>
+</tr>
+<tr class="even">
+<td>spring_boot</td>
+<td>java_range</td>
+<td><code>17 - 27</code></td>
+</tr>
+<tr class="odd">
+<td>spring_boot</td>
+<td>spring_framework</td>
+<td><code>7.1.x</code></td>
+</tr>
+<tr class="even">
+<td>spring_boot</td>
+<td>spring_security</td>
+<td><code>7.2.1</code></td>
+</tr>
+<tr class="odd">
+<td>spring_boot</td>
+<td>micrometer</td>
+<td><code>1.18.1</code></td>
+</tr>
+<tr class="even">
+<td>maven</td>
+<td>version</td>
+<td><code>3.9.16</code></td>
+</tr>
+<tr class="odd">
+<td>maven</td>
+<td>wrapper</td>
+<td><code>3.3.4</code></td>
+</tr>
+<tr class="even">
+<td>maven</td>
+<td>minimum</td>
+<td><code>3.6.3</code></td>
+</tr>
+<tr class="odd">
+<td>cert_manager</td>
+<td>version</td>
+<td><code>1.22.0</code></td>
+</tr>
+<tr class="even">
+<td>cert_manager</td>
+<td>chart</td>
+<td><code>cert-manager</code></td>
+</tr>
+<tr class="odd">
+<td>cert_manager</td>
+<td>chart_version</td>
+<td><code>v1.22.0</code></td>
+</tr>
+<tr class="even">
+<td>cert_manager</td>
+<td>repo_name</td>
+<td><code>jetstack</code></td>
+</tr>
+<tr class="odd">
+<td>cert_manager</td>
+<td>repo_url</td>
+<td><code>https://charts.jetstack.io</code></td>
+</tr>
+<tr class="even">
+<td>cert_manager</td>
+<td>release</td>
+<td><code>cert-manager</code></td>
+</tr>
+<tr class="odd">
+<td>cert_manager</td>
+<td>namespace</td>
+<td><code>cert-manager</code></td>
+</tr>
+<tr class="even">
+<td>cert_manager</td>
+<td>namespace_key</td>
+<td><code>CERT_MANAGER_NAMESPACE</code></td>
+</tr>
+<tr class="odd">
+<td>cert_manager</td>
+<td>k8s</td>
+<td><code>1.34 - 1.38</code></td>
+</tr>
+<tr class="even">
+<td>prometheus</td>
+<td>version</td>
+<td><code>0.96.0</code></td>
+</tr>
+<tr class="odd">
+<td>prometheus</td>
+<td>chart</td>
+<td><code>kube-prometheus-stack</code></td>
+</tr>
+<tr class="even">
+<td>prometheus</td>
+<td>chart_version</td>
+<td><code>96.11.1</code></td>
+</tr>
+<tr class="odd">
+<td>prometheus</td>
+<td>repo_name</td>
+<td><code>prometheus-community</code></td>
+</tr>
+<tr class="even">
+<td>prometheus</td>
+<td>repo_url</td>
+<td><code>https://prometheus-community.github.io/helm-charts</code></td>
+</tr>
+<tr class="odd">
+<td>prometheus</td>
+<td>release</td>
+<td><code>monitoring</code></td>
+</tr>
+<tr class="even">
+<td>prometheus</td>
+<td>namespace</td>
+<td><code>monitoring</code></td>
+</tr>
+<tr class="odd">
+<td>prometheus</td>
+<td>namespace_key</td>
+<td><code>MONITORING_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>prometheus</td>
+<td>note</td>
+<td><code>kube-prometheus-stack 96.11.1 ships Prometheus Operator v0.96.0, Prometheus, Alertmanager and Grafana.</code></td>
+</tr>
+<tr class="odd">
+<td>grafana</td>
+<td>version</td>
+<td><code>13.4.1</code></td>
+</tr>
+<tr class="even">
+<td>grafana</td>
+<td>chart</td>
+<td><code>grafana</code></td>
+</tr>
+<tr class="odd">
+<td>grafana</td>
+<td>chart_version</td>
+<td><code>15.7.0</code></td>
+</tr>
+<tr class="even">
+<td>grafana</td>
+<td>repo_name</td>
+<td><code>grafana-community</code></td>
+</tr>
+<tr class="odd">
+<td>grafana</td>
+<td>repo_url</td>
+<td><code>https://grafana-community.github.io/helm-charts</code></td>
+</tr>
+<tr class="even">
+<td>grafana</td>
+<td>release</td>
+<td><code>grafana</code></td>
+</tr>
+<tr class="odd">
+<td>grafana</td>
+<td>namespace</td>
+<td><code>monitoring</code></td>
+</tr>
+<tr class="even">
+<td>grafana</td>
+<td>namespace_key</td>
+<td><code>MONITORING_NAMESPACE</code></td>
+</tr>
+<tr class="odd">
+<td>grafana</td>
+<td>note</td>
+<td><code>Standalone Grafana. Skip it when kube-prometheus-stack (which bundles Grafana) is installed.</code></td>
+</tr>
+<tr class="even">
+<td>kiali</td>
+<td>version</td>
+<td><code>2.36.1</code></td>
+</tr>
+<tr class="odd">
+<td>kiali</td>
+<td>chart</td>
+<td><code>kiali-server</code></td>
+</tr>
+<tr class="even">
+<td>kiali</td>
+<td>chart_version</td>
+<td><code>2.36.1</code></td>
+</tr>
+<tr class="odd">
+<td>kiali</td>
+<td>repo_name</td>
+<td><code>kiali</code></td>
+</tr>
+<tr class="even">
+<td>kiali</td>
+<td>repo_url</td>
+<td><code>https://kiali.org/helm-charts</code></td>
+</tr>
+<tr class="odd">
+<td>kiali</td>
+<td>release</td>
+<td><code>kiali-server</code></td>
+</tr>
+<tr class="even">
+<td>kiali</td>
+<td>namespace</td>
+<td><code>istio-system</code></td>
+</tr>
+<tr class="odd">
+<td>kiali</td>
+<td>namespace_key</td>
+<td><code>ISTIO_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>jaeger</td>
+<td>version</td>
+<td><code>2.23.0</code></td>
+</tr>
+<tr class="odd">
+<td>jaeger</td>
+<td>chart</td>
+<td><code>jaeger</code></td>
+</tr>
+<tr class="even">
+<td>jaeger</td>
+<td>chart_version</td>
+<td><code>4.21.0</code></td>
+</tr>
+<tr class="odd">
+<td>jaeger</td>
+<td>repo_name</td>
+<td><code>jaegertracing</code></td>
+</tr>
+<tr class="even">
+<td>jaeger</td>
+<td>repo_url</td>
+<td><code>https://jaegertracing.github.io/helm-charts</code></td>
+</tr>
+<tr class="odd">
+<td>jaeger</td>
+<td>release</td>
+<td><code>jaeger</code></td>
+</tr>
+<tr class="even">
+<td>jaeger</td>
+<td>namespace</td>
+<td><code>monitoring</code></td>
+</tr>
+<tr class="odd">
+<td>jaeger</td>
+<td>namespace_key</td>
+<td><code>MONITORING_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry</td>
+<td>version</td>
+<td><code>0.165.0</code></td>
+</tr>
+<tr class="odd">
+<td>opentelemetry</td>
+<td>chart</td>
+<td><code>opentelemetry-operator</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry</td>
+<td>chart_version</td>
+<td><code>0.132.0</code></td>
+</tr>
+<tr class="odd">
+<td>opentelemetry</td>
+<td>repo_name</td>
+<td><code>open-telemetry</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry</td>
+<td>repo_url</td>
+<td><code>https://open-telemetry.github.io/opentelemetry-helm-charts</code></td>
+</tr>
+<tr class="odd">
+<td>opentelemetry</td>
+<td>release</td>
+<td><code>opentelemetry-operator</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry</td>
+<td>namespace</td>
+<td><code>monitoring</code></td>
+</tr>
+<tr class="odd">
+<td>opentelemetry</td>
+<td>namespace_key</td>
+<td><code>MONITORING_NAMESPACE</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry</td>
+<td>java_agent</td>
+<td><code>2.34.0</code></td>
+</tr>
+<tr class="odd">
+<td>opentelemetry_collector</td>
+<td>version</td>
+<td><code>0.167.0</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry_collector</td>
+<td>chart</td>
+<td><code>opentelemetry-collector</code></td>
+</tr>
+<tr class="odd">
+<td>opentelemetry_collector</td>
+<td>chart_version</td>
+<td><code>0.185.0</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry_collector</td>
+<td>repo_name</td>
+<td><code>open-telemetry</code></td>
+</tr>
+<tr class="odd">
+<td>opentelemetry_collector</td>
+<td>repo_url</td>
+<td><code>https://open-telemetry.github.io/opentelemetry-helm-charts</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry_collector</td>
+<td>release</td>
+<td><code>opentelemetry-collector</code></td>
+</tr>
+<tr class="odd">
+<td>opentelemetry_collector</td>
+<td>namespace</td>
+<td><code>monitoring</code></td>
+</tr>
+<tr class="even">
+<td>opentelemetry_collector</td>
+<td>namespace_key</td>
+<td><code>MONITORING_NAMESPACE</code></td>
+</tr>
+<tr class="odd">
+<td>oauth2_proxy</td>
+<td>version</td>
+<td><code>7.15.6</code></td>
+</tr>
+<tr class="even">
+<td>oauth2_proxy</td>
+<td>chart</td>
+<td><code>oauth2-proxy</code></td>
+</tr>
+<tr class="odd">
+<td>oauth2_proxy</td>
+<td>chart_version</td>
+<td><code>10.7.4</code></td>
+</tr>
+<tr class="even">
+<td>oauth2_proxy</td>
+<td>repo_name</td>
+<td><code>oauth2-proxy</code></td>
+</tr>
+<tr class="odd">
+<td>oauth2_proxy</td>
+<td>repo_url</td>
+<td><code>https://oauth2-proxy.github.io/manifests</code></td>
+</tr>
+<tr class="even">
+<td>oauth2_proxy</td>
+<td>release</td>
+<td><code>oauth2-proxy</code></td>
+</tr>
+<tr class="odd">
+<td>oauth2_proxy</td>
+<td>namespace</td>
+<td><code>identity</code></td>
+</tr>
+<tr class="even">
+<td>oauth2_proxy</td>
+<td>namespace_key</td>
+<td><code>KEYCLOAK_NAMESPACE</code></td>
+</tr>
+<tr class="odd">
+<td>postgres_exporter</td>
+<td>version</td>
+<td><code>0.21.1</code></td>
+</tr>
+<tr class="even">
+<td>postgres_exporter</td>
+<td>chart</td>
+<td><code>prometheus-postgres-exporter</code></td>
+</tr>
+<tr class="odd">
+<td>postgres_exporter</td>
+<td>chart_version</td>
+<td><code>8.4.1</code></td>
+</tr>
+<tr class="even">
+<td>postgres_exporter</td>
+<td>repo_name</td>
+<td><code>prometheus-community</code></td>
+</tr>
+<tr class="odd">
+<td>postgres_exporter</td>
+<td>repo_url</td>
+<td><code>https://prometheus-community.github.io/helm-charts</code></td>
+</tr>
+<tr class="even">
+<td>postgres_exporter</td>
+<td>release</td>
+<td><code>postgres-exporter</code></td>
+</tr>
+<tr class="odd">
+<td>postgres_exporter</td>
+<td>namespace</td>
+<td><code>database</code></td>
+</tr>
+<tr class="even">
+<td>postgres_exporter</td>
+<td>namespace_key</td>
+<td><code>POSTGRES_NAMESPACE</code></td>
+</tr>
+<tr class="odd">
+<td>metrics_server</td>
+<td>version</td>
+<td><code>0.9.0</code></td>
+</tr>
+<tr class="even">
+<td>metrics_server</td>
+<td>chart</td>
+<td><code>metrics-server</code></td>
+</tr>
+<tr class="odd">
+<td>metrics_server</td>
+<td>chart_version</td>
+<td><code>3.14.0</code></td>
+</tr>
+<tr class="even">
+<td>metrics_server</td>
+<td>repo_name</td>
+<td><code>metrics-server</code></td>
+</tr>
+<tr class="odd">
+<td>metrics_server</td>
+<td>repo_url</td>
+<td><code>https://kubernetes-sigs.github.io/metrics-server/</code></td>
+</tr>
+<tr class="even">
+<td>metrics_server</td>
+<td>release</td>
+<td><code>metrics-server</code></td>
+</tr>
+<tr class="odd">
+<td>metrics_server</td>
+<td>namespace</td>
+<td><code>kube-system</code></td>
+</tr>
+<tr class="even">
+<td>metrics_server</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/name=metrics-server</code></td>
+</tr>
+<tr class="odd">
+<td>metrics_server</td>
+<td>docs</td>
+<td><code>https://kubernetes-sigs.github.io/metrics-server/</code></td>
+</tr>
+<tr class="even">
+<td>external_secrets</td>
+<td>version</td>
+<td><code>3.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>external_secrets</td>
+<td>chart</td>
+<td><code>external-secrets</code></td>
+</tr>
+<tr class="even">
+<td>external_secrets</td>
+<td>chart_version</td>
+<td><code>3.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>external_secrets</td>
+<td>repo_name</td>
+<td><code>external-secrets</code></td>
+</tr>
+<tr class="even">
+<td>external_secrets</td>
+<td>repo_url</td>
+<td><code>https://charts.external-secrets.io</code></td>
+</tr>
+<tr class="odd">
+<td>external_secrets</td>
+<td>release</td>
+<td><code>external-secrets</code></td>
+</tr>
+<tr class="even">
+<td>external_secrets</td>
+<td>namespace</td>
+<td><code>external-secrets</code></td>
+</tr>
+<tr class="odd">
+<td>external_secrets</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/instance=external-secrets</code></td>
+</tr>
+<tr class="even">
+<td>external_secrets</td>
+<td>docs</td>
+<td><code>https://external-secrets.io/latest/</code></td>
+</tr>
+<tr class="odd">
+<td>keyvault_csi</td>
+<td>version</td>
+<td><code>1.8.2</code></td>
+</tr>
+<tr class="even">
+<td>keyvault_csi</td>
+<td>chart</td>
+<td><code>csi-secrets-store-provider-azure</code></td>
+</tr>
+<tr class="odd">
+<td>keyvault_csi</td>
+<td>chart_version</td>
+<td><code>1.8.2</code></td>
+</tr>
+<tr class="even">
+<td>keyvault_csi</td>
+<td>repo_name</td>
+<td><code>csi-secrets-store-provider-azure</code></td>
+</tr>
+<tr class="odd">
+<td>keyvault_csi</td>
+<td>repo_url</td>
+<td><code>https://azure.github.io/secrets-store-csi-driver-provider-azure/charts</code></td>
+</tr>
+<tr class="even">
+<td>keyvault_csi</td>
+<td>release</td>
+<td><code>csi-secrets-store-provider-azure</code></td>
+</tr>
+<tr class="odd">
+<td>keyvault_csi</td>
+<td>namespace</td>
+<td><code>kube-system</code></td>
+</tr>
+<tr class="even">
+<td>keyvault_csi</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/instance=csi-secrets-store-provider-azure</code></td>
+</tr>
+<tr class="odd">
+<td>keyvault_csi</td>
+<td>docs</td>
+<td><code>https://azure.github.io/secrets-store-csi-driver-provider-azure/docs/</code></td>
+</tr>
+<tr class="even">
+<td>rabbitmq</td>
+<td>version</td>
+<td><code>4.4.2</code></td>
+</tr>
+<tr class="odd">
+<td>rabbitmq</td>
+<td>image</td>
+<td><code>rabbitmq:4.4.2-management-alpine</code></td>
+</tr>
+<tr class="even">
+<td>rabbitmq</td>
+<td>chart</td>
+<td><code>rabbitmq</code></td>
+</tr>
+<tr class="odd">
+<td>rabbitmq</td>
+<td>chart_version</td>
+<td><code>1.0.0</code></td>
+</tr>
+<tr class="even">
+<td>rabbitmq</td>
+<td>release</td>
+<td><code>rabbitmq</code></td>
+</tr>
+<tr class="odd">
+<td>rabbitmq</td>
+<td>namespace</td>
+<td><code>messaging</code></td>
+</tr>
+<tr class="even">
+<td>rabbitmq</td>
+<td>namespace_key</td>
+<td><code>MESSAGING_NAMESPACE</code></td>
+</tr>
+<tr class="odd">
+<td>rabbitmq</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/name=rabbitmq</code></td>
+</tr>
+<tr class="even">
+<td>rabbitmq</td>
+<td>docs</td>
+<td><code>https://www.rabbitmq.com/docs</code></td>
+</tr>
+<tr class="odd">
+<td>rabbitmq</td>
+<td>note</td>
+<td><code>Installed from a manifest by install-rabbitmq (Docker Official Image, management plugin included).</code></td>
+</tr>
+<tr class="even">
+<td>strimzi</td>
+<td>version</td>
+<td><code>1.4.0</code></td>
+</tr>
+<tr class="odd">
+<td>strimzi</td>
+<td>chart</td>
+<td><code>strimzi-kafka-operator</code></td>
+</tr>
+<tr class="even">
+<td>strimzi</td>
+<td>chart_version</td>
+<td><code>1.4.0</code></td>
+</tr>
+<tr class="odd">
+<td>strimzi</td>
+<td>repo_name</td>
+<td><code>strimzi</code></td>
+</tr>
+<tr class="even">
+<td>strimzi</td>
+<td>repo_url</td>
+<td><code>https://strimzi.io/charts/</code></td>
+</tr>
+<tr class="odd">
+<td>strimzi</td>
+<td>release</td>
+<td><code>strimzi</code></td>
+</tr>
+<tr class="even">
+<td>strimzi</td>
+<td>namespace</td>
+<td><code>kafka</code></td>
+</tr>
+<tr class="odd">
+<td>strimzi</td>
+<td>selector</td>
+<td><code>name=strimzi-cluster-operator</code></td>
+</tr>
+<tr class="even">
+<td>strimzi</td>
+<td>docs</td>
+<td><code>https://strimzi.io/documentation/</code></td>
+</tr>
+<tr class="odd">
+<td>kafka</td>
+<td>version</td>
+<td><code>4.4.0</code></td>
+</tr>
+<tr class="even">
+<td>kafka</td>
+<td>note</td>
+<td><code>Default Kafka version of Strimzi 1.4.0; created as a Kafka resource by install-kafka.</code></td>
+</tr>
+<tr class="odd">
+<td>kafka</td>
+<td>namespace</td>
+<td><code>kafka</code></td>
+</tr>
+<tr class="even">
+<td>redis</td>
+<td>version</td>
+<td><code>8.12.2</code></td>
+</tr>
+<tr class="odd">
+<td>redis</td>
+<td>image</td>
+<td><code>redis:8.12.2-alpine</code></td>
+</tr>
+<tr class="even">
+<td>redis</td>
+<td>namespace</td>
+<td><code>cache</code></td>
+</tr>
+<tr class="odd">
+<td>redis</td>
+<td>docs</td>
+<td><code>https://redis.io/docs/latest/</code></td>
+</tr>
+<tr class="even">
+<td>loki</td>
+<td>version</td>
+<td><code>3.7.11</code></td>
+</tr>
+<tr class="odd">
+<td>loki</td>
+<td>chart</td>
+<td><code>loki</code></td>
+</tr>
+<tr class="even">
+<td>loki</td>
+<td>chart_version</td>
+<td><code>22.8.0</code></td>
+</tr>
+<tr class="odd">
+<td>loki</td>
+<td>repo_name</td>
+<td><code>grafana-community</code></td>
+</tr>
+<tr class="even">
+<td>loki</td>
+<td>repo_url</td>
+<td><code>https://grafana-community.github.io/helm-charts</code></td>
+</tr>
+<tr class="odd">
+<td>loki</td>
+<td>release</td>
+<td><code>loki</code></td>
+</tr>
+<tr class="even">
+<td>loki</td>
+<td>namespace</td>
+<td><code>monitoring</code></td>
+</tr>
+<tr class="odd">
+<td>loki</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/instance=loki</code></td>
+</tr>
+<tr class="even">
+<td>loki</td>
+<td>docs</td>
+<td><code>https://grafana.com/docs/loki/latest/</code></td>
+</tr>
+<tr class="odd">
+<td>tempo</td>
+<td>version</td>
+<td><code>3.1.2</code></td>
+</tr>
+<tr class="even">
+<td>tempo</td>
+<td>chart</td>
+<td><code>tempo</code></td>
+</tr>
+<tr class="odd">
+<td>tempo</td>
+<td>chart_version</td>
+<td><code>3.2.2</code></td>
+</tr>
+<tr class="even">
+<td>tempo</td>
+<td>repo_name</td>
+<td><code>grafana-community</code></td>
+</tr>
+<tr class="odd">
+<td>tempo</td>
+<td>repo_url</td>
+<td><code>https://grafana-community.github.io/helm-charts</code></td>
+</tr>
+<tr class="even">
+<td>tempo</td>
+<td>release</td>
+<td><code>tempo</code></td>
+</tr>
+<tr class="odd">
+<td>tempo</td>
+<td>namespace</td>
+<td><code>monitoring</code></td>
+</tr>
+<tr class="even">
+<td>tempo</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/instance=tempo</code></td>
+</tr>
+<tr class="odd">
+<td>tempo</td>
+<td>docs</td>
+<td><code>https://grafana.com/docs/tempo/latest/</code></td>
+</tr>
+<tr class="even">
+<td>argocd</td>
+<td>version</td>
+<td><code>3.6.7</code></td>
+</tr>
+<tr class="odd">
+<td>argocd</td>
+<td>chart</td>
+<td><code>argo-cd</code></td>
+</tr>
+<tr class="even">
+<td>argocd</td>
+<td>chart_version</td>
+<td><code>10.20.14</code></td>
+</tr>
+<tr class="odd">
+<td>argocd</td>
+<td>repo_name</td>
+<td><code>argo</code></td>
+</tr>
+<tr class="even">
+<td>argocd</td>
+<td>repo_url</td>
+<td><code>https://argoproj.github.io/argo-helm</code></td>
+</tr>
+<tr class="odd">
+<td>argocd</td>
+<td>release</td>
+<td><code>argocd</code></td>
+</tr>
+<tr class="even">
+<td>argocd</td>
+<td>namespace</td>
+<td><code>argocd</code></td>
+</tr>
+<tr class="odd">
+<td>argocd</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/part-of=argocd</code></td>
+</tr>
+<tr class="even">
+<td>argocd</td>
+<td>docs</td>
+<td><code>https://argo-cd.readthedocs.io/en/stable/</code></td>
+</tr>
+<tr class="odd">
+<td>jenkins</td>
+<td>version</td>
+<td><code>2.580.3</code></td>
+</tr>
+<tr class="even">
+<td>jenkins</td>
+<td>chart</td>
+<td><code>jenkins</code></td>
+</tr>
+<tr class="odd">
+<td>jenkins</td>
+<td>chart_version</td>
+<td><code>5.16.3</code></td>
+</tr>
+<tr class="even">
+<td>jenkins</td>
+<td>repo_name</td>
+<td><code>jenkins</code></td>
+</tr>
+<tr class="odd">
+<td>jenkins</td>
+<td>repo_url</td>
+<td><code>https://charts.jenkins.io</code></td>
+</tr>
+<tr class="even">
+<td>jenkins</td>
+<td>release</td>
+<td><code>jenkins</code></td>
+</tr>
+<tr class="odd">
+<td>jenkins</td>
+<td>namespace</td>
+<td><code>jenkins</code></td>
+</tr>
+<tr class="even">
+<td>jenkins</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/instance=jenkins</code></td>
+</tr>
+<tr class="odd">
+<td>jenkins</td>
+<td>docs</td>
+<td><code>https://www.jenkins.io/doc/book/installing/kubernetes/</code></td>
+</tr>
+<tr class="even">
+<td>opensearch</td>
+<td>version</td>
+<td><code>3.10.1</code></td>
+</tr>
+<tr class="odd">
+<td>opensearch</td>
+<td>chart</td>
+<td><code>opensearch</code></td>
+</tr>
+<tr class="even">
+<td>opensearch</td>
+<td>chart_version</td>
+<td><code>3.11.0</code></td>
+</tr>
+<tr class="odd">
+<td>opensearch</td>
+<td>repo_name</td>
+<td><code>opensearch</code></td>
+</tr>
+<tr class="even">
+<td>opensearch</td>
+<td>repo_url</td>
+<td><code>https://opensearch-project.github.io/helm-charts/</code></td>
+</tr>
+<tr class="odd">
+<td>opensearch</td>
+<td>release</td>
+<td><code>opensearch</code></td>
+</tr>
+<tr class="even">
+<td>opensearch</td>
+<td>namespace</td>
+<td><code>logging</code></td>
+</tr>
+<tr class="odd">
+<td>opensearch</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/instance=opensearch</code></td>
+</tr>
+<tr class="even">
+<td>opensearch</td>
+<td>docs</td>
+<td><code>https://docs.opensearch.org/latest/install-and-configure/install-opensearch/helm/</code></td>
+</tr>
+<tr class="odd">
+<td>openldap</td>
+<td>version</td>
+<td><code>2.6.9</code></td>
+</tr>
+<tr class="even">
+<td>openldap</td>
+<td>chart</td>
+<td><code>openldap-stack-ha</code></td>
+</tr>
+<tr class="odd">
+<td>openldap</td>
+<td>chart_version</td>
+<td><code>4.3.3</code></td>
+</tr>
+<tr class="even">
+<td>openldap</td>
+<td>repo_name</td>
+<td><code>helm-openldap</code></td>
+</tr>
+<tr class="odd">
+<td>openldap</td>
+<td>repo_url</td>
+<td><code>https://jp-gouin.github.io/helm-openldap/</code></td>
+</tr>
+<tr class="even">
+<td>openldap</td>
+<td>release</td>
+<td><code>openldap</code></td>
+</tr>
+<tr class="odd">
+<td>openldap</td>
+<td>namespace</td>
+<td><code>identity</code></td>
+</tr>
+<tr class="even">
+<td>openldap</td>
+<td>selector</td>
+<td><code>app.kubernetes.io/instance=openldap</code></td>
+</tr>
+<tr class="odd">
+<td>openldap</td>
+<td>docs</td>
+<td><code>https://github.com/jp-gouin/helm-openldap</code></td>
+</tr>
+<tr class="even">
+<td>images</td>
+<td>curl</td>
+<td><code>curlimages/curl:8.24.0</code></td>
+</tr>
+<tr class="odd">
+<td>images</td>
+<td>busybox</td>
+<td><code>busybox:1.37.0</code></td>
+</tr>
+<tr class="even">
+<td>images</td>
+<td>netshoot</td>
+<td><code>nicolaka/netshoot:v0.17</code></td>
+</tr>
+<tr class="odd">
+<td>images</td>
+<td>postgres</td>
+<td><code>postgres:18.7</code></td>
+</tr>
+<tr class="even">
+<td>images</td>
+<td>rabbitmq</td>
+<td><code>rabbitmq:4.4.2-management-alpine</code></td>
+</tr>
+<tr class="odd">
+<td>images</td>
+<td>keycloak</td>
+<td><code>quay.io/keycloak/keycloak:26.8.4</code></td>
+</tr>
+<tr class="even">
+<td>images</td>
+<td>java_build</td>
+<td><code>eclipse-temurin:25.0.5.1_2-jdk-noble</code></td>
+</tr>
+<tr class="odd">
+<td>images</td>
+<td>java_runtime</td>
+<td><code>eclipse-temurin:25.0.5.1_2-jre-noble</code></td>
+</tr>
+<tr class="even">
+<td>images</td>
+<td>registry</td>
+<td><code>registry:3.1.5</code></td>
+</tr>
+<tr class="odd">
+<td>test_tools</td>
+<td>shellcheck</td>
+<td><code>0.11.0</code></td>
+</tr>
+<tr class="even">
+<td>test_tools</td>
+<td>bats</td>
+<td><code>1.14.0</code></td>
+</tr>
+<tr class="odd">
+<td>test_tools</td>
+<td>pester</td>
+<td><code>5.7 or newer (6.3.0 current)</code></td>
+</tr>
+<tr class="even">
+<td>test_tools</td>
+<td>psscriptanalyzer</td>
+<td><code>1.25.0</code></td>
+</tr>
+<tr class="odd">
+<td>test_tools</td>
+<td>kubeconform</td>
+<td><code>0.8.0</code></td>
+</tr>
+<tr class="even">
+<td>test_tools</td>
+<td>helm_unittest</td>
+<td><code>1.2.1</code></td>
+</tr>
+<tr class="odd">
+<td>test_tools</td>
+<td>playwright</td>
+<td><code>1.66.1</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="get-version-matrix"><code>get-version-matrix</code></h3>
+<p>Show the pinned version of every component the toolkit installs or
+uses.</p>
+<p>A recipe lists exact amounts: 200 grams of flour, not 'some flour'.
+This table is the exact list of ingredients of the platform: which
+version of every part is installed. Nothing uses 'latest'.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/get-version-matrix.sh --output markdown</code></li>
+</ul>
+<h3
+id="check-version-compatibility"><code>check-version-compatibility</code></h3>
+<p>Check that the installed tools and the cluster fit the pinned, tested
+versions.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get crd gateways.gateway.networking.k8s.io</code></li>
+<li><code>kubectl get crd gateways.gateway.networking.k8s.io -o jsonpath={.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-version-compatibility.sh --output json</code></li>
+</ul>
+<h3 id="get-tool-versions"><code>get-tool-versions</code></h3>
+<p>List every tool the toolkit can use, with installed version, minimum
+version and status.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script reads the current required tools and shows
+them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/get-tool-versions.sh --output json</code></li>
+</ul>
+<h3 id="get-cluster-version"><code>get-cluster-version</code></h3>
+<p>Show the kubectl client version and the cluster (server) version.</p>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof. This script reads the current cluster parts and
+shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-version.sh --output json</code></li>
+</ul>
+<h3 id="get-istio-version"><code>get-istio-version</code></h3>
+<p>Show the Istio version of the control plane, the gateways and this
+computer's istioctl.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script reads the current Istio components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments --all-namespaces --selector=app=istiod -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --namespace=&lt;istio_gateway_namespace&gt; --selector=&lt;istio_gateway_selector&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>helm list --all-namespaces --filter=istio --no-headers</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/get-istio-version.sh --output json</code></li>
+</ul>
+<h3 id="get-keda-version"><code>get-keda-version</code></h3>
+<p>Show the KEDA version - the images that run and the pinned version of
+this toolkit.</p>
+<p>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero. This
+script reads the current KEDA components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments --all-namespaces --selector=app in (keda-operator,keda-operator-metrics-apiserver,keda-admission-webhooks) -o go-template=&lt;fields&gt;</code></li>
+<li><code>helm list --all-namespaces --filter=keda --no-headers</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/32-keda/get-keda-version.sh --output json</code></li>
+</ul>
+<h3 id="get-keycloak-version"><code>get-keycloak-version</code></h3>
+<p>Show the Keycloak version - the image of the workload and what the
+running server reports.</p>
+<p>Keycloak is like the employee identification office: it checks who
+you are once and hands out the badges every department trusts. This
+script reads the current Keycloak servers and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get statefulsets --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>helm list --namespace=&lt;ns&gt; --filter=keycloak --no-headers</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/get-keycloak-version.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="list-required-charts"><code>list-required-charts</code></h3>
+<p>List the Helm charts (name, version, repository) that an installation
+needs.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script lists the offline artifacts that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/list-required-charts.sh --output csv --output-file ./output/required-charts.csv</code></li>
+</ul>
+<h3 id="list-required-images"><code>list-required-images</code></h3>
+<p>List the container images an installation needs - the pinned ones
+and, with --chart-dir, the images inside downloaded charts.</p>
+<p>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance. This
+script lists the offline artifacts that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/47-airgap/list-required-images.sh --output csv --output-file ./output/required-images.csv</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-version-matrix</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>check-version-compatibility</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-tool-versions</code></td>
+<td>One row per tool. STATUS is OK, TOO-OLD, MISSING (required tool
+absent) or NOT-INSTALLED (optional tool absent).</td>
+</tr>
+<tr class="even">
+<td><code>get-cluster-version</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-istio-version</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-keda-version</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-keycloak-version</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>list-required-charts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>list-required-images</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/00-prerequisites/check-version-compatibility.sh</code>
+- Check that the installed tools and the cluster fit the pinned, tested
+versions.</li>
+<li><code>./scripts/47-airgap/get-version-matrix.sh</code> - Show the
+pinned version of every component the toolkit installs or uses.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Upgrading everything at once.</td>
+<td>Upgrade one component, test, then the next.</td>
+</tr>
+<tr class="even">
+<td>Skipping minor versions of Kubernetes or Istio.</td>
+<td>Both support upgrades one minor version at a time.</td>
+</tr>
+<tr class="odd">
+<td>Using <code>latest</code> anywhere.</td>
+<td>It is not a version. The toolkit refuses it for images it builds and
+never uses it for images it installs.</td>
+</tr>
+<tr class="even">
+<td>Trusting this table forever.</td>
+<td>Versions age. Check the official pages again before a real
+installation.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A chart refuses the cluster version.</td>
+<td><code>check-version-compatibility</code></td>
+</tr>
+<tr class="even">
+<td><code>kubectl</code> warns about version skew.</td>
+<td><code>check-kubectl</code></td>
+</tr>
+<tr class="odd">
+<td>A custom resource version is not served.</td>
+<td><code>get-cluster-api-versions</code></td>
+</tr>
+<tr class="even">
+<td>You need the list for an offline bundle.</td>
+<td><code>list-required-charts</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Old versions stop getting security fixes. Plan upgrades; do not wait
+for an incident.</li>
+<li>Pin images by tag, and by digest where you can.</li>
+<li>Read release notes for security-relevant changes before
+upgrading.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Nothing to clean up.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://learn.microsoft.com/azure/aks/supported-kubernetes-versions">https://learn.microsoft.com/azure/aks/supported-kubernetes-versions</a></li>
+<li><a
+href="https://www.keycloak.org/downloads">https://www.keycloak.org/downloads</a></li>
+<li><a
+href="https://keda.sh/docs/latest/operate/cluster/">https://keda.sh/docs/latest/operate/cluster/</a></li>
+<li><a
+href="https://kubernetes.io/releases/">https://kubernetes.io/releases/</a></li>
+<li><a
+href="https://helm.sh/docs/topics/registries/">https://helm.sh/docs/topics/registries/</a></li>
+<li><a
+href="https://docs.docker.com/reference/cli/docker/image/save/">https://docs.docker.com/reference/cli/docker/image/save/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/install/helm/">https://istio.io/latest/docs/setup/install/helm/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/components/">https://kubernetes.io/docs/concepts/overview/components/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="42-Azure-Cost-Considerations.html">Azure Cost
+Considerations</a> - Back to the <a href="README.html">list of
+guides</a>.</p>
+</body>
+</html>

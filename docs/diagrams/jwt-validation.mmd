@@ -1,0 +1,12 @@
+flowchart TB
+  T["Request with Bearer token"] --> S{"Signature made with a Keycloak key?"}
+  S -->|"no"| R401["401 Unauthorized"]
+  S -->|"yes"| I{"Issuer is the realm?"}
+  I -->|"no"| R401
+  I -->|"yes"| A{"Audience contains java-api-server?"}
+  A -->|"no"| R401
+  A -->|"yes"| E{"Not expired?"}
+  E -->|"no"| R401
+  E -->|"yes"| P{"Role allows this action?"}
+  P -->|"no"| R403["403 Forbidden"]
+  P -->|"yes"| OK["200 OK"]

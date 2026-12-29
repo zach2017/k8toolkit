@@ -1,0 +1,11 @@
+# example: 19-backup-restore
+# step: 03-verify
+# title: Verify
+# about: Confirms that the setup of the example "backup and restore" is in place. Reads only.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+validate-backup --backup-dir {LATEST:./backups/example-19}

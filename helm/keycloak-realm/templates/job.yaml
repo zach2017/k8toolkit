@@ -1,0 +1,129 @@
+{{- $fullname := include "keycloak-realm.fullname" . -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ if .Values.job.asHook }}{{ $fullname }}-configure{{ else }}{{ printf "%s-configure-%d" $fullname .Release.Revision }}{{ end }}
+  labels:
+    {{- include "keycloak-realm.labels" . | nindent 4 }}
+  {{- if .Values.job.asHook }}
+  annotations:
+    # Runs after every install and upgrade. The previous Job is removed just
+    # before a new one starts, so its log stays readable until then.
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+  {{- end }}
+spec:
+  backoffLimit: {{ .Values.job.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.job.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "keycloak-realm.labels" . | nindent 8 }}
+        {{- with .Values.job.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.job.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: configure
+          image: {{ printf "%s:%s" .Values.keycloak.image.repository (toString .Values.keycloak.image.tag) | quote }}
+          imagePullPolicy: {{ .Values.keycloak.image.pullPolicy }}
+          command: ["/bin/bash", "/config/configure.sh"]
+          env:
+            - name: KEYCLOAK_URL
+              value: {{ required "keycloak.url is required" .Values.keycloak.url | quote }}
+            - name: LOGIN_REALM
+              value: {{ .Values.keycloak.loginRealm | quote }}
+            - name: REALM_NAME
+              value: {{ required "realm.name is required" .Values.realm.name | quote }}
+            - name: UPDATE_REALM_SETTINGS
+              value: {{ .Values.manage.updateRealmSettings | quote }}
+            - name: UPDATE_CLIENTS
+              value: {{ .Values.manage.updateClients | quote }}
+            - name: SYNC_CLIENT_SECRETS
+              value: {{ .Values.manage.syncClientSecrets | quote }}
+            - name: LOGIN_ATTEMPTS
+              value: {{ .Values.job.loginAttempts | quote }}
+            - name: LOGIN_INTERVAL
+              value: {{ .Values.job.loginInterval | quote }}
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.job.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: admin
+              mountPath: /secrets/admin
+              readOnly: true
+            - name: users
+              mountPath: /secrets/users
+              readOnly: true
+            - name: clients
+              mountPath: /secrets/clients
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-config
+        - name: admin
+          secret:
+            secretName: {{ required "keycloak.credentialsSecret is required" .Values.keycloak.credentialsSecret }}
+            defaultMode: 0440
+        - name: users
+          secret:
+            secretName: {{ required "usersSecret is required" .Values.usersSecret }}
+            defaultMode: 0440
+            optional: {{ empty .Values.users }}
+        - name: clients
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- $any := false }}
+              {{- range .Values.clients }}
+              {{- if include "keycloak-realm.isConfidential" . }}
+              {{- $any = true }}
+              - secret:
+                  name: {{ .secretName }}
+                  items:
+                    - key: client-secret
+                      path: {{ .clientId }}
+              {{- end }}
+              {{- end }}
+              {{- if not $any }}
+              []
+              {{- end }}
+        # Memory-backed: files that briefly hold passwords never reach a disk.
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+      {{- with .Values.job.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.job.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

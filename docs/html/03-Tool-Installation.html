@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Tool Installation - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="tool-installation">Tool Installation</h1>
+<blockquote>
+<p>Which programs the toolkit needs, which versions, and how to check
+them without installing anything by accident.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>The toolkit does not replace <code>kubectl</code>, <code>helm</code>,
+<code>docker</code> or <code>az</code>. It calls them. So those programs
+must be on your computer, in versions that fit your cluster.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>A <code>kubectl</code> that is too old or too new for the cluster
+gives strange errors. A missing tool in the middle of an installation
+leaves things half done. Checking first is cheap.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><code>check-prerequisites</code> looks for every tool, reads its
+version and compares it with the versions pinned in
+<code>config/versions.yaml</code>. It reports PASS, WARN or FAIL per
+tool and tells you where the official download is.</p>
+<p>The toolkit <strong>never installs software by itself</strong>.
+<code>install-local-tool</code> shows the official instructions for your
+operating system. It only installs something when you add
+<code>--run</code> and then answer yes.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Before a lesson can start, the classroom needs chairs, a board and
+markers. Prerequisites are the tools that must be in place first.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>How a script of this toolkit works</strong></p>
+<figure><img src="img/toolkit-structure.png" alt="Diagram: How a script of this toolkit works"><figcaption>How a script of this toolkit works</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Permission to install programs on your computer (or someone who does
+it for you).</li>
+<li>Internet access for the downloads, or an internal software
+source.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Run <code>check-prerequisites</code> and read the list.</li>
+<li>For every missing tool run <code>install-local-tool</code> with
+<code>--tool NAME</code>: it shows the official steps for your
+system.</li>
+<li>Install the tool the way your organisation allows.</li>
+<li>Run <code>check-prerequisites</code> again, then
+<code>check-version-compatibility</code>.</li>
+<li>For the Java applications add a JDK 25:
+<code>check-java</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check the required tools, their versions and (optionally) access to
+the cluster</td>
+<td><code>./scripts/00-prerequisites/check-prerequisites.sh</code></td>
+<td><code>scripts\00-prerequisites\check-prerequisites.bat</code></td>
+</tr>
+<tr class="even">
+<td>List every tool the toolkit can use, with installed version, minimum
+version and status</td>
+<td><code>./scripts/00-prerequisites/get-tool-versions.sh</code></td>
+<td><code>scripts\00-prerequisites\get-tool-versions.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check that kubectl is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-kubectl.sh</code></td>
+<td><code>scripts\00-prerequisites\check-kubectl.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that Helm is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-helm.sh</code></td>
+<td><code>scripts\00-prerequisites\check-helm.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check that Docker is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-docker.sh</code></td>
+<td><code>scripts\00-prerequisites\check-docker.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that Java is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-java.sh</code></td>
+<td><code>scripts\00-prerequisites\check-java.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check that the installed tools and the cluster fit the pinned,
+tested versions</td>
+<td><code>./scripts/00-prerequisites/check-version-compatibility.sh</code></td>
+<td><code>scripts\00-prerequisites\check-version-compatibility.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show the official installation commands for a tool, or run the
+package manager after you confirm</td>
+<td><code>./scripts/00-prerequisites/install-local-tool.sh --tool kubectl</code></td>
+<td><code>scripts\00-prerequisites\install-local-tool.bat --tool kubectl</code></td>
+</tr>
+<tr class="odd">
+<td>Write a full report of tools, versions, system resources and cluster
+access</td>
+<td><code>./scripts/00-prerequisites/generate-prerequisite-report.sh</code></td>
+<td><code>scripts\00-prerequisites\generate-prerequisite-report.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-prerequisites"><code>check-prerequisites</code></h3>
+<p>Check the required tools, their versions and (optionally) access to
+the cluster.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/readyz</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-prerequisites.sh --output json</code></li>
+</ul>
+<h3 id="get-tool-versions"><code>get-tool-versions</code></h3>
+<p>List every tool the toolkit can use, with installed version, minimum
+version and status.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script reads the current required tools and shows
+them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/get-tool-versions.sh --output json</code></li>
+</ul>
+<h3 id="check-kubectl"><code>check-kubectl</code></h3>
+<p>Check that kubectl is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: kubectl is the Kubernetes command-line
+client; every cluster script uses it. It tells you whether the tool is
+installed, which version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl version --client</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-kubectl.sh --output json</code></li>
+</ul>
+<h3 id="check-helm"><code>check-helm</code></h3>
+<p>Check that Helm is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: Helm is the package manager used to install
+components and applications. It tells you whether the tool is installed,
+which version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm version --short</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-helm.sh --output json</code></li>
+</ul>
+<h3 id="check-docker"><code>check-docker</code></h3>
+<p>Check that Docker is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: Docker is used to build, tag, push and load
+container images. It tells you whether the tool is installed, which
+version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker info --format {{.ServerVersion}}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-docker.sh --output json</code></li>
+</ul>
+<h3 id="check-java"><code>check-java</code></h3>
+<p>Check that Java is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: Java is the JDK used to build and run the
+demonstration applications (Java 25). It tells you whether the tool is
+installed, which version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-java.sh --output json</code></li>
+</ul>
+<h3
+id="check-version-compatibility"><code>check-version-compatibility</code></h3>
+<p>Check that the installed tools and the cluster fit the pinned, tested
+versions.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get crd gateways.gateway.networking.k8s.io</code></li>
+<li><code>kubectl get crd gateways.gateway.networking.k8s.io -o jsonpath={.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-version-compatibility.sh --output json</code></li>
+</ul>
+<h3 id="install-local-tool"><code>install-local-tool</code></h3>
+<p>Show the official installation commands for a tool, or run the
+package manager after you confirm.</p>
+<p>Before a grocery store can open, someone has to bring in the tills.
+This script tells you where to get one missing tool from its official
+source. It only installs something when you add --run and then answer
+yes - software is never installed silently.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/install-local-tool.sh --tool helm --run</code></li>
+</ul>
+<h3
+id="generate-prerequisite-report"><code>generate-prerequisite-report</code></h3>
+<p>Write a full report of tools, versions, system resources and cluster
+access.</p>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page. This script collects information about
+the reports and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/readyz</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/generate-prerequisite-report.sh --output json</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-prerequisites</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-tool-versions</code></td>
+<td>One row per tool. STATUS is OK, TOO-OLD, MISSING (required tool
+absent) or NOT-INSTALLED (optional tool absent).</td>
+</tr>
+<tr class="odd">
+<td><code>check-kubectl</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-helm</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-docker</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-java</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-version-compatibility</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>install-local-tool</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>generate-prerequisite-report</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/00-prerequisites/check-prerequisites.sh</code> -
+Check the required tools, their versions and (optionally) access to the
+cluster.</li>
+<li><code>./scripts/00-prerequisites/check-version-compatibility.sh</code>
+- Check that the installed tools and the cluster fit the pinned, tested
+versions.</li>
+<li><code>./scripts/00-prerequisites/get-tool-versions.sh</code> - List
+every tool the toolkit can use, with installed version, minimum version
+and status.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Installing the newest version of everything.</td>
+<td>Use the versions in <code>config/versions.yaml</code>: they were
+checked against each other.</td>
+</tr>
+<tr class="even">
+<td>Using a <code>kubectl</code> far from the cluster version.</td>
+<td>Stay within one minor version of the cluster.</td>
+</tr>
+<tr class="odd">
+<td>Installing tools from an unknown site.</td>
+<td>Use the official links that <code>install-local-tool</code> prints,
+and compare checksums.</td>
+</tr>
+<tr class="even">
+<td>Expecting Docker inside a restricted server.</td>
+<td>Build images elsewhere and push them to a registry; see the air-gap
+guide.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A tool is installed but not found.</td>
+<td><code>check-operating-system</code></td>
+</tr>
+<tr class="even">
+<td>Versions do not fit each other.</td>
+<td><code>check-version-compatibility</code></td>
+</tr>
+<tr class="odd">
+<td>Docker is installed but does not answer.</td>
+<td><code>check-docker</code></td>
+</tr>
+<tr class="even">
+<td>PowerShell is too old.</td>
+<td><code>check-powershell</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Download tools only from their official source and verify the
+checksum.</li>
+<li>The toolkit never changes your PATH, your shell profile or system
+settings.</li>
+<li>Keep tools up to date: old clients miss security fixes.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Nothing is created in the cluster. Tools you installed yourself are
+removed with your operating system's package manager.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://adoptium.net/temurin/releases/">https://adoptium.net/temurin/releases/</a></li>
+<li><a
+href="https://docs.docker.com/get-started/get-docker/">https://docs.docker.com/get-started/get-docker/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="04-Configuration-Profiles.html">Configuration
+Profiles</a> - Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

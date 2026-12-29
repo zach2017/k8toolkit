@@ -1,0 +1,12 @@
+apiVersion: v2
+name: istio-routing
+description: Istio VirtualServices, DestinationRules and ServiceEntries for the demonstration applications, driven by values
+type: application
+version: 1.0.0
+appVersion: "1.32.2"
+kubeVersion: ">=1.30.0-0"
+keywords: [istio, routing, virtualservice, destinationrule]
+maintainers:
+  - name: Kubernetes Platform Toolkit
+annotations:
+  toolkit/category: istio

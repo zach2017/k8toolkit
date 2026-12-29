@@ -1,0 +1,55 @@
+suite: monitoring
+values:
+  - values-test.yaml
+tests:
+  - it: scrapes sidecars on the port named by the pod annotation
+    template: templates/istio-monitors.yaml
+    documentIndex: 0
+    asserts:
+      - isKind:
+          of: PodMonitor
+      - equal:
+          path: spec.podMetricsEndpoints[0].path
+          value: /stats/prometheus
+      - equal:
+          path: metadata.labels.release
+          value: monitoring
+  - it: scrapes istiod
+    template: templates/istio-monitors.yaml
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.endpoints[0].port
+          value: http-monitoring
+  - it: creates direct monitors only where asked
+    template: templates/other-monitors.yaml
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.namespaceSelector.matchNames[0]
+          value: database
+  - it: ships five dashboards that Grafana's sidecar will find
+    template: templates/dashboards.yaml
+    asserts:
+      - hasDocuments:
+          count: 5
+      - equal:
+          path: metadata.labels.grafana_dashboard
+          value: "1"
+  - it: alerts on missing metrics instead of treating them as healthy
+    template: templates/prometheusrule.yaml
+    asserts:
+      - equal:
+          path: spec.groups[4].name
+          value: toolkit.missing-metrics
+      - equal:
+          path: spec.groups[4].rules[0].expr
+          value: absent(istio_requests_total)
+  - it: applies the configured thresholds
+    template: templates/prometheusrule.yaml
+    set:
+      rules.thresholds.podRestartsPerHour: 7
+    asserts:
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: "> 7$"

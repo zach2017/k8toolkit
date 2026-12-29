@@ -1,0 +1,10 @@
+flowchart LR
+  NS["Namespace"] -->|"backup-namespace"| B["Backup folder"]
+  B --> M["Manifests without status"]
+  B --> SN["Secret names (values only when asked, encrypted)"]
+  B --> SUM["SHA256 checksums"]
+  B -->|"validate-backup"| OK{"Complete and unchanged?"}
+  OK -->|"yes"| R["restore-namespace --dry-run, then --yes"]
+  OK -->|"no"| STOP["Do not restore"]
+  R --> NS2["Namespace (same or new)"]
+  R -->|"verify-restore"| V["Compare with the backup"]

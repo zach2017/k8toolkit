@@ -1,0 +1,14 @@
+get-storage-classes	12-storage	read-only	0	0	OK	ok
+get-persistent-volumes	12-storage	read-only	0	0	OK	ok
+get-persistent-volume-claims	12-storage	read-only	0	0	OK	ok
+describe-persistent-volume	12-storage	read-only	0	0	OK	ok
+describe-persistent-volume-claim	12-storage	read-only	0	0	OK	ok
+create-persistent-volume-claim	12-storage	change	5	5	OK	ok
+expand-persistent-volume-claim	12-storage	change	16	16	OK	ok
+delete-persistent-volume-claim	12-storage	destructive	0	0	OK	ok
+get-unbound-volumes	12-storage	read-only	0	0	OK	ok
+check-volume-mounts	12-storage	read-only	0	0	OK	ok
+check-storage-capacity	12-storage	read-only	0	0	OK	ok
+get-volume-snapshots	12-storage	read-only	16	16	OK	ok
+create-volume-snapshot	12-storage	change	16	16	OK	ok
+restore-volume-snapshot	12-storage	change	16	16	OK	ok

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Something went wrong</title>
+  <link rel="icon" th:href="@{/favicon.svg}" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" th:href="@{/css/toolkit.css}" href="/css/toolkit.css">
+</head>
+<body>
+<header class="topbar"><div class="inner"><a class="brand" th:href="@{/}" href="/">Kubernetes Security Demo</a></div></header>
+<main class="inner">
+  <h1>This page is not available</h1>
+  <div class="notice bad">
+    <p>Status <strong th:text="${status}">404</strong> <span th:text="${error}">Not Found</span></p>
+  </div>
+  <p><a class="btn" th:href="@{/}" href="/">Back to the start page</a></p>
+</main>
+</body>
+</html>

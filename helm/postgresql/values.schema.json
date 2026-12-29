@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "postgresql values",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": ["string", "number"], "not": {"const": "latest"}},
+        "digest": {"type": "string", "pattern": "^$|^sha256:[a-f0-9]{64}$"},
+        "pullPolicy": {"enum": ["IfNotPresent", "Always", "Never"]}
+      }
+    },
+    "auth": {
+      "type": "object",
+      "properties": {
+        "existingSecret": {"type": "string", "minLength": 1},
+        "superuserPasswordKey": {"type": "string", "minLength": 1},
+        "database": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"},
+        "username": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"},
+        "passwordKey": {"type": "string", "minLength": 1},
+        "password": false,
+        "postgresPassword": false
+      },
+      "required": ["existingSecret"]
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": {"enum": ["ClusterIP"]},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "storageClass": {"type": "string"},
+        "size": {"type": "string", "pattern": "^[0-9]+(Mi|Gi|Ti)$"},
+        "accessMode": {"enum": ["ReadWriteOnce", "ReadWriteOncePod"]},
+        "retainOnUninstall": {"type": "boolean"}
+      }
+    },
+    "config": {"type": "object", "additionalProperties": {"type": ["string", "number"]}},
+    "resources": {"type": "object"},
+    "podSecurityContext": {"type": "object", "properties": {"runAsNonRoot": {"const": true}}},
+    "securityContext": {"type": "object", "properties": {"allowPrivilegeEscalation": {"const": false}}},
+    "metrics": {"type": "object"},
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "allowFromNamespaces": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

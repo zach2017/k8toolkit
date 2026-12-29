@@ -1,0 +1,14 @@
+sequenceDiagram
+  participant CA as Certificate authority
+  participant C as Client
+  participant S as Server
+  CA-->>C: client certificate
+  CA-->>S: server certificate
+  C->>S: hello
+  S-->>C: server certificate
+  Note over C: checks issuer, host name, dates
+  S->>C: please show your certificate
+  C-->>S: client certificate
+  Note over S: checks issuer, dates, allowed name
+  C->>S: request, now encrypted
+  S-->>C: answer, now encrypted

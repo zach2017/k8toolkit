@@ -1,0 +1,10 @@
+# Helper used by the toolkit's Keycloak scripts through "kubectl exec".
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "keycloak.fullname" . }}-tools
+  labels:
+    {{- include "keycloak.labels" . | nindent 4 }}
+data:
+  kc-admin.sh: |
+{{ .Files.Get "files/kc-admin.sh" | indent 4 }}

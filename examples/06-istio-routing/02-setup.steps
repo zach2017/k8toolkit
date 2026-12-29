@@ -1,0 +1,13 @@
+# example: 06-istio-routing
+# step: 02-setup
+# title: Set up
+# about: Creates what the example "route traffic through the istio gateway" is about.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+enable-sidecar-injection {NS}
+install-gateway-config
+install-istio-routing {NS}

@@ -1,0 +1,106 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "keycloak-realm values",
+  "type": "object",
+  "definitions": {
+    "exactUri": {"type": "string", "pattern": "^https?://[^*]+$"}
+  },
+  "properties": {
+    "keycloak": {
+      "type": "object",
+      "properties": {
+        "url": {"type": "string", "pattern": "^https?://[^*]+$"},
+        "credentialsSecret": {"type": "string", "minLength": 1},
+        "loginRealm": {"type": "string", "minLength": 1},
+        "image": {
+          "type": "object",
+          "properties": {
+            "repository": {"type": "string", "minLength": 1},
+            "tag": {"type": ["string", "number"], "not": {"const": "latest"}},
+            "pullPolicy": {"enum": ["IfNotPresent", "Always", "Never"]}
+          }
+        },
+        "password": false
+      },
+      "required": ["url", "credentialsSecret"]
+    },
+    "realm": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "not": {"const": "master"}},
+        "enabled": {"type": "boolean"},
+        "displayName": {"type": "string"},
+        "settings": {
+          "type": "object",
+          "properties": {
+            "sslRequired": {"enum": ["external", "all"]},
+            "registrationAllowed": {"type": "boolean"},
+            "accessTokenLifespan": {"type": "integer", "minimum": 60, "maximum": 3600},
+            "ssoSessionIdleTimeout": {"type": "integer", "minimum": 60},
+            "ssoSessionMaxLifespan": {"type": "integer", "minimum": 60}
+          }
+        }
+      },
+      "required": ["name"]
+    },
+    "manage": {
+      "type": "object",
+      "properties": {
+        "updateRealmSettings": {"type": "boolean"},
+        "updateClients": {"type": "boolean"},
+        "syncClientSecrets": {"type": "boolean"}
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": {"type": "object", "properties": {"name": {"type": "string", "minLength": 1}, "description": {"type": "string"}}, "required": ["name"]}
+    },
+    "clientRoles": {"type": "object"},
+    "groups": {
+      "type": "array",
+      "items": {"type": "object", "properties": {"name": {"type": "string", "minLength": 1}, "roles": {"type": "array", "items": {"type": "string"}}}, "required": ["name"]}
+    },
+    "clients": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "clientId": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+          "name": {"type": "string"},
+          "type": {"enum": ["confidential", "public", "bearer-only-api"]},
+          "flow": {"enum": ["authorization-code", "client-credentials"]},
+          "secretName": {"type": "string"},
+          "secret": false,
+          "directAccessGrants": false,
+          "rootUrl": {"$ref": "#/definitions/exactUri"},
+          "redirectUris": {"type": "array", "items": {"$ref": "#/definitions/exactUri"}},
+          "postLogoutRedirectUris": {"type": "array", "items": {"$ref": "#/definitions/exactUri"}},
+          "webOrigins": {"type": "array", "items": {"$ref": "#/definitions/exactUri"}},
+          "audiences": {"type": "array", "items": {"type": "string"}},
+          "serviceAccountRoles": {"type": "object"}
+        },
+        "required": ["clientId"]
+      }
+    },
+    "claims": {"type": "object", "properties": {"groups": {"type": "boolean"}, "roles": {"type": "boolean"}}},
+    "users": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "username": {"type": "string", "pattern": "^[a-z0-9._-]+$"},
+          "email": {"type": "string"},
+          "firstName": {"type": "string"},
+          "lastName": {"type": "string"},
+          "groups": {"type": "array", "items": {"type": "string"}},
+          "password": false,
+          "credentials": false
+        },
+        "required": ["username"]
+      }
+    },
+    "usersSecret": {"type": "string", "minLength": 1},
+    "temporaryPasswords": {"type": "boolean"},
+    "job": {"type": "object"}
+  }
+}

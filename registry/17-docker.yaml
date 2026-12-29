@@ -1,0 +1,320 @@
+category: 17-docker
+title: Docker
+concept: docker
+doc: docs/07-Kind-Guide.md
+traits: [nons]
+about: |
+  Inspect the local Docker installation and build, tag, push, pull, save,
+  load and inspect container images. These scripts talk to Docker on this
+  computer only; none of them touches a Kubernetes cluster.
+docs:
+  - https://docs.docker.com/reference/cli/docker/
+  - https://docs.docker.com/build/building/multi-platform/
+  - https://docs.docker.com/build/building/best-practices/
+
+x-notes:
+  login: &login "Sign in to a private registry first: 'docker login REGISTRY' (it prompts for the password), or for Azure Container Registry 'az acr login --name NAME'. Never pass a password on the command line."
+  pin: &pin "Use a fixed tag (or a digest). The tag 'latest' is refused or warned about: it does not tell you what you are running and breaks rollbacks."
+
+tasks:
+  get-docker-status:
+    p: Check that Docker is installed, that its engine is running and how much CPU and memory it has.
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Docker status"
+      check "The docker command is installed" ok "" 3 "Docker was not found on PATH." "install-local-tool check-docker" fn tk_tool_version docker
+      check "The Docker engine is running and reachable" ok "" 4 "The docker client could not reach the engine. Start Docker Desktop (or the docker service) and try again." "get-docker-version check-prerequisites" x docker info --format '{{.ServerVersion}}'
+      show "Engine version" x docker info --format '{{.ServerVersion}}'
+      show "Operating system" x docker info --format '{{.OperatingSystem}} ({{.OSType}}/{{.Architecture}})'
+      show "CPUs available to Docker" x docker info --format '{{.NCPU}}'
+      show "Memory available to Docker (bytes)" x docker info --format '{{.MemTotal}}'
+      show "Docker context" x docker context show
+      show "Storage driver" x docker info --format '{{.Driver}}'
+      stat "Running containers" running_containers x docker info --format '{{.ContainersRunning}}'
+      stat "Images" images x docker info --format '{{.Images}}'
+      infoline "The full demonstration (Istio, Keycloak, PostgreSQL, monitoring, seven Java applications) is comfortable with 4 CPUs and 8 GB of memory given to Docker."
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    deps: []
+    rel: [check-docker, get-docker-version, get-docker-disk-usage, check-available-memory]
+
+  get-docker-version:
+    p: Show the versions of the Docker client, the Docker engine and the Buildx plugin.
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Docker version"
+      show "Client" x docker version --format '{{.Client.Version}}'
+      show "Engine (server)" x docker version --format '{{.Server.Version}}'
+      show "API version" x docker version --format '{{.Server.APIVersion}}'
+      show "Buildx" x docker buildx version
+      show "Compose" x docker compose version --short
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["UNKNOWN for Engine means the engine is not running. UNKNOWN for Buildx or Compose means the plugin is not installed; only Buildx matters here (build-multiarch-image)."]
+    rel: [get-docker-status, check-docker, get-tool-versions]
+
+  get-docker-images:
+    p: List the container images stored on this computer.
+    a: ["filter|str|Only images whose name matches, for example 'registry.example.com/*' or 'java-*'"]
+    op: local
+    nokubectl: true
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: table "REPOSITORY,TAG,IMAGE-ID,SIZE,CREATED" x docker images --format '{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}\t{{.CreatedSince}}' [--filter=reference=${filter}]
+    ex: ["", "--filter 'localhost:5001/*'", "--output json"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["These are the images on YOUR computer. A Kind cluster has its own image store inside each node: see load-image-into-kind."]
+    rel: [inspect-docker-image, get-image-digest, load-image-into-kind, get-docker-disk-usage]
+
+  get-docker-containers:
+    p: List Docker containers with image, status and published ports.
+    a: ["all!|Include stopped containers", "filter|str|Docker filter, for example name=kind or label=io.x-k8s.kind.cluster=demo-cluster"]
+    op: local
+    nokubectl: true
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: table "NAME,IMAGE,STATUS,PORTS" x docker ps ?all:--all --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' [--filter=${filter}]
+    ex: ["", "--all", "--filter name=kind"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["Kind nodes show up here as containers named CLUSTER-control-plane and CLUSTER-worker.", "PORTS shows what is published on your computer, for example 127.0.0.1:5001->5000/tcp."]
+    rel: [get-kind-nodes, check-kind-port-mappings, get-docker-networks]
+
+  get-docker-networks:
+    p: List Docker networks, or show which containers are attached to one network.
+    a: ["name|str|Show the containers attached to this network (for example kind)"]
+    op: local
+    nokubectl: true
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      if name
+        note "Containers attached to network '${name}' (name, address):"
+        print x docker network inspect ${name} --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'
+      else
+        table "NAME,DRIVER,SCOPE" x docker network ls --format '{{.Name}}\t{{.Driver}}\t{{.Scope}}'
+      end
+    ex: ["", "--name kind"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["Kind puts its node containers on a network called 'kind'. A local registry must be attached to the same network before the nodes can reach it by name."]
+    rel: [check-kind-network, connect-kind-registry, get-docker-containers]
+
+  get-docker-disk-usage:
+    p: Show how much disk space images, containers, volumes and the build cache use.
+    a: ["details!|List every image, container and volume"]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: run docker system df ?details:--verbose
+    ex: ["", "--details"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["Free space with 'docker image prune' or 'docker builder prune'. Those commands delete data, so this toolkit leaves them to you."]
+    rel: [get-docker-status, check-available-disk, get-docker-images]
+
+  build-docker-image:
+    p: Build a container image from a Dockerfile for the architecture of this computer.
+    a:
+      - image+
+      - tag+
+      - "context=.|dir|Build context folder (the files the Dockerfile may copy)"
+      - "dockerfile|file|Dockerfile to use (default: Dockerfile in the context folder)"
+      - "build-arg*|kv|Build argument, KEY=VALUE (repeatable; never for secrets)"
+      - "target-platform|str|Target platform, for example linux/amd64"
+      - "no-cache!|Rebuild every layer"
+      - "pull!|Always fetch newer base images"
+      - dry-run
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if tag == latest
+        fail 2 "The tag 'latest' is not a version. Give a fixed tag such as 1.0.0 (or a Git commit id)."
+      end
+      exec docker build --tag=${image}:${tag} [--file=${dockerfile}] *build-arg:--build-arg=${_} [--platform=${target-platform}] ?no-cache:--no-cache ?pull:--pull ${context}
+      if !dry-run
+        note "Built ${image}:${tag}. Next: load-image-into-kind (local cluster) or push-docker-image (registry)."
+      end
+    ex: ["--image localhost:5001/java-api-server --tag 1.0.0 --context ./applications/java-api-server", "--image myregistry.azurecr.io/java-api-server --tag 1.0.0 --context ./applications/java-api-server --target-platform linux/amd64 --dry-run"]
+    noauto_ex: true
+    deps: [docker]
+    notes: [*pin, "Build arguments are stored in the image history. Never pass passwords or tokens as --build-arg.", "On an Apple Silicon or other ARM computer the image is built for ARM. An AKS cluster with x86 nodes needs --target-platform linux/amd64 or build-multiarch-image.", "--dry-run prints the command without running it (Docker has no dry run of its own)."]
+    rel: [build-java-docker-image, build-multiarch-image, tag-docker-image, push-docker-image, load-image-into-kind]
+
+  build-multiarch-image:
+    p: Build one image for several CPU architectures with Docker Buildx and push it or save it as an archive.
+    a:
+      - image+
+      - tag+
+      - "context=.|dir|Build context folder"
+      - "dockerfile|file|Dockerfile to use"
+      - "platforms=linux/amd64,linux/arm64|str|Comma-separated target platforms"
+      - "build-arg*|kv|Build argument, KEY=VALUE (repeatable; never for secrets)"
+      - "push!|Push the result to the registry named in --image"
+      - "archive|path|Write an OCI archive file instead of pushing"
+      - dry-run
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if tag == latest
+        fail 2 "The tag 'latest' is not a version. Give a fixed tag such as 1.0.0."
+      end
+      if !push and !archive
+        fail 2 "A multi-architecture image cannot stay in the local image list. Give --push (to a registry) or --archive FILE."
+      end
+      conflict push archive
+      if !ok x docker buildx version
+        fail 3 "Docker Buildx is not installed. It ships with Docker Desktop; on Linux install the docker-buildx plugin."
+      end
+      if push
+        exec docker buildx build --platform=${platforms} --tag=${image}:${tag} [--file=${dockerfile}] *build-arg:--build-arg=${_} --push ${context}
+      else
+        exec docker buildx build --platform=${platforms} --tag=${image}:${tag} [--file=${dockerfile}] *build-arg:--build-arg=${_} --output=type=oci,dest=${archive} ${context}
+      end
+    ex: ["--image myregistry.azurecr.io/java-api-server --tag 1.0.0 --context ./applications/java-api-server --push", "--image java-api-server --tag 1.0.0 --context ./applications/java-api-server --archive ./output/java-api-server-1.0.0.oci.tar --dry-run"]
+    noauto_ex: true
+    deps: [docker]
+    x: "Computers come with different kinds of processors, a bit like countries with different power sockets. An image built for one kind does not run on the other. A multi-architecture image is a travel adapter: one name, several builds inside, and each node picks the one that fits."
+    notes: [*pin, *login, "Building for a foreign architecture uses emulation and is slower. Docker Desktop includes the emulators; on Linux install QEMU binfmt handlers.", "If Buildx complains about the 'docker' driver, create a builder once: docker buildx create --use"]
+    rel: [build-docker-image, push-docker-image, get-image-digest, build-java-docker-image]
+
+  tag-docker-image:
+    p: Give an existing local image an additional name (for example the name of your registry).
+    a: ["source+|image|Existing image, as NAME:TAG", "target+|image|New name, as REGISTRY/NAME:TAG", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if !ok fn tk_image_pinned ${target}
+        fail 2 "The target '${target}' has no fixed tag. Use NAME:TAG with a real version, not 'latest'."
+      end
+      exec docker tag ${source} ${target}
+      if !dry-run
+        note "Tagged ${source} as ${target}."
+      end
+    ex: ["--source java-api-server:1.0.0 --target localhost:5001/java-api-server:1.0.0", "--source java-api-server:1.0.0 --target myregistry.azurecr.io/java-api-server:1.0.0 --dry-run"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["Tagging copies nothing; it adds a second label to the same image. The registry part of the name decides where 'docker push' sends it."]
+    rel: [push-docker-image, build-docker-image, get-docker-images]
+
+  push-docker-image:
+    p: Upload a local image to its registry.
+    a: [image+, tag+, dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if tag == latest
+        fail 2 "Refusing to push the tag 'latest'. Push a fixed version tag."
+      end
+      exec docker push ${image}:${tag}
+      if !dry-run
+        note "Pushed ${image}:${tag}. Record the digest with get-image-digest for exact, repeatable deployments."
+      end
+    ex: ["--image localhost:5001/java-api-server --tag 1.0.0", "--image myregistry.azurecr.io/java-api-server --tag 1.0.0 --dry-run"]
+    noauto_ex: true
+    deps: [docker]
+    notes: [*login, "The image name must start with the registry host (for example localhost:5001/ or myregistry.azurecr.io/). Without one Docker pushes to Docker Hub.", "'unauthorized' or 'denied' means you are not signed in or lack push rights."]
+    rel: [tag-docker-image, push-java-docker-image, check-registry-access, get-image-digest]
+
+  pull-docker-image:
+    p: Download an image with a fixed tag or digest from its registry.
+    a: ["image+|image|Image reference, as NAME:TAG or NAME@sha256:DIGEST", "target-platform|str|Platform to pull, for example linux/amd64", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if !ok fn tk_image_pinned ${image}
+        fail 2 "'${image}' has no fixed tag or digest. Give NAME:TAG (not 'latest') or NAME@sha256:DIGEST."
+      end
+      exec docker pull [--platform=${target-platform}] ${image}
+    ex: ["--image curlimages/curl:8.24.0", "--image eclipse-temurin:25.0.5.1_2-jre-noble --target-platform linux/amd64 --dry-run"]
+    noauto_ex: true
+    deps: [docker]
+    notes: [*pin, *login]
+    rel: [save-docker-image, load-image-into-kind, download-required-images, get-image-digest]
+
+  save-docker-image:
+    p: Write one or more local images to a tar archive (for transfer to a computer without internet).
+    a: ["image+*|image|Image to save, as NAME:TAG (repeatable)", "archive+|path|Archive file to write", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      exec docker save --output=${archive} *image:${_}
+      if !dry-run
+        note "Saved to ${archive}. Load it elsewhere with load-docker-image or load-image-archive-into-kind."
+      end
+    ex: ["--image localhost:5001/java-api-server:1.0.0 --archive ./output/images.tar", "--image curlimages/curl:8.24.0 --image busybox:1.37.0 --archive ./output/tools.tar --dry-run"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["The archive holds the image for the architecture stored locally (usually your computer's). Check that it matches the target cluster.", "Create a checksum afterwards (generate-offline-bundle) so the copy can be verified."]
+    rel: [load-docker-image, load-image-archive-into-kind, generate-offline-bundle, generate-offline-bundle]
+
+  load-docker-image:
+    p: Read images from a tar archive into the local Docker image list.
+    a: ["archive+|file|Archive file created with save-docker-image", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: exec docker load --input=${archive}
+    ex: ["--archive ./output/images.tar", "--archive ./output/images.tar --dry-run"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["Only load archives from a source you trust; verify the checksum first (validate-offline-bundle).", "This fills the image list of Docker on this computer. A Kind cluster needs load-image-archive-into-kind."]
+    rel: [save-docker-image, load-image-archive-into-kind, validate-offline-bundle]
+
+  inspect-docker-image:
+    p: Show the main facts of a local image (id, digests, architecture, size, user, ports, entrypoint).
+    a: ["image+|image|Image reference, as NAME:TAG"]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Image details"
+      field "Image" "${image}"
+      check "The image exists on this computer" ok "" 6 "No local image with this name and tag. Build it or pull it first." "get-docker-images pull-docker-image build-docker-image" x docker image inspect ${image} --format '{{.Id}}'
+      show "Image ID" x docker image inspect ${image} --format '{{.Id}}'
+      show "Repository digests" x docker image inspect ${image} --format '{{range .RepoDigests}}{{println .}}{{end}}'
+      show "Created" x docker image inspect ${image} --format '{{.Created}}'
+      show "Platform" x docker image inspect ${image} --format '{{.Os}}/{{.Architecture}}'
+      show "Size (bytes)" x docker image inspect ${image} --format '{{.Size}}'
+      show "User the container runs as" x docker image inspect ${image} --format '{{.Config.User}}'
+      show "Entrypoint" x docker image inspect ${image} --format '{{.Config.Entrypoint}}'
+      show "Command" x docker image inspect ${image} --format '{{.Config.Cmd}}'
+      show "Exposed ports" x docker image inspect ${image} --format '{{range $p, $v := .Config.ExposedPorts}}{{$p}} {{end}}'
+      show "Layers" x docker image inspect ${image} --format '{{len .RootFS.Layers}}'
+      endreport
+    ex: ["--image localhost:5001/java-api-server:1.0.0", "--image curlimages/curl:8.24.0 --output json"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["An empty 'User' means the container runs as root unless Kubernetes is told otherwise. The toolkit's Dockerfiles set a non-root user.", "Environment variables of the image are not printed, because images sometimes carry secrets there (they should not)."]
+    rel: [get-image-digest, get-docker-images, get-root-containers]
+
+  get-image-digest:
+    p: Show the sha256 digest of an image, from the local copy or directly from the registry.
+    a: ["image+|image|Image reference, as NAME:TAG", "remote!|Ask the registry instead of the local image list (needs Docker Buildx)"]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if remote
+        print x docker buildx imagetools inspect ${image} --format '{{.Manifest.Digest}}'
+      else
+        print x docker image inspect ${image} --format '{{range .RepoDigests}}{{println .}}{{end}}'
+        note "No line above means the image was built locally and never pushed or pulled: a digest is assigned by the registry. Use --remote after pushing."
+      end
+    ex: ["--image myregistry.azurecr.io/java-api-server:1.0.0 --remote", "--image curlimages/curl:8.24.0"]
+    noauto_ex: true
+    deps: [docker]
+    x: "A tag is a sticky label that can be moved to another box. A digest is the fingerprint of the box itself. Deploying by digest (image@sha256:...) guarantees that every node runs exactly the same bytes, today and next year."
+    notes: ["Use the digest in Helm values (image.digest) when you need an unchangeable reference.", *login]
+    rel: [inspect-docker-image, push-docker-image, get-pod-images, get-deployment-images]

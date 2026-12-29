@@ -1,0 +1,10 @@
+flowchart LR
+  B["Browser"] -->|"HTTPS"| LB["Load balancer or port"]
+  LB --> GW["Istio ingress gateway"]
+  GW -->|"host home.demo.local"| H["java-home"]
+  GW -->|"host app.demo.local"| W["java-web-client"]
+  GW -->|"host api.demo.local"| A["java-api-server"]
+  GW -->|"host admin.demo.local"| AD["java-admin"]
+  GW -->|"host keycloak.demo.local"| KC["Keycloak"]
+  G["Gateway resource"] -. "which hosts and ports" .-> GW
+  VS["VirtualService resources"] -. "which host goes where" .-> GW

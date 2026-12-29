@@ -1,0 +1,6 @@
+replicaCount: 2
+metrics:
+  serviceMonitor:
+    enabled: true
+networkPolicy:
+  enabled: true

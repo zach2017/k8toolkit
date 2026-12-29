@@ -1,0 +1,24 @@
+# Keycloak configuration job: the Job that configures the realm talks to
+# Keycloak over HTTP, not to the Kubernetes API. It only needs to read the two
+# Secrets that hold its own credentials and to write the client-secret Secrets
+# that applications consume. Access is limited to those named Secrets.
+# Adjust resourceNames if you renamed the Secrets in the Helm values.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tk-keycloak-config-job
+  labels:
+    app.kubernetes.io/managed-by: k8s-platform-toolkit
+    tk.toolkit/rbac-persona: keycloak-configuration-job
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [keycloak-config-credentials, keycloak-demo-users]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [java-web-client-oidc, java-service-client-oidc, java-admin-app-oidc, oauth2-proxy-oidc]
+    verbs: [get, update, patch]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]                      # "create" cannot be limited by name in RBAC

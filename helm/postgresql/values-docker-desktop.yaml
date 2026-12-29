@@ -1,0 +1,6 @@
+# Docker Desktop Kubernetes: small volume on the default (hostpath) storage class.
+persistence:
+  size: 1Gi
+resources:
+  requests: {cpu: 50m, memory: 192Mi}
+  limits: {memory: 384Mi}

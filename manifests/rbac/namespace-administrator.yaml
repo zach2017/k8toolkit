@@ -1,0 +1,42 @@
+# Namespace administrator: full control of the ordinary resources of ONE
+# namespace, including Secrets and RoleBindings inside it. No access to
+# cluster-wide resources (nodes, namespaces, ClusterRoles, CRDs).
+# Note: this persona can read every Secret of the namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tk-namespace-administrator
+  labels:
+    app.kubernetes.io/managed-by: k8s-platform-toolkit
+    tk.toolkit/rbac-persona: namespace-administrator
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, pods/exec, pods/portforward, services, endpoints, configmaps, secrets, events, persistentvolumeclaims, serviceaccounts, resourcequotas, limitranges]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments, deployments/scale, replicasets, statefulsets, statefulsets/scale, daemonsets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.istio.io, security.istio.io, telemetry.istio.io]
+    resources: [virtualservices, destinationrules, gateways, serviceentries, sidecars, peerauthentications, requestauthentications, authorizationpolicies, telemetries]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [keda.sh]
+    resources: [scaledobjects, scaledjobs, triggerauthentications]
+    verbs: [get, list, watch, create, update, patch, delete]

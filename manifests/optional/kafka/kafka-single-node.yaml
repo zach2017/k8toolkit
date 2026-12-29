@@ -1,0 +1,57 @@
+# A single-node Kafka cluster for demonstrations (one node that is both
+# controller and broker, KRaft mode).
+#
+# Based on the official Strimzi example "examples/kafka/kafka-single-node.yaml"
+# of Strimzi 1.4.0 (Apache License 2.0). Changed for the toolkit: the names,
+# and a 5 GiB volume instead of 100 GiB. Needs the Strimzi operator
+# (install-strimzi). Applied by install-kafka.
+#
+# Not for production: one node means no redundancy - if it stops, Kafka stops.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual-role
+  labels:
+    strimzi.io/cluster: demo-kafka
+    app.kubernetes.io/managed-by: k8s-platform-toolkit
+spec:
+  replicas: 1
+  roles:
+    - controller
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: 5Gi
+        kraftMetadata: shared
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: demo-kafka
+  labels:
+    app.kubernetes.io/managed-by: k8s-platform-toolkit
+spec:
+  kafka:
+    version: 4.4.0
+    metadataVersion: 4.4-IV2
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+    config:
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      default.replication.factor: 1
+      min.insync.replicas: 1
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}

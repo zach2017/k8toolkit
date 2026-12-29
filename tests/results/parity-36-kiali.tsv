@@ -1,0 +1,6 @@
+install-kiali	36-kiali	change	-	-	SKIPPED-RUN	ok
+uninstall-kiali	36-kiali	destructive	0	0	OK	ok
+get-kiali-status	36-kiali	read-only	15	15	OK	ok
+configure-kiali	36-kiali	change	-	-	SKIPPED-RUN	ok
+get-kiali-login-token	36-kiali	change	-	-	SKIPPED-RUN	ok
+port-forward-kiali	36-kiali	local	-	-	SKIPPED-RUN	ok

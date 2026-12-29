@@ -1,0 +1,285 @@
+category: 27-keycloak-users
+title: Keycloak users, passwords and sessions
+concept: kc-user
+doc: docs/20-Keycloak-Realm-Configuration.md
+nskey: KEYCLOAK_NAMESPACE
+about: |
+  Manage the people in a realm. The demonstration has four:
+
+    Username    Group            Roles
+    admin       administrators   admin, developer, user
+    developer   developers       developer, user
+    user1       users            user
+    viewer      viewers          viewer
+
+  Passwords are never written in this project. create-keycloak-demo-users-secret
+  GENERATES one per user and stores them in the Kubernetes Secret
+  keycloak-demo-users; the realm chart gives each user the password when it
+  creates the user. To sign in as a demonstration user, read that user's
+  password from the Secret yourself, on purpose (export-demo-user-credentials
+  writes them to a private local file).
+
+  A password reaches Keycloak only from a protected file, a Kubernetes Secret
+  or a hidden prompt, and only on standard input - never as an argument.
+  Every script runs the helper kc-admin.sh inside the Keycloak pod.
+docs:
+  - https://www.keycloak.org/docs/latest/server_admin/#assembly-managing-users_server_administration_guide
+  - https://www.keycloak.org/docs/latest/server_admin/#managing-user-sessions
+
+x-args:
+  realm: &realm "realm=@CFG:KEYCLOAK_REALM|name|Keycloak realm"
+  user: &user "username+|name|User name"
+  pwfile: &pwfile "password-file|file|File that holds the password (first line). Without it, and without --from-secret, you are asked at a hidden prompt"
+  fromsecret: &fromsecret "from-secret|k8sname|Take the password from this Kubernetes Secret in the Keycloak namespace (key: the user name, or --secret-key)"
+  secretkey: &secretkey "secret-key|str|Key inside that Secret (default: the user name)"
+  temp: &temp "temporary!|The user must choose a new password at the next sign-in"
+  n:
+    exec: &exec "Runs the helper kc-admin.sh inside the Keycloak pod (kubectl exec). Needs the pods/exec permission in the Keycloak namespace."
+    preview: &preview "Keycloak has no dry run: --dry-run prints the command that WOULD run and changes nothing."
+    pw: &pw "The password is read from the file, the Secret or the hidden prompt and sent to the pod on standard input. It never appears in output, in logs or on a command line."
+    next: &next "Changes to roles and groups show up in the user's NEXT token: after signing in again, or when the application refreshes the token."
+
+tasks:
+  create-keycloak-demo-users-secret:
+    p: Generate a random password for each demonstration user and store them in a Kubernetes Secret.
+    a: ["name=keycloak-demo-users|k8sname|Secret name", "user*|name|User to generate a password for (repeatable; default: admin, developer, user1, viewer)", "generate=20|posint|Length of each generated password", "force!|Replace passwords that already exist in the Secret"]
+    op: change
+    concept: secret
+    b: |
+      set value-file = ""
+      set keep-newline = ""
+      if !user
+        sh: OPT_USER="admin${TK_NL}developer${TK_NL}user1${TK_NL}viewer"
+        ps: $global:TkOpt['user'] = "admin`ndeveloper`nuser1`nviewer"
+      end
+      set exists = ""
+      if ok kn get secret ${name} -o name
+        set exists = true
+      end
+      ensure "Create or update secret/${name} (label only; passwords follow)" secret generic ${name} --from-literal=purpose=demonstration-user-passwords
+      each user
+        set has = ""
+        if exists
+          let? has = tpl '{{with index .data "${_}"}}yes{{end}}' secret ${name}
+        end
+        if has and !force
+          note "User ${_}: a password already exists in the Secret and is kept."
+        else
+          if dry-run and !exists
+            note "PREVIEW: a password for ${_} would be generated and stored (value hidden)."
+          else
+            secret-patch-file ${TMP}/user-password.json ${_}
+            mutate "Store a generated password for ${_} in secret/${name} (value hidden)" patch secret ${name} --type=merge --patch-file=${TMP}/user-password.json
+          end
+        end
+      end
+      if !dry-run
+        note "Stored. Nobody has seen the passwords. install-keycloak-realm gives them to the users when it creates them."
+        note "To sign in as a demonstration user, export the passwords on purpose: export-demo-user-credentials"
+      end
+    ex: ["--dry-run", "", "--user admin --user developer --user user1 --user viewer"]
+    noauto_ex: true
+    x: "Instead of printing demo passwords in a manual (where they would be the same for everyone, forever), the script rolls dice for each installation and locks the results in the safe."
+    notes:
+      - "Each user gets a DIFFERENT random password of letters and digits from the operating system's secure random source."
+      - "Existing passwords are kept unless --force is given. Changing the Secret later does not change a password inside Keycloak: use reset-keycloak-password --from-secret for that."
+      - "These are demonstration accounts. Delete them, or the whole realm, before anything real goes on the cluster."
+    rel: [install-keycloak-realm, export-demo-user-credentials, reset-keycloak-password, create-keycloak-user]
+
+  export-demo-user-credentials:
+    p: Write the demonstration users' passwords from the Kubernetes Secret into a private local file, so that you can sign in.
+    a: ["name=keycloak-demo-users|k8sname|Secret name", "credentials-file=./secrets/demo-users.txt|path|File to write (user name and password per line)", force]
+    op: read
+    concept: secret
+    b: |
+      confirm "This writes the demonstration passwords in CLEAR TEXT to ${credentials-file} on this computer."
+      save-to ${credentials-file} tpl '{{range $k, $v := .data}}{{if ne $k "purpose"}}{{$k}}{{"\t"}}{{$v | base64decode}}{{"\n"}}{{end}}{{end}}' secret ${name}
+      warn "The file ${credentials-file} holds clear-text passwords. It is readable only by you; delete it when you are done and never commit it (the project's .gitignore excludes the secrets folder)."
+    traits: [kube, ns, confirm]
+    ex: ["--yes", "--credentials-file ./secrets/demo-users.txt --force --yes"]
+    noauto_ex: true
+    notes: ["This is the ONE script that takes passwords out of the cluster, and only when you confirm it. The passwords are written to the file, never to the screen.", "The file is created with owner-only permissions. Each line is USERNAME, a tab, PASSWORD.", "Needs the permission to read Secrets in the Keycloak namespace."]
+    rel: [create-keycloak-demo-users-secret, reset-keycloak-password, test-oidc-login]
+
+  list-keycloak-users:
+    p: List the users of a realm.
+    a: [*realm, "limit=200|posint|Most users to show"]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "USERNAME,ENABLED,EMAIL,FIRST-NAME,LAST-NAME" fn tk_kc_table ${NS} username,enabled,email,firstName,lastName users -r ${realm} --offset 0 --limit ${limit}
+    ex: ["", "--realm demorealm --output json"]
+    noauto_ex: true
+    notes: [*exec, "User lists are personal data: think before saving or sharing the output."]
+    rel: [get-keycloak-user, create-keycloak-user, list-keycloak-groups]
+
+  get-keycloak-user:
+    p: Show one user - account state, groups and roles.
+    a: [*realm, *user]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      let uid = fn tk_kc ${NS} id users ${realm} ${username}
+      report "Keycloak user"
+      field "Realm" "${realm}"
+      field "User name" "${username}"
+      show "Account (enabled, e-mail, name)" fn tk_kc_table ${NS} enabled,email,firstName,lastName users/${uid} -r ${realm}
+      show "Groups" fn tk_kc_table ${NS} name users/${uid}/groups -r ${realm}
+      show "Realm roles given directly" fn tk_kc ${NS} get-roles -r ${realm} --uusername ${username} --fields name --format csv --noquotes
+      show "Realm roles in effect (direct and through groups)" fn tk_kc ${NS} get-roles -r ${realm} --uusername ${username} --effective --fields name --format csv --noquotes
+      stat "Active sessions" sessions count fn tk_kc_table ${NS} id users/${uid}/sessions -r ${realm}
+      endreport
+    ex: ["--username user1", "--realm demorealm --username admin --output json"]
+    noauto_ex: true
+    notes: [*exec, "Roles 'in effect' are what the token will contain: roles given directly plus roles inherited from groups and composite roles."]
+    rel: [list-keycloak-users, assign-keycloak-user-role, assign-keycloak-user-group, get-keycloak-sessions, decode-jwt]
+
+  create-keycloak-user:
+    p: Create a user, set the password, and optionally add groups and roles.
+    a: [*realm, *user, "email|str|E-mail address", "first-name|str|First name", "last-name|str|Last name", "group*|name|Group to join (repeatable)", "role*|name|Realm role to give directly (repeatable; groups are usually better)", *pwfile, *fromsecret, *secretkey, *temp]
+    op: change
+    b: |
+      default secret-key = ${username}
+      set ref = ""
+      if from-secret
+        set ref = ${NS}/${from-secret}
+      end
+      if ok fn tk_kc ${NS} id users ${realm} ${username}
+        note "User ${username} already exists in realm ${realm}. Nothing was changed; the password was NOT reset (use reset-keycloak-password)."
+      else
+        kc-run ${NS} create users -r ${realm} -s username=${username} -s enabled=true -s emailVerified=true ?email:-s ?email:email=${email} ?first-name:-s ?first-name:firstName=${first-name} ?last-name:-s ?last-name:lastName=${last-name}
+        kc-secret ${NS} "${password-file}" "${ref}" ${secret-key} set-password ${realm} ${username} ?temporary:temporary
+        if !dry-run
+          let uid = fn tk_kc ${NS} id users ${realm} ${username}
+          each group
+            let gid = fn tk_kc ${NS} id groups ${realm} ${_}
+            kc-run ${NS} update users/${uid}/groups/${gid} -r ${realm} -s realm=${realm} -s userId=${uid} -s groupId=${gid} -n
+          end
+          each role
+            kc-run ${NS} add-roles -r ${realm} --uusername ${username} --rolename ${_}
+          end
+          note "User ${username} was created in realm ${realm}."
+        end
+      end
+    ex:
+      - "--username maria --email maria@demo.local --first-name Maria --last-name Meyer --group developers --password-file ./secrets/maria-password.txt --dry-run"
+      - "--username maria --email maria@demo.local --group developers --temporary"
+      - "--username user1 --group users --from-secret keycloak-demo-users"
+    noauto_ex: true
+    x: "Creating a user is issuing a new ID card: a name, a secret only that person knows (the password), and the departments (groups) whose badges the person gets."
+    notes:
+      - *exec
+      - *preview
+      - *pw
+      - "An existing user is left exactly as it is - running the script twice never resets a password."
+      - "--temporary makes Keycloak ask for a new password at the first sign-in: use it whenever YOU chose the password for someone else."
+      - "Keycloak may refuse a password that breaks the realm's password policy; the user then exists without a password (reset-keycloak-password)."
+    rel: [list-keycloak-users, get-keycloak-user, reset-keycloak-password, assign-keycloak-user-group, create-keycloak-demo-users-secret]
+
+  reset-keycloak-password:
+    p: Set a new password for a user (from a protected file, a Kubernetes Secret or a hidden prompt).
+    a: [*realm, *user, *pwfile, *fromsecret, *secretkey, *temp]
+    op: change
+    b: |
+      default secret-key = ${username}
+      set ref = ""
+      if from-secret
+        set ref = ${NS}/${from-secret}
+      end
+      if !ok fn tk_kc ${NS} id users ${realm} ${username}
+        fail 6 "User ${username} was not found in realm ${realm}."
+      end
+      kc-secret ${NS} "${password-file}" "${ref}" ${secret-key} set-password ${realm} ${username} ?temporary:temporary
+      if !dry-run
+        note "The password of ${username} was set. Existing sessions stay signed in; end them with logout-keycloak-user if the old password was exposed."
+      end
+    ex:
+      - "--username user1 --from-secret keycloak-demo-users --dry-run"
+      - "--username user1 --from-secret keycloak-demo-users"
+      - "--username maria --password-file ./secrets/maria-password.txt --temporary"
+    noauto_ex: true
+    notes: [*exec, *preview, *pw, "To re-initialise a demonstration password: create-keycloak-demo-users-secret --user NAME --force, then this script with --from-secret keycloak-demo-users.", "The realm's password policy applies; Keycloak says so when it refuses a password."]
+    rel: [create-keycloak-demo-users-secret, logout-keycloak-user, get-keycloak-user, export-demo-user-credentials]
+
+  assign-keycloak-user-role:
+    p: Give realm roles directly to a user.
+    a: [*realm, *user, "role+*|name|Realm role to give (repeatable)"]
+    op: change
+    b: |
+      each role
+        kc-run ${NS} add-roles -r ${realm} --uusername ${username} --rolename ${_}
+      end
+      if !dry-run
+        note "User ${username} now has the role(s)."
+      end
+    ex: ["--username user1 --role developer --dry-run", "--username user1 --role developer"]
+    noauto_ex: true
+    notes: [*exec, *preview, *next, "Prefer groups: give the role to a group (assign-keycloak-group-role) and put the user into the group. Direct roles are easy to forget when people change jobs."]
+    rel: [get-keycloak-user, assign-keycloak-user-group, assign-keycloak-group-role, list-keycloak-roles]
+
+  assign-keycloak-user-group:
+    p: Add a user to groups.
+    a: [*realm, *user, "group+*|name|Group to join (repeatable)"]
+    op: change
+    b: |
+      let uid = fn tk_kc ${NS} id users ${realm} ${username}
+      each group
+        let gid = fn tk_kc ${NS} id groups ${realm} ${_}
+        kc-run ${NS} update users/${uid}/groups/${gid} -r ${realm} -s realm=${realm} -s userId=${uid} -s groupId=${gid} -n
+      end
+      if !dry-run
+        note "User ${username} is now a member of the group(s)."
+      end
+    ex: ["--username user1 --group developers --dry-run", "--username user1 --group developers"]
+    noauto_ex: true
+    notes: [*exec, *preview, *next, "The member gets every role of the group and, with the groups mapper, the group name in the token's 'groups' claim."]
+    rel: [get-keycloak-user, list-keycloak-groups, assign-keycloak-group-role]
+
+  get-keycloak-sessions:
+    p: List the active sign-in sessions of a user.
+    a: [*realm, *user]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      let uid = fn tk_kc ${NS} id users ${realm} ${username}
+      table "SESSION-ID,IP-ADDRESS,STARTED-MS,LAST-ACCESS-MS" fn tk_kc_table ${NS} id,ipAddress,start,lastAccess users/${uid}/sessions -r ${realm}
+    ex: ["--username user1", "--username user1 --output json"]
+    noauto_ex: true
+    x: "A session is the visitor badge Keycloak hands out at sign-in: as long as it is valid, the user is not asked for the password again and applications can fetch fresh tokens. Single sign-on works because all applications share this one badge."
+    notes: [*exec, "Times are milliseconds since 1970 (UTC), as Keycloak stores them.", "A session ends at sign-out, after the idle timeout, after the maximum lifetime, or when an administrator ends it (logout-keycloak-user)."]
+    rel: [logout-keycloak-user, get-keycloak-user, get-keycloak-events, update-keycloak-realm]
+
+  logout-keycloak-user:
+    p: End every session of a user (single sign-out by an administrator).
+    a: [*realm, *user]
+    op: change
+    b: |
+      let uid = fn tk_kc ${NS} id users ${realm} ${username}
+      confirm "End every session of user ${username} in realm ${realm}? The user must sign in again in all applications."
+      kc-run ${NS} create users/${uid}/logout -r ${realm} -s realm=${realm} -s user=${uid}
+      if !dry-run
+        note "Sessions of ${username} were ended. Access tokens that were already issued stay valid until they expire (minutes); refresh tokens stop working at once."
+      end
+    traits: [kube, ns, change, confirm]
+    ex: ["--username user1 --dry-run", "--username user1 --yes"]
+    noauto_ex: true
+    notes: [*exec, *preview, "Use it after a password reset, when a device is lost, or when roles were removed and must take effect now.", "An access token cannot be recalled. Short token lifetimes (update-keycloak-realm --set accessTokenLifespan=300) keep that window small."]
+    rel: [get-keycloak-sessions, reset-keycloak-password, disable-keycloak-user]
+
+families:
+  - rows:
+      - {verb: disable, val: "false", title: "Block a user's account: no sign-in, no new tokens (the account and its data are kept)", after: "User ${username} is disabled. Sessions that exist are NOT ended by this: run logout-keycloak-user --username ${username} too.", sim: "Disabling is taking the ID card out of service without tearing it up: the person cannot get in any more, but nothing about them is lost, and the card can be switched on again."}
+      - {verb: enable, val: "true", title: "Unblock a user's account so that the user can sign in again", after: "User ${username} is enabled and can sign in again.", sim: "Enabling puts a blocked ID card back into service, with the same name, groups and password as before."}
+    tasks:
+      "<<verb>>-keycloak-user":
+        p: "<<title>>."
+        a: [*realm, *user]
+        op: change
+        b: |
+          let uid = fn tk_kc ${NS} id users ${realm} ${username}
+          kc-run ${NS} update users/${uid} -r ${realm} -s enabled=<<val>>
+          if !dry-run
+            note "<<after>>"
+          end
+        ex: ["--username user1 --dry-run", "--username user1"]
+        noauto_ex: true
+        x: "<<sim>>"
+        notes: [*exec, *preview, "Prefer disabling to deleting when someone leaves: audit trails and ownership stay intact."]
+        rel: [get-keycloak-user, logout-keycloak-user, list-keycloak-users]

@@ -1,0 +1,586 @@
+category: 38-certificates
+title: Certificates and cert-manager
+concept: certificate
+doc: docs/30-Certificate-Management.md
+about: |
+  Manage TLS certificates: issue them with cert-manager, bring your own, check
+  chains and expiry, and renew.
+
+  The ideas:
+    certificate   an ID card for a server: "I am shop.demo.local", signed by
+                  an authority.
+    CA            the authority that signs ID cards. Browsers and applications
+                  trust a certificate only if they trust its CA.
+    chain         server certificate -> (intermediate CA) -> root CA. A server
+                  must present its certificate AND the intermediates.
+    SAN           subject alternative names: the list of DNS names (and IP
+                  addresses) the certificate is valid for. The name in the
+                  address bar must be on this list.
+    rotation      replacing a certificate before it expires, ideally with a
+                  new private key.
+
+  Which CA?
+    - Demonstration: a CA you create yourself (create-demo-ca, or
+      create-ca-issuer --generate-ca). Browsers show a warning until you
+      import that CA - which you should only do on test machines.
+    - Company-internal: your organisation's CA. Trusted on managed computers,
+      unknown outside.
+    - Public (for example Let's Encrypt through cert-manager's ACME issuer):
+      trusted everywhere, but only for real, publicly resolvable DNS names.
+
+  The project never ships private keys. Every key is created on your
+  computer or inside your cluster.
+docs:
+  - https://cert-manager.io/docs/
+  - https://cert-manager.io/docs/usage/certificate/
+  - https://cert-manager.io/docs/configuration/ca/
+  - https://istio.io/latest/docs/tasks/traffic-management/ingress/secure-ingress/
+
+x-args:
+  cert: &cert "name+|k8sname|Name of the Certificate"
+  n:
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+    cm: &cm "Needs cert-manager (install-cert-manager)."
+    gwns: &gwns "For the Istio gateway the Secret must be in the namespace of the gateway PODS (ISTIO_GATEWAY_NAMESPACE, by default istio-ingress), not next to the application."
+
+tpl:
+  issuer-selfsigned: |
+    apiVersion: cert-manager.io/v1
+    kind: %{kind}
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selfSigned: {}
+  issuer-ca: |
+    apiVersion: cert-manager.io/v1
+    kind: %{kind}
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      ca:
+        secretName: %{ca-secret}
+  issuer-bootstrap: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: %{name}-bootstrap
+      namespace: %{cans}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selfSigned: {}
+  ca-certificate: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: %{name}-ca
+      namespace: %{cans}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      isCA: true
+      commonName: %{ca-common-name|q}
+      secretName: %{ca-secret}
+      duration: 87600h
+      renewBefore: 720h
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+      issuerRef:
+        name: %{name}-bootstrap
+        kind: Issuer
+        group: cert-manager.io
+  certificate: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      secretName: %{secret-name}
+      commonName: %{common-name|q} #?common-name
+      duration: %{duration}
+      renewBefore: %{renew-before}
+      privateKey:
+        algorithm: %{key-algorithm}
+        size: %{key-size|int}
+        rotationPolicy: Always
+      usages:
+        - digital signature
+        - key encipherment
+        - server auth #?!client-only
+        - client auth #?client|client-only
+      dnsNames: #?dns-name
+        - %{item|q} #*dns-name
+      ipAddresses: #?ip-address
+        - %{item|q} #*ip-address
+      issuerRef:
+        name: %{issuer}
+        kind: %{issuer-kind}
+        group: cert-manager.io
+  renew-replace: |
+    [{"op": "replace", "path": "/status/conditions/%{idx}", "value": {"type": "Issuing", "status": "True", "reason": "ManuallyTriggered", "message": "Re-issuance requested with the k8s-platform-toolkit", "lastTransitionTime": %{now|q}}}]
+  renew-add: |
+    [{"op": "add", "path": "/status/conditions/-", "value": {"type": "Issuing", "status": "True", "reason": "ManuallyTriggered", "message": "Re-issuance requested with the k8s-platform-toolkit", "lastTransitionTime": %{now|q}}}]
+  rotation-patch: |
+    {"spec": {"privateKey": {"rotationPolicy": "Always"}}}
+  cond-ready: '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}'
+  not-ready-certs: '{{range .items}}{{$n := .metadata.name}}{{$r := "Unknown"}}{{$m := "no status yet"}}{{range .status.conditions}}{{if eq .type "Ready"}}{{$r = .status}}{{$m = .message}}{{end}}{{end}}{{if ne $r "True"}}{{$n}}: {{$m}}{{"\n"}}{{end}}{{end}}'
+  secret-crt: '{{with .data}}{{with index . "tls.crt"}}{{. | base64decode}}{{end}}{{end}}'
+  secret-ca: '{{with .data}}{{with index . "ca.crt"}}{{. | base64decode}}{{end}}{{end}}'
+
+tasks:
+  install-cert-manager:
+    p: Install cert-manager with its official Helm chart (including its CRDs).
+    op: change
+    admin: yes
+    traits: [kube, nons, change, timeout]
+    b: |
+      let? rel = h status ${VER.cert_manager.release} --namespace=${CFG.CERT_MANAGER_NAMESPACE} --output=json
+      if !rel
+        if ok k get customresourcedefinition certificates.cert-manager.io -o name
+          let? have = k get deployments --all-namespaces --selector=app.kubernetes.io/name=cert-manager -o name
+          if have
+            fail 17 "cert-manager already runs in this cluster, but not as this toolkit's release '${VER.cert_manager.release}' in namespace ${CFG.CERT_MANAGER_NAMESPACE}. Two installations fight over the same Certificates. Use the existing one."
+          end
+        end
+      end
+      censure "Namespace ${CFG.CERT_MANAGER_NAMESPACE}" namespace ${CFG.CERT_MANAGER_NAMESPACE}
+      helm-component cert_manager
+      if !dry-run
+        note "Next: get-cert-manager-status, then create-self-signed-issuer or create-ca-issuer --generate-ca."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    x: "cert-manager is the school secretary who issues and renews every pupil's ID card on time, so that nobody has to remember the expiry dates."
+    notes: ["Settings: config/values/cert_manager.yaml - the chart installs the CRDs (crds.enabled) and keeps them when the release is removed (crds.keep), so your Certificates survive an uninstall.", "cert-manager runs three Deployments: the controller, the webhook (checks Certificate objects) and the cainjector.", "The webhook needs up to a minute after installation before it accepts Issuers and Certificates."]
+    rel: [get-cert-manager-status, create-self-signed-issuer, create-ca-issuer, create-certificate, uninstall-cert-manager]
+
+  uninstall-cert-manager:
+    p: Remove cert-manager. Issued certificates keep working until they expire, but nothing renews them any more.
+    op: destroy
+    admin: yes
+    traits: [kube, nons, confirm]
+    b: |
+      let? n = count k get certificates.cert-manager.io --all-namespaces -o name
+      if n
+        warn "${n} Certificate object(s) exist. Without cert-manager their Secrets are no longer renewed and WILL expire."
+      end
+      helm-uninstall ${VER.cert_manager.release} ${CFG.CERT_MANAGER_NAMESPACE}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "None at once. Certificates stop being renewed; TLS breaks when the first one expires (get-certificates shows the dates)."
+    notes: ["The CRDs and all Certificate, Issuer and ClusterIssuer objects are kept (crds.keep). The TLS Secrets are kept as well.", "Plan who renews the certificates before you remove cert-manager."]
+    rel: [install-cert-manager, get-certificates, check-certificate-expiration]
+
+  get-cert-manager-status:
+    p: Show the state of cert-manager - its three components, CRDs, issuers and certificates that are not ready.
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      lreport "cert-manager status"
+      show "Installation" fn tk_component_state cert-manager
+      check "The Certificate CRD is installed" ok "" 6 "cert-manager is not installed." "install-cert-manager" k get customresourcedefinition certificates.cert-manager.io -o name
+      check "Every cert-manager Deployment is ready" empty "" 15 "cert-manager components that are not ready (controller, webhook or cainjector)." "get-pod-logs describe-pod" ctpl '{{if not .items}}no cert-manager Deployment found{{"\n"}}{{end}}{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.namespace}}/{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --all-namespaces --selector=app.kubernetes.io/instance=${VER.cert_manager.release}
+      show "Images" ctpl '{{range .items}}{{range .spec.template.spec.containers}}{{.image}} {{end}}{{end}}' deployments --all-namespaces --selector=app.kubernetes.io/instance=${VER.cert_manager.release}
+      stat "ClusterIssuers" clusterIssuers count k get clusterissuers.cert-manager.io -o name
+      stat "Issuers (all namespaces)" issuers count k get issuers.cert-manager.io --all-namespaces -o name
+      stat "Certificates (all namespaces)" certificates count k get certificates.cert-manager.io --all-namespaces -o name
+      check "Every ClusterIssuer is ready" empty "" 15 "ClusterIssuers that cannot issue certificates." "get-cluster-issuers" ctpl '{{range .items}}{{$n := .metadata.name}}{{$r := "Unknown"}}{{$m := "no status yet"}}{{range .status.conditions}}{{if eq .type "Ready"}}{{$r = .status}}{{$m = .message}}{{end}}{{end}}{{if ne $r "True"}}{{$n}}: {{$m}}{{"\n"}}{{end}}{{end}}' clusterissuers.cert-manager.io
+      check "Every Certificate is ready" empty "" 15 "Certificates that are not issued or not renewed." "get-certificates describe-certificate" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{$r := "Unknown"}}{{$m := "no status yet"}}{{range .status.conditions}}{{if eq .type "Ready"}}{{$r = .status}}{{$m = .message}}{{end}}{{end}}{{if ne $r "True"}}{{$n}}: {{$m}}{{"\n"}}{{end}}{{end}}' certificates.cert-manager.io --all-namespaces
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    rel: [install-cert-manager, get-certificates, get-cluster-issuers, get-issuers, check-certificate-expiration]
+
+  get-certificates:
+    p: List cert-manager Certificates with readiness, Secret, issuer, expiry and planned renewal.
+    list: certificates.cert-manager.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', SECRET: .spec.secretName, ISSUER: '={{.spec.issuerRef.kind}}/{{.spec.issuerRef.name}}', NOT-AFTER: .status.notAfter, RENEWAL: .status.renewalTime, NAMES: '={{range .spec.dnsNames}}{{.}} {{end}}'}
+    ex: ["--namespace istio-ingress", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["NOT-AFTER is the expiry of the current certificate; RENEWAL is when cert-manager will replace it (duration minus renewBefore).", "TLS Secrets that were created by hand have no Certificate object: list those with get-certificate-expiration.", *cm]
+    rel: [describe-certificate, get-certificate-requests, check-certificate-expiration, renew-certificate, get-certificate-expiration]
+
+  describe-certificate:
+    p: Show one Certificate in detail - specification, conditions, events and its recent requests.
+    a: [*cert]
+    fmt: text
+    b: |
+      kn describe certificates.cert-manager.io ${name}
+      note ""
+      note "CertificateRequests in the namespace (cert-manager makes one per issuance):"
+      kn get certificaterequests.cert-manager.io --sort-by=.metadata.creationTimestamp
+    ex: ["--namespace istio-ingress --name demo-gateway"]
+    noauto_ex: true
+    notes: ["Read the Conditions and Events: 'Issuing' means work in progress, 'Ready=True' means the Secret holds a valid certificate. A request that stays 'Pending' usually points at the issuer (get-issuers, get-cluster-issuers).", *cm]
+    rel: [get-certificates, get-certificate-requests, get-issuers, renew-certificate]
+
+  get-certificate-requests:
+    p: List CertificateRequests - one per attempt to issue or renew a certificate - with approval and result.
+    list: certificaterequests.cert-manager.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, APPROVED: '={{range .status.conditions}}{{if eq .type "Approved"}}{{.status}}{{end}}{{end}}', READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', REASON: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.reason}}{{end}}{{end}}', ISSUER: '={{.spec.issuerRef.kind}}/{{.spec.issuerRef.name}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace istio-ingress", "--all-namespaces"]
+    noauto_ex: true
+    notes: ["A request holds the public signing request only; the private key stays in the Secret.", *cm]
+    rel: [describe-certificate, get-certificates, get-issuers]
+
+  create-self-signed-issuer:
+    p: Create a self-signed issuer - certificates that sign themselves, for bootstrapping a CA or quick tests.
+    a: ["name=selfsigned|k8sname|Name of the issuer", "cluster!|Create a ClusterIssuer (usable from every namespace) instead of an Issuer in one namespace"]
+    op: change
+    b: |
+      if !ok k get customresourcedefinition issuers.cert-manager.io -o name
+        fail 6 "cert-manager is not installed (no Issuer CRD). Run install-cert-manager first."
+      end
+      if cluster
+        set kind = ClusterIssuer
+        capply @issuer-selfsigned
+      else
+        set kind = Issuer
+        apply @issuer-selfsigned
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo", "--cluster"]
+    noauto_ex: true
+    notes: ["A self-signed certificate is trusted by nobody: every client must be told to trust exactly that certificate. Use this issuer to create a CA certificate, then issue everything else from a CA issuer (create-ca-issuer).", *cm, *own]
+    rel: [create-ca-issuer, create-certificate, get-issuers, get-cluster-issuers]
+
+  create-ca-issuer:
+    p: Create a CA issuer - cert-manager signs certificates with a CA whose certificate and key are in a Secret.
+    a:
+      - "name+|k8sname|Name of the issuer"
+      - "ca-secret|k8sname|Secret (type kubernetes.io/tls) with the CA certificate and key (default: NAME-ca)"
+      - "cluster!|Create a ClusterIssuer (usable from every namespace) instead of an Issuer in one namespace"
+      - "generate-ca!|Create a demonstration CA inside the cluster first (self-signed, key generated by cert-manager)"
+      - "ca-common-name=Kubernetes Platform Toolkit Demo CA|str|Subject name of a generated CA"
+    op: change
+    b: |
+      if !ok k get customresourcedefinition issuers.cert-manager.io -o name
+        fail 6 "cert-manager is not installed (no Issuer CRD). Run install-cert-manager first."
+      end
+      default ca-secret = ${name}-ca
+      set cans = ${NS}
+      set kind = Issuer
+      if cluster
+        set cans = ${CFG.CERT_MANAGER_NAMESPACE}
+        set kind = ClusterIssuer
+      end
+      if !ok k get namespace ${cans} -o name
+        fail 6 "Namespace ${cans} was not found. A ClusterIssuer keeps its CA Secret in cert-manager's namespace (CERT_MANAGER_NAMESPACE): is cert-manager installed there?"
+      end
+      if generate-ca
+        capply @issuer-bootstrap
+        capply @ca-certificate
+      else
+        if !ok k get secret ${ca-secret} --namespace=${cans} -o name
+          fail 6 "Secret ${ca-secret} was not found in namespace ${cans}. Create it from your CA files (create-kubernetes-tls-secret --namespace ${cans} --name ${ca-secret} ...), or pass --generate-ca for a demonstration CA."
+        end
+      end
+      if cluster
+        capply @issuer-ca
+      else
+        apply @issuer-ca
+      end
+      if !dry-run
+        note "Issuer ready to use: create-certificate --issuer ${name} --issuer-kind ${kind}"
+        if generate-ca
+          note "The CA certificate (public part) is in Secret ${cans}/${ca-secret} under the key tls.crt (also as ca.crt in every Secret this issuer fills). Clients must trust it."
+        end
+      end
+    ex: ["--namespace demo --name demo-ca --generate-ca --dry-run", "--namespace demo --name demo-ca --generate-ca", "--name platform-ca --cluster --generate-ca", "--name company-ca --cluster --ca-secret company-ca-keypair"]
+    noauto_ex: true
+    notes:
+      - "A ClusterIssuer reads its CA Secret from cert-manager's own namespace (CERT_MANAGER_NAMESPACE); an Issuer reads it from its own namespace."
+      - "--generate-ca makes three objects: a self-signed Issuer NAME-bootstrap, a CA Certificate NAME-ca (valid ten years) and the CA issuer NAME. The CA key is created inside the cluster and never leaves it."
+      - "For a company CA use an INTERMEDIATE CA made for this cluster, never the root key. Store it as a TLS Secret; everyone who can read that Secret can sign certificates for any name."
+      - "A demonstration CA is unknown to browsers: they warn until you import its certificate. Do that on test computers only."
+      - *cm
+      - *own
+    rel: [create-self-signed-issuer, create-certificate, create-gateway-certificate, get-issuers, get-cluster-issuers, create-demo-ca]
+
+  create-certificate:
+    p: Ask cert-manager for a certificate - creates a Certificate object; the result lands in a TLS Secret and is renewed automatically.
+    a:
+      - *cert
+      - "secret-name|k8sname|Secret to write the certificate and key to (default: NAME-tls)"
+      - "dns-name*|str|DNS name the certificate is valid for (repeatable)"
+      - "ip-address*|str|IP address the certificate is valid for (repeatable)"
+      - "common-name|str|Subject common name (optional; names belong in --dns-name)"
+      - "issuer+|k8sname|Issuer or ClusterIssuer that signs it"
+      - "issuer-kind=Issuer|enum:Issuer,ClusterIssuer|Kind of the issuer"
+      - "days=90|posint|Lifetime of each certificate in days"
+      - "renew-days=30|posint|Renew this many days before expiry"
+      - "key-algorithm=ECDSA|enum:ECDSA,RSA|Algorithm of the private key"
+      - "client!|Also allow use as a client certificate (mutual TLS)"
+      - "client-only!|Use as a client certificate only"
+    op: change
+    b: |
+      if !ok k get customresourcedefinition certificates.cert-manager.io -o name
+        fail 6 "cert-manager is not installed (no Certificate CRD). Run install-cert-manager first."
+      end
+      if !dns-name and !ip-address and !common-name
+        fail 2 "Give at least one --dns-name (or --ip-address, or --common-name for a client certificate)."
+      end
+      default secret-name = ${name}-tls
+      limit ${days} --days 3650 1
+      limit ${renew-days} --renew-days 3649 1
+      set duration = ""
+      set renew-before = ""
+      sh: [ "$OPT_RENEW_DAYS" -lt "$OPT_DAYS" ] || tk_die "$E_ARGS" "--renew-days (${OPT_RENEW_DAYS}) must be smaller than --days (${OPT_DAYS})."
+      sh: OPT_DURATION="$((OPT_DAYS * 24))h"; OPT_RENEW_BEFORE="$((OPT_RENEW_DAYS * 24))h"
+      ps: if ([int]$global:TkOpt['renew-days'] -ge [int]$global:TkOpt['days']) { Stop-Tk $global:TkE.Args "--renew-days ($($global:TkOpt['renew-days'])) must be smaller than --days ($($global:TkOpt['days']))." }
+      ps: $global:TkOpt['duration'] = [string]([int]$global:TkOpt['days'] * 24) + 'h'; $global:TkOpt['renew-before'] = [string]([int]$global:TkOpt['renew-days'] * 24) + 'h'
+      set key-size = 256
+      if key-algorithm == RSA
+        set key-size = 2048
+      end
+      if issuer-kind == ClusterIssuer
+        if !ok k get clusterissuers.cert-manager.io ${issuer} -o name
+          warn "ClusterIssuer ${issuer} does not exist yet: the certificate stays pending until it does."
+        end
+      else
+        if !ok kn get issuers.cert-manager.io ${issuer} -o name
+          warn "Issuer ${issuer} does not exist in namespace ${NS} yet: the certificate stays pending until it does."
+        end
+      end
+      apply @certificate
+      if !dry-run
+        note "cert-manager now issues it (seconds for a CA issuer). Check: get-certificates --namespace ${NS}, then check-certificate-chain --namespace ${NS} --secret ${secret-name}"
+      end
+    ex:
+      - "--namespace demo --name shop --dns-name shop.demo.local --issuer demo-ca --dry-run"
+      - "--namespace demo --name shop --dns-name shop.demo.local --dns-name www.shop.demo.local --issuer demo-ca"
+      - "--namespace demo --name java-mtls-client --common-name java-mtls-client --client-only --issuer platform-ca --issuer-kind ClusterIssuer --days 30 --renew-days 10"
+    noauto_ex: true
+    notes:
+      - "The Secret (type kubernetes.io/tls) holds tls.crt, tls.key and - for CA issuers - ca.crt. cert-manager renews it --renew-days before expiry and creates a NEW private key each time (rotationPolicy Always)."
+      - "Applications must reload the Secret after a renewal. The Istio gateway does that by itself; a Java application that reads a mounted keystore needs a restart or a reload mechanism."
+      - "Browsers check the DNS names (SANs), never the common name."
+      - *cm
+      - *own
+    rel: [get-certificates, describe-certificate, check-certificate-chain, renew-certificate, create-gateway-certificate, create-ca-issuer]
+
+  create-gateway-certificate:
+    p: Ask cert-manager for the Istio gateway's certificate - a Certificate in the gateway's namespace whose Secret the Gateway resource names as credentialName.
+    a:
+      - "name=demo-gateway|k8sname|Name of the Certificate"
+      - "secret-name=demo-tls|k8sname|Secret the Gateway refers to (credentialName)"
+      - "host+*|str|Host name the gateway serves, for example shop.demo.local (repeatable; a wildcard such as *.demo.local is allowed)"
+      - "issuer+|k8sname|Issuer or ClusterIssuer that signs it"
+      - "issuer-kind=ClusterIssuer|enum:Issuer,ClusterIssuer|Kind of the issuer"
+      - "days=90|posint|Lifetime of each certificate in days"
+      - "renew-days=30|posint|Renew this many days before expiry"
+    op: change
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    traits: [kube, ns, change]
+    b: |
+      if issuer-kind == Issuer
+        note "An Issuer must live in the same namespace as the Certificate: ${NS}."
+      end
+      call create-certificate --namespace ${NS} --name ${name} --secret-name ${secret-name} *host:--dns-name=${_} --issuer ${issuer} --issuer-kind ${issuer-kind} --days ${days} --renew-days ${renew-days} ?dry-run:--dry-run [--context=${CTX}]
+      if !dry-run
+        note "Use it in the Gateway: credentialName ${secret-name} (install-gateway-config reads tls.credentialName from its values)."
+      end
+    ex: ["--host shop.demo.local --host keycloak.demo.local --issuer platform-ca --dry-run", "--host '*.demo.local' --issuer platform-ca"]
+    noauto_ex: true
+    notes: [*gwns, "The gateway picks up a renewed Secret by itself, without a restart.", "For names that browsers on the internet must trust, use a public ACME issuer (for example Let's Encrypt); that needs a real domain and is outside this demonstration.", *cm]
+    rel: [create-certificate, create-gateway-tls-secret, install-gateway-config, check-certificate-chain, validate-tls-endpoint]
+
+  create-gateway-tls-secret:
+    p: Create or update the Istio gateway's TLS Secret from certificate and key files you already have (no cert-manager needed).
+    a: ["name=demo-tls|k8sname|Name of the Secret (the Gateway's credentialName)", "cert-file+|file|Certificate file (PEM): the server certificate followed by any intermediate CA certificates", "key-file+|file|Private key file (PEM)", "ca-file|file|CA certificate to store as ca.crt (only needed when the gateway checks client certificates)"]
+    op: change
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      let? days = fn tk_cert_days_left ${cert-file}
+      if !days
+        fail 12 "No readable certificate in ${cert-file} (PEM expected)."
+      end
+      ensure "TLS Secret ${name}" secret generic ${name} --type=kubernetes.io/tls --from-file=tls.crt=${cert-file} --from-file=tls.key=${key-file} [--from-file=ca.crt=${ca-file}]
+      if !dry-run
+        note "Secret ${name} in namespace ${NS} holds a certificate with ${days} day(s) left. Nothing renews it: put the date in your calendar (check-certificate-expiration)."
+      end
+    ex: ["--cert-file ./certificates/gateway-fullchain.crt --key-file ./certificates/gateway.key --dry-run", "--cert-file ./certificates/gateway-fullchain.crt --key-file ./certificates/gateway.key"]
+    noauto_ex: true
+    deps: [openssl]
+    notes: [*gwns, "Create demonstration files with create-demo-ca and create-server-certificate; for a company CA use the files your CA team hands you.", "The key is read from the file by kubectl; it never appears on a command line or in the output.", "tls.crt must contain the full chain (server certificate first, then intermediates), or clients cannot build the chain."]
+    rel: [create-server-certificate, create-demo-ca, create-gateway-certificate, install-gateway-config, check-certificate-chain]
+
+  check-certificate-chain:
+    p: Check the certificate in a TLS Secret - readable, chain complete up to its CA, valid for a host name, and not about to expire.
+    a: ["secret+|k8sname|TLS Secret to check", "host|str|Host name the certificate must be valid for", "ca-file|file|CA certificate to verify against (default: ca.crt from the same Secret)", "min-days=14|posint|Fail when fewer days are left"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      write-to ${TMP}/tls.crt tpl @secret-crt secret ${secret}
+      set ca = ${ca-file}
+      if !ca-file
+        write-to ${TMP}/ca.crt tpl @secret-ca secret ${secret}
+        let n = fn tk_file_lines ${TMP}/ca.crt
+        if n != 0
+          set ca = ${TMP}/ca.crt
+        end
+      end
+      report "Certificate chain check"
+      field "Secret" "${NS}/${secret}"
+      check "The Secret holds a readable certificate (tls.crt)" ok "" 12 "tls.crt is missing or is not a PEM certificate." "get-secrets create-gateway-tls-secret" fn tk_cert_days_left ${TMP}/tls.crt
+      evidence "Certificate" fn tk_cert_info ${TMP}/tls.crt
+      if ca
+        check "The chain is complete and valid up to the CA" ok "" 12 "The certificate does not chain up to the CA. 'unable to get local issuer certificate': an intermediate is missing from tls.crt, or it was signed by another CA. 'certificate has expired': outside its validity period." "validate-certificate-chain create-gateway-tls-secret" fn tk_cert_verify ${ca} ${TMP}/tls.crt
+      else
+        skip "The chain is complete and valid up to the CA" "The Secret has no ca.crt and no --ca-file was given, so there is no CA to check against. For a publicly trusted certificate use validate-tls-endpoint, which asks this computer's trust store."
+      end
+      if host
+        check "The certificate is valid for ${host}" ok "" 12 "The host name is not among the certificate's subject alternative names. Clients will refuse the connection." "create-certificate create-server-certificate" fn tk_cert_has_san ${TMP}/tls.crt ${host}
+      end
+      check "At least ${min-days} day(s) are left" ge ${min-days} 12 "The certificate expires soon or has expired." "renew-certificate create-gateway-tls-secret" fn tk_cert_days_left ${TMP}/tls.crt
+      endreport
+    ex: ["--namespace istio-ingress --secret demo-tls --host shop.demo.local", "--namespace demo --secret java-mtls-server-tls --ca-file ./certificates/java-mtls/ca.crt --output json"]
+    noauto_ex: true
+    deps: [openssl]
+    x: "A chain check is following the signatures upwards: the ID card was stamped by the school office, the office's stamp was issued by the ministry. If one link is missing, the card proves nothing."
+    notes: ["Only the public parts (tls.crt, ca.crt) are read from the Secret. The private key is never requested.", "Needs the right to read Secrets in the namespace."]
+    rel: [check-certificate-expiration, validate-tls-endpoint, validate-certificate-chain, get-certificate-expiration, check-keycloak-certificate]
+
+  check-keycloak-certificate:
+    p: Check that the gateway's certificate covers Keycloak's public host name and is valid.
+    a: ["secret=demo-tls|k8sname|TLS Secret of the gateway", "min-days=14|posint|Fail when fewer days are left"]
+    fmt: text,json,yaml,csv,markdown,html
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      call check-certificate-chain --namespace ${NS} --secret ${secret} --host ${CFG.KEYCLOAK_HOST} --min-days ${min-days} --output ${output} [--context=${CTX}]
+    ex: ["", "--output json"]
+    noauto_ex: true
+    deps: [openssl]
+    notes: ["Keycloak's host name comes from KEYCLOAK_HOST in your profile. Browsers and the Java applications reach Keycloak through the gateway under this name, so the gateway's certificate must list it.", "A token issuer address (https://HOST/realms/...) only works when this certificate is trusted by the applications: create a truststore with create-java-truststore and read docs/30-Certificate-Management.md."]
+    rel: [check-certificate-chain, check-keycloak-https, check-keycloak-hostname, validate-tls-endpoint]
+
+  check-certificate-expiration:
+    p: Check every TLS certificate of a namespace for expiry - TLS Secrets and cert-manager Certificates.
+    a: ["min-days=30|posint|Fail for certificates with fewer days left"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Certificate expiration check"
+      field "Namespace" "${NS}"
+      field "Limit" "${min-days} day(s)"
+      evidence "TLS Secrets (secret, days left, valid until, subject, names)" fn tk_tls_secret_rows ${NS}
+      check "No TLS Secret expires within ${min-days} day(s)" empty "" 12 "These certificates expire soon, have expired, or cannot be read (secret, days left, valid until)." "renew-certificate create-gateway-tls-secret check-certificate-chain" fn tk_tls_secrets_expiring ${NS} ${min-days}
+      if ok k get customresourcedefinition certificates.cert-manager.io -o name
+        check "Every cert-manager Certificate in the namespace is ready" empty "" 15 "cert-manager could not issue or renew these." "describe-certificate get-certificate-requests" tpl @not-ready-certs certificates.cert-manager.io
+      else
+        skip "Every cert-manager Certificate in the namespace is ready" "cert-manager is not installed; only TLS Secrets were checked."
+      end
+      endreport
+    ex: ["--namespace istio-ingress", "--namespace demo --min-days 60 --output json"]
+    noauto_ex: true
+    deps: [openssl]
+    notes: ["Run it regularly (a CI job or a CronJob on a schedule): an expired gateway certificate takes every HTTPS address down at once.", "The mesh's own workload certificates are not in Secrets; istiod renews them daily (get-proxy-certificates).", "Only tls.crt (public) is read from each Secret."]
+    rel: [get-certificate-expiration, check-certificate-chain, get-certificates, renew-certificate, get-proxy-certificates]
+
+  validate-tls-endpoint:
+    p: Connect to a TLS address, look at the certificate it presents and check name, expiry and trust.
+    a:
+      - "host+|str|Host name to check (it is also sent as the TLS server name)"
+      - "port=443|port|Port"
+      - "address|str|Connect to this address instead of looking the host name up, for example 127.0.0.1 or the gateway's IP"
+      - "ca-file|file|CA certificate the chain must lead to (default: this computer's trust store)"
+      - "min-days=14|posint|Fail when fewer days are left"
+      - "connect-timeout=10|posint|Seconds to wait for the server"
+    op: read
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      limit ${connect-timeout} --connect-timeout 120 1
+      let got = fn tk_tls_fetch ${host} ${port} ${TMP}/presented.pem ${address} ${connect-timeout}
+      lreport "TLS endpoint validation"
+      field "Host name" "${host}"
+      field "Port" "${port}"
+      field "Connected to" "${address}"
+      field "Server answer" "${got}"
+      evidence "Server certificate" fn tk_cert_info ${TMP}/presented.pem
+      check "The certificate is valid for ${host}" ok "" 12 "The host name is not among the certificate's subject alternative names. Browsers and applications refuse such a connection." "check-certificate-chain create-gateway-certificate" fn tk_cert_has_san ${TMP}/presented.pem ${host}
+      check "At least ${min-days} day(s) are left" ge ${min-days} 12 "The certificate expires soon or has expired." "renew-certificate check-certificate-expiration" fn tk_cert_days_left ${TMP}/presented.pem
+      if ca-file
+        check "The presented chain leads to the given CA" ok "" 12 "The server's certificates do not chain up to ${ca-file}: signed by another CA, an intermediate is not sent, or a certificate has expired." "check-certificate-chain" fn tk_cert_verify ${ca-file} ${TMP}/presented.pem
+      else
+        wcheck "The presented chain is trusted by this computer's default trust store" ok "" 20 "OpenSSL's default trust store on this computer does not accept the chain. For a demonstration or company CA that is expected: pass --ca-file with that CA. For a public certificate it means an intermediate is not sent or the certificate has expired." "check-certificate-chain" fn tk_cert_verify "" ${TMP}/presented.pem
+      end
+      endreport
+    ex:
+      - "--host shop.demo.local --port 443 --address 127.0.0.1 --ca-file ./certificates/ca.crt"
+      - "--host keycloak.demo.local --port 8443 --address 127.0.0.1 --ca-file ./certificates/ca.crt --output json"
+      - "--host kubernetes.io"
+    noauto_ex: true
+    deps: [openssl]
+    x: "This is the ID check at the door: ask the server for its card, read the name on it, check the date, and check that the office which stamped it is one you trust."
+    notes:
+      - "Step one only COLLECTS the certificates the server presents; it accepts anything on purpose, so that even a broken certificate can be examined. The checks that follow decide - and they refuse what a browser would refuse."
+      - "--address tests a gateway before DNS exists: the name is still sent as server name (SNI), so the gateway picks the right certificate."
+      - "Without --ca-file the answer depends on this computer's OpenSSL trust store, which may differ from your browser's. That check is therefore a warning, not a failure."
+      - "The script reads the certificate only. To test a complete HTTPS request use check-https-endpoint."
+    rel: [check-https-endpoint, check-certificate-chain, check-gateway-listeners, test-gateway-route, create-gateway-certificate]
+
+  get-issuers:
+    p: List Issuers - certificate authorities that work in ONE namespace - with type and readiness.
+    list: issuers.cert-manager.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, TYPE: '={{range $k, $v := .spec}}{{$k}} {{end}}{{with .spec.ca}}({{.secretName}}){{end}}', READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', MESSAGE: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.message}}{{end}}{{end}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["READY False with a message about a missing Secret: the CA key pair is not in the Issuer's namespace.", "Needs cert-manager (install-cert-manager)."]
+    rel: [get-cluster-issuers, create-self-signed-issuer, create-ca-issuer, get-certificates]
+
+  get-cluster-issuers:
+    p: List ClusterIssuers - certificate authorities that every namespace can use - with type and readiness.
+    clist: clusterissuers.cert-manager.io
+    cols: {NAME: .metadata.name, TYPE: '={{range $k, $v := .spec}}{{$k}} {{end}}{{with .spec.ca}}({{.secretName}}){{end}}', READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', MESSAGE: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.message}}{{end}}{{end}}', CREATED: .metadata.creationTimestamp}
+    selector: false
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["READY False with a message about a missing Secret: a ClusterIssuer reads its CA key pair from cert-manager's own namespace (CERT_MANAGER_NAMESPACE).", "Needs cert-manager (install-cert-manager)."]
+    rel: [get-issuers, create-self-signed-issuer, create-ca-issuer, get-cert-manager-status]
+
+families:
+  - rows:
+      - {verb: renew, title: "Ask cert-manager to issue a Certificate again now, without waiting for its renewal time", rot: "", tip: "The private key is replaced too when the Certificate's rotationPolicy is Always (the toolkit's default); with Never the old key is reused."}
+      - {verb: rotate, title: "Replace a Certificate AND its private key now - sets the key rotation policy to Always, then asks cert-manager to issue again", rot: "yes", tip: "Use it after a key may have leaked. The old certificate stays technically valid until it expires: a CA can only withdraw it through revocation, which cert-manager's CA issuer does not offer."}
+    tasks:
+      "<<verb>>-certificate":
+        p: "<<title>>."
+        a: [*cert]
+        op: change
+        b: |
+          if !ok kn get certificates.cert-manager.io ${name} -o name
+            fail 6 "Certificate ${name} was not found in namespace ${NS}. TLS Secrets without a Certificate object are not managed by cert-manager: replace them with create-gateway-tls-secret or create-kubernetes-tls-secret."
+          end
+          let? conds = tpl '{{with .status}}{{with .conditions}}{{len .}}{{end}}{{end}}' certificates.cert-manager.io ${name}
+          if !conds
+            fail 15 "Certificate ${name} has no status yet: it was never issued, so there is nothing to renew. Look at describe-certificate for the reason."
+          end
+          let? idx = tpl '{{range $i, $c := .status.conditions}}{{if eq $c.type "Issuing"}}{{$i}}{{end}}{{end}}' certificates.cert-manager.io ${name}
+          set now = ${NOW}
+          set rot = "<<rot>>"
+          if rot
+            render-to ${TMP}/rotation.json @rotation-patch
+            mutate "Set the private key rotation policy of certificate/${name} to Always" patch certificates.cert-manager.io ${name} --type=merge --patch-file=${TMP}/rotation.json
+          end
+          if idx
+            render-to ${TMP}/renew.json @renew-replace
+          else
+            render-to ${TMP}/renew.json @renew-add
+          end
+          mutate "Ask cert-manager to issue certificate/${name} again" patch certificates.cert-manager.io ${name} --subresource=status --type=json --patch-file=${TMP}/renew.json
+          if !dry-run
+            note "Requested. cert-manager writes the new certificate into the same Secret: get-certificates --namespace ${NS}, describe-certificate --namespace ${NS} --name ${name}"
+          end
+        ex: ["--namespace istio-ingress --name demo-gateway --dry-run", "--namespace istio-ingress --name demo-gateway"]
+        noauto_ex: true
+        notes:
+          - "<<tip>>"
+          - "How it works: the script sets the condition 'Issuing' on the Certificate's status, which is exactly what 'cmctl renew' does. cert-manager then requests a new certificate and swaps the Secret's content."
+          - "The Istio gateway loads the new Secret by itself. Applications that read the Secret as files or environment variables need a restart or their own reload."
+          - "Needs cert-manager (install-cert-manager) and the right to patch certificates/status."
+        rel: [get-certificates, describe-certificate, check-certificate-expiration, get-certificate-requests]

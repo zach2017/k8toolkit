@@ -1,0 +1,460 @@
+category: 34-prometheus
+title: Prometheus monitoring
+concept: prometheus
+doc: docs/27-Prometheus-Queries.md
+nskey: MONITORING_NAMESPACE
+about: |
+  Install the Prometheus monitoring stack, ask it questions (PromQL) and check
+  that it really collects the metrics of Istio, the Java applications and
+  KEDA.
+
+  How the scripts reach Prometheus: through the Kubernetes API server (the
+  "service proxy"), so no port needs to be opened and your normal cluster
+  sign-in is used. You need the right to "get services/proxy" in the
+  monitoring namespace. If you forward the port yourself, pass
+  --prometheus-url http://localhost:9090 instead.
+
+  The most important rule of monitoring: NO DATA IS NOT GOOD NEWS. An empty
+  answer means "I cannot see", never "all is well". A metric can be missing
+  because nothing was scraped, a label is spelled differently, the exporter
+  is not installed, or no request has happened yet. Every check here
+  therefore fails or warns on missing data instead of passing.
+docs:
+  - https://prometheus.io/docs/prometheus/latest/querying/basics/
+  - https://prometheus.io/docs/prometheus/latest/querying/api/
+  - https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack
+  - https://prometheus-operator.dev/docs/api-reference/api/
+  - https://istio.io/latest/docs/reference/config/metrics/
+
+x-args:
+  purl: &purl "prometheus-url|url|Address of Prometheus if you forward its port yourself, for example http://localhost:9090 (default: through the API server)"
+  n:
+    reach: &reach "Prometheus is reached through the API server's service proxy (PROMETHEUS_SERVICE in your profile, by default prometheus-operated:9090 in the monitoring namespace). Needs the permission 'get services/proxy' there, or --prometheus-url."
+    nodata: &nodata "No data is not proof of health. An empty result means Prometheus has no such series: check the scrape targets (get-prometheus-targets) before you conclude anything."
+    jq: &jq "The Bash version needs jq to read Prometheus answers; the PowerShell version needs nothing extra."
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+
+tpl:
+  servicemonitor: |
+    apiVersion: monitoring.coreos.com/v1
+    kind: ServiceMonitor
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          %{k}: %{v|q} #*label
+      endpoints:
+        - port: %{port}
+          path: %{path|q}
+          interval: %{interval}
+          scheme: %{scheme}
+  not-ready-pods: '{{range .items}}{{$n := .metadata.name}}{{$r := "False"}}{{range .status.conditions}}{{if eq .type "Ready"}}{{$r = .status}}{{end}}{{end}}{{if and (ne $r "True") (ne .status.phase "Succeeded")}}{{$n}} ({{.status.phase}}){{"\n"}}{{end}}{{end}}'
+
+tasks:
+  install-prometheus:
+    p: Install the Prometheus monitoring stack (Prometheus Operator, Prometheus, Alertmanager, kube-state-metrics, node exporter and Grafana) with the kube-prometheus-stack chart.
+    a: ["force!|Install although another Prometheus Operator seems to exist in the cluster"]
+    op: change
+    admin: yes
+    traits: [kube, nons, change, timeout]
+    b: |
+      let? rel = h status ${VER.prometheus.release} --namespace=${CFG.MONITORING_NAMESPACE} --output=json
+      if !rel
+        if ok k get customresourcedefinition prometheuses.monitoring.coreos.com -o name
+          if !force
+            fail 17 "A Prometheus Operator already exists in this cluster (its CRDs are installed), but not as this toolkit's release '${VER.prometheus.release}' in namespace ${CFG.MONITORING_NAMESPACE}. Two operators fight over the same objects. Use the existing one (install-monitoring-config works with it), or pass --force."
+          end
+          warn "Another Prometheus Operator seems to exist. Installing a second one because of --force."
+        end
+      end
+      censure "Namespace ${CFG.MONITORING_NAMESPACE}" namespace ${CFG.MONITORING_NAMESPACE}
+      if !ok k get secret grafana-admin --namespace=${CFG.MONITORING_NAMESPACE} -o name
+        if !dry-run
+          fail 6 "Secret grafana-admin is missing in namespace ${CFG.MONITORING_NAMESPACE}. Run create-grafana-admin-secret first; the chart reads Grafana's administrator password from it."
+        end
+        note "PREVIEW: the Secret grafana-admin does not exist yet. A real installation stops here until create-grafana-admin-secret has run."
+      end
+      helm-component prometheus
+      if !dry-run
+        note "Next: get-prometheus-status, then install-monitoring-config (scrape rules, alerts and dashboards for Istio, Java, KEDA and Keycloak)."
+      end
+    ex: ["--dry-run", "", "--profile kind --timeout 15m"]
+    noauto_ex: true
+    x: "Prometheus is the store's stock-taker: every 30 seconds it walks past every shelf (every pod), reads the numbers on the labels (the metrics) and writes them into its book with the time. Grafana draws charts from the book; Alertmanager rings the bell."
+    notes:
+      - "Helm release name: monitoring (from config/versions.yaml). Settings: config/values/prometheus.yaml plus a file for your platform (kind, docker-desktop, aks)."
+      - "The stack selects EVERY ServiceMonitor, PodMonitor and PrometheusRule in the cluster, not only its own, so the toolkit's monitoring chart is picked up."
+      - "On Azure AKS consider the managed service for Prometheus instead (get-aks-monitoring-status). This chart stores data inside the cluster and keeps it for two days by default."
+      - "Nothing is exposed outside the cluster. Reach the user interfaces with port-forward-prometheus and port-forward-grafana."
+      - "The first installation downloads several images and can take five to ten minutes."
+    rel: [create-grafana-admin-secret, get-prometheus-status, install-monitoring-config, port-forward-prometheus, uninstall-prometheus]
+
+  uninstall-prometheus:
+    p: Remove the Prometheus monitoring stack (its stored metrics are lost; the CRDs and your monitors stay).
+    op: destroy
+    admin: yes
+    traits: [kube, nons, confirm]
+    b: |
+      helm-uninstall ${VER.prometheus.release} ${CFG.MONITORING_NAMESPACE}
+      if !dry-run
+        note "The CRDs of the Prometheus Operator (ServiceMonitor, PodMonitor, PrometheusRule ...) are kept, as Helm never deletes CRDs. Your monitors and rules stay as inert objects."
+        note "Secret grafana-admin and any PersistentVolumeClaims are not removed."
+      end
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "Monitoring, alerting and all dashboards stop. Collected metrics are deleted with the pods unless you configured persistent storage."
+    notes: ["KEDA ScaledObjects with a prometheus trigger can no longer read their metric: they switch to their fallback replica count (or stay at their last size).", "To remove the CRDs as well - which deletes EVERY ServiceMonitor, PodMonitor and rule in the cluster - use delete-crd on purpose, one by one."]
+    rel: [install-prometheus, uninstall-monitoring-config, get-scaled-objects]
+
+  install-monitoring-config:
+    p: Install the toolkit's monitoring rules - scrape configuration for Istio, Java, KEDA and Keycloak, alert rules and Grafana dashboards.
+    a: ["release=monitoring-config|k8sname|Helm release name"]
+    op: change
+    b: |
+      if !ok k get customresourcedefinition podmonitors.monitoring.coreos.com -o name
+        fail 6 "The Prometheus Operator is not installed (no PodMonitor CRD). Run install-prometheus first."
+      end
+      set pv = ${ROOT}/helm/monitoring/values-${CFG.PLATFORM}.yaml
+      if !ok fn tk_path_exists ${pv}
+        set pv = ""
+      end
+      helm-install ${release} ${ROOT}/helm/monitoring ${NS} "" [--values=${pv}]
+      if !dry-run
+        note "Prometheus picks the new scrape rules up within a minute. Check: get-prometheus-targets, then check-istio-metrics and check-java-metrics."
+      end
+    ex: ["--dry-run", "", "--profile kind"]
+    noauto_ex: true
+    notes: ["What it installs is described in helm/monitoring/README.md: a PodMonitor for every sidecar (which also carries the application metrics), monitors for istiod and KEDA, 13 alert rules and five dashboards.", "Alert rules include 'metrics are missing' alerts, so a broken scrape is noticed instead of looking like a quiet system."]
+    rel: [install-prometheus, get-prometheus-targets, get-prometheus-rules, check-istio-metrics, list-grafana-dashboards, uninstall-monitoring-config]
+
+  uninstall-monitoring-config:
+    p: Remove the toolkit's monitoring rules (scrape configuration, alert rules and dashboards).
+    a: ["release=monitoring-config|k8sname|Helm release name"]
+    op: destroy
+    b: |
+      helm-uninstall ${release} ${NS}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "Istio, Java, KEDA and Keycloak metrics are no longer collected; KEDA rules that read them from Prometheus fall back."
+    rel: [install-monitoring-config, uninstall-prometheus]
+
+  get-prometheus-status:
+    p: Show a one-page health summary of Prometheus - pods, readiness, scrape targets and firing alerts.
+    a: [*purl]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Prometheus status"
+      field "Namespace" "${NS}"
+      check "The Prometheus Operator CRDs are installed" ok "" 6 "No Prometheus CRD: the monitoring stack is not installed." "install-prometheus" k get customresourcedefinition prometheuses.monitoring.coreos.com -o name
+      check "A Prometheus server is defined" nonempty "" 6 "No Prometheus object in the namespace." "install-prometheus" kn get prometheuses.monitoring.coreos.com -o name
+      check "Every pod in the namespace is ready" empty "" 15 "Pods of the monitoring stack that are not ready." "get-prometheus-pods describe-pod get-pod-logs" tpl @not-ready-pods pods
+      check "Prometheus answers" ok "" 15 "Prometheus did not answer its readiness address." "get-prometheus-pods port-forward-prometheus" fn tk_prom_ready
+      stat "Scrape targets that are up" targetsUp count fn tk_prom_targets up
+      check "No scrape target is down" empty "" 20 "Prometheus cannot collect from these targets, so their metrics are MISSING (not zero)." "get-prometheus-targets check-prometheus-targets" fn tk_prom_targets down
+      wcheck "No alert is firing or pending" empty "" 20 "Alerts need attention." "get-prometheus-alerts" fn tk_prom_alerts
+      show "Version" fn tk_prom 'count by (version) (prometheus_build_info)'
+      endreport
+    ex: ["", "--output json", "--prometheus-url http://localhost:9090"]
+    noauto_ex: true
+    notes: [*reach, *jq]
+    rel: [get-prometheus-pods, get-prometheus-targets, get-prometheus-alerts, check-prometheus-scraping, install-prometheus]
+
+  get-prometheus-pods:
+    p: List the pods of the monitoring stack with readiness, restarts and node.
+    list: pods
+    cols: {NAME: .metadata.name, PHASE: .status.phase, READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', RESTARTS: '={{range .status.containerStatuses}}{{.restartCount}} {{end}}', NODE: .spec.nodeName, CREATED: .metadata.creationTimestamp}
+    ex: ["", "--output json"]
+    noauto_ex: true
+    rel: [get-prometheus-status, describe-pod, get-pod-logs]
+
+  get-prometheus-targets:
+    p: List what Prometheus scrapes - every target with its health and last error.
+    a: [*purl, "health|enum:up,down,unknown|Show only targets in this state"]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "POOL,NAMESPACE,TARGET,HEALTH,LAST-ERROR" fn tk_prom_targets ${health}
+    ex: ["", "--health down", "--output json"]
+    noauto_ex: true
+    x: "A target is one shelf on the stock-taker's round. 'up' means the last visit worked; 'down' means the shelf could not be read, and its numbers are missing from the book since then."
+    notes: [*reach, *jq, "POOL names the monitor that found the target: podMonitor/NAMESPACE/NAME/N or serviceMonitor/NAMESPACE/NAME/N.", "A pod you expect but do not see was never found: its labels, port name or annotations do not match any monitor (check-prometheus-scraping)."]
+    rel: [check-prometheus-targets, check-prometheus-scraping, get-service-monitors, get-pod-monitors]
+
+  check-prometheus-targets:
+    p: Check that Prometheus has targets, that none is down, and that the monitors the toolkit expects are present.
+    a: [*purl]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Prometheus target check"
+      check "Prometheus answers" ok "" 15 "Prometheus did not answer." "get-prometheus-status" fn tk_prom_ready
+      check "At least one target is up" nonempty "" 6 "Prometheus scrapes nothing. No monitor matches any pod or Service." "get-service-monitors get-pod-monitors install-monitoring-config" fn tk_prom_targets up
+      check "No target is down" empty "" 15 "Targets that cannot be scraped. Their metrics are missing since the last successful scrape." "get-prometheus-targets" fn tk_prom_targets down
+      wcheck "Sidecars are scraped (monitor envoy-stats-monitor has targets)" nonempty "" 20 "No target from the PodMonitor envoy-stats-monitor: Istio and Java application metrics are not collected." "install-monitoring-config verify-sidecars" grep 'envoy-stats-monitor' fn tk_prom_targets
+      wcheck "The Istio control plane is scraped (monitor istio-component-monitor)" nonempty "" 20 "No target from the ServiceMonitor istio-component-monitor: istiod metrics are not collected." "install-monitoring-config" grep 'istio-component-monitor' fn tk_prom_targets
+      wcheck "KEDA is scraped (monitor keda-operator)" nonempty "" 20 "No target from the PodMonitor keda-operator: KEDA metrics are not collected." "install-monitoring-config get-keda-status" grep 'keda-operator' fn tk_prom_targets
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: [*reach, *jq, *nodata]
+    rel: [get-prometheus-targets, check-service-monitors, check-istio-metrics, check-java-metrics, check-keda-metrics]
+
+  get-prometheus-rules:
+    p: List the alerting and recording rules that Prometheus has loaded, with state and health.
+    a: [*purl]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "GROUP,RULE,TYPE,STATE,HEALTH" fn tk_prom_rules
+    ex: ["", "--output markdown"]
+    noauto_ex: true
+    notes: [*reach, *jq, "STATE of an alerting rule: inactive (fine), pending (condition true, waiting for its 'for' time) or firing. HEALTH 'err' means the rule's query itself fails."]
+    rel: [get-prometheus-alerts, install-monitoring-config, query-prometheus]
+
+  get-prometheus-alerts:
+    p: List the alerts that are pending or firing right now.
+    a: [*purl]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "ALERT,SEVERITY,STATE,SUMMARY" fn tk_prom_alerts
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: [*reach, *jq, "An empty list means no alert condition is true - provided the rules are loaded (get-prometheus-rules) and the metrics they need exist. The toolkit's rules include alerts for missing metrics for that reason."]
+    rel: [get-prometheus-rules, get-prometheus-status, get-cluster-errors]
+
+  get-prometheus-metrics:
+    p: List the names of the metrics Prometheus knows, optionally only those that match a pattern.
+    a: [*purl, "match=.|str|Regular expression the metric name must match, for example ^istio_"]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "METRIC" grep ${match} fn tk_prom_label_values __name__
+    ex: ["--match ^istio_", "--match jvm_", "--match keda --output json"]
+    noauto_ex: true
+    notes: [*reach, *jq, "A name appears here once at least one target has delivered it. A name that is missing was never scraped - see what that means in docs/27-Prometheus-Queries.md."]
+    rel: [query-prometheus, get-prometheus-targets, check-istio-metrics, check-java-metrics]
+
+  query-prometheus:
+    p: Run a PromQL query and show the current result - one row per series.
+    a: [*purl, "query+|str|PromQL expression"]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      write-to ${TMP}/rows.tsv fn tk_prom ${query}
+      let n = fn tk_file_lines ${TMP}/rows.tsv
+      if n == 0
+        warn "The query returned no series. That is not proof of health: the metric may not be scraped, or a label may be spelled differently (get-prometheus-metrics, get-prometheus-targets)."
+      end
+      table "SERIES,VALUE" fn tk_file_text ${TMP}/rows.tsv
+    ex:
+      - "--query up"
+      - "--query 'sum by (destination_workload, response_code) (rate(istio_requests_total[5m]))'"
+      - "--query 'sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[15m]))' --output json"
+    noauto_ex: true
+    x: "PromQL is the question you ask the stock-taker's book. 'rate(x[5m])' means 'how fast did x grow, per second, over the last five minutes'; 'sum by (label)' adds the answers up per group."
+    notes: [*reach, *jq, *nodata, "More than a hundred ready-made queries with explanations: docs/prometheus/Prometheus-Queries-and-Troubleshooting.md.", "Quote the query with single quotes in Bash and PowerShell. In cmd.exe use double quotes and write label values with single quotes inside the query - PromQL accepts both."]
+    rel: [query-prometheus-range, export-prometheus-results, get-prometheus-metrics, get-prometheus-targets]
+
+  query-prometheus-range:
+    p: Run a PromQL query over a period and show the values over time.
+    a: [*purl, "query+|str|PromQL expression", "since=1h|duration|How far back to look", "step=5m|duration|Time between two samples"]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      write-to ${TMP}/rows.tsv fn tk_prom_range ${query} ${since} ${step}
+      let n = fn tk_file_lines ${TMP}/rows.tsv
+      if n == 0
+        warn "The query returned no series for this period. That is not proof of health: the metric may not have been scraped then (get-prometheus-targets)."
+      end
+      table "SERIES,TIME,VALUE" fn tk_file_text ${TMP}/rows.tsv
+    ex:
+      - "--query 'sum(rate(istio_requests_total[5m]))' --since 1h --step 5m"
+      - "--query 'sum by (deployment) (kube_deployment_status_replicas_available{namespace=\"demo\"})' --since 30m --step 1m --output csv"
+    noauto_ex: true
+    notes: [*reach, *jq, *nodata, "Prometheus returns at most 11000 samples per series: choose --step so that since / step stays below that.", "Times are UTC."]
+    rel: [query-prometheus, export-prometheus-results, generate-scaling-report]
+
+  export-prometheus-results:
+    p: Run a PromQL query (current value or a period) and save the result to a file.
+    a: [*purl, "query+|str|PromQL expression", "since|duration|Save the values over this period instead of the current value", "step=5m|duration|Time between two samples (with --since)"]
+    fmt: csv,json,yaml,markdown,html
+    b: |
+      require output-file
+      if since
+        write-to ${TMP}/rows.tsv fn tk_prom_range ${query} ${since} ${step}
+      else
+        write-to ${TMP}/rows.tsv fn tk_prom ${query}
+      end
+      let n = fn tk_file_lines ${TMP}/rows.tsv
+      if n == 0
+        warn "The query returned no data. That is not proof of health: check the metric name, the labels and the scrape targets (get-prometheus-targets)."
+      end
+      if since
+        table "SERIES,TIME,VALUE" fn tk_file_text ${TMP}/rows.tsv
+      else
+        table "SERIES,VALUE" fn tk_file_text ${TMP}/rows.tsv
+      end
+    ex: ["--query up --output-file ./output/up.csv", "--query 'sum(rate(istio_requests_total[5m]))' --since 2h --step 1m --output-file ./output/request-rate.csv", "--query up --output json --output-file ./output/up.json"]
+    noauto_ex: true
+    notes: [*reach, *jq, "The format follows --output (csv by default; json, yaml, markdown or html).", "The file holds metric labels and numbers only. Labels can still name internal hosts and namespaces: treat the export as internal."]
+    rel: [query-prometheus, query-prometheus-range, generate-scaling-report]
+
+  check-prometheus-scraping:
+    p: Check whether the pods of a namespace are scraped by Prometheus, and why not if they are missing.
+    a: [*purl]
+    fmt: text,json,yaml,csv,markdown,html
+    nskey: DEMO_NAMESPACE
+    b: |
+      report "Prometheus scraping check"
+      field "Namespace" "${NS}"
+      check "Prometheus answers" ok "" 15 "Prometheus did not answer." "get-prometheus-status" fn tk_prom_ready
+      stat "Running pods in the namespace" pods count kn get pods --field-selector=status.phase=Running -o name
+      check "Prometheus has targets in this namespace" nonempty "" 6 "Prometheus scrapes nothing in this namespace. No ServiceMonitor or PodMonitor matches its pods." "get-pod-monitors get-service-monitors install-monitoring-config" fn tk_prom 'count by (pod) (up{namespace="${NS}"})'
+      check "Every target in this namespace is up" empty "" 15 "Targets in this namespace that fail to scrape." "get-prometheus-targets" fn tk_prom 'up{namespace="${NS}"} == 0'
+      evidence "Pods and their scrape annotations (pod: scrape port path)" tpl '{{range .items}}{{.metadata.name}}: {{with .metadata.annotations}}{{with index . "prometheus.io/scrape"}}{{.}}{{end}} {{with index . "prometheus.io/port"}}{{.}}{{end}} {{with index . "prometheus.io/path"}}{{.}}{{end}}{{end}}{{"\n"}}{{end}}' pods
+      wcheck "Every running pod has a sidecar (the toolkit scrapes applications through it)" empty "" 20 "Pods without an istio-proxy container are not covered by the PodMonitor envoy-stats-monitor. Scrape them with their own monitor (create-service-monitor), or add the namespace to directPodMonitors in helm/monitoring." "create-service-monitor verify-sidecars" tpl '{{range .items}}{{if eq .status.phase "Running"}}{{$n := .metadata.name}}{{$has := false}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' pods
+      endreport
+    ex: ["--namespace demo", "--namespace identity --output json"]
+    noauto_ex: true
+    notes:
+      - "How the toolkit scrapes applications: each pod announces its metrics with the annotations prometheus.io/scrape, /port and /path; the Istio sidecar merges them with its own on port 15020; one PodMonitor (envoy-stats-monitor) collects that port from every pod with a sidecar."
+      - "So a pod is missing when it has no sidecar, when the annotations are absent, or when the monitoring chart is not installed."
+      - *reach
+      - *nodata
+    rel: [get-prometheus-targets, check-java-metrics, get-pod-monitors, create-service-monitor, verify-sidecars]
+
+  check-java-metrics:
+    p: Check that the metrics of the Java (Spring Boot) applications in a namespace arrive in Prometheus.
+    a: [*purl]
+    fmt: text,json,yaml,csv,markdown,html
+    nskey: DEMO_NAMESPACE
+    b: |
+      report "Java application metrics check"
+      field "Namespace" "${NS}"
+      check "Prometheus answers" ok "" 15 "Prometheus did not answer." "get-prometheus-status" fn tk_prom_ready
+      check "JVM memory metrics exist (jvm_memory_used_bytes)" nonempty "" 6 "No JVM metrics from this namespace. The applications are not scraped, or their actuator endpoint /actuator/prometheus is not exposed." "check-prometheus-scraping check-java-health" fn tk_prom_value 'count(jvm_memory_used_bytes{namespace="${NS}"})'
+      check "HTTP request metrics exist (http_server_requests_seconds_count)" nonempty "" 6 "No HTTP request metrics. They appear after the first request to an application: send one (test-java-api) and check again." "test-java-api check-prometheus-scraping" fn tk_prom_value 'count(http_server_requests_seconds_count{namespace="${NS}"})'
+      wcheck "Garbage collection metrics exist (jvm_gc_pause_seconds_count)" nonempty "" 20 "No GC pause metrics yet. They appear after the first garbage collection." "check-prometheus-scraping" fn tk_prom_value 'count(jvm_gc_pause_seconds_count{namespace="${NS}"})'
+      wcheck "The metrics carry the label 'application'" nonempty "" 20 "The label 'application' is missing. The toolkit's dashboards group by it: set management.metrics.tags.application in the application's configuration." "configure-java-tracing" fn tk_prom 'count by (application) (jvm_memory_used_bytes{namespace="${NS}",application!=""})'
+      evidence "Applications seen (application: series)" fn tk_prom 'count by (application) (jvm_memory_used_bytes{namespace="${NS}"})'
+      evidence "Server errors per application in the last 5 minutes (requests per second with status 5xx)" fn tk_prom 'sum by (application) (rate(http_server_requests_seconds_count{namespace="${NS}",status=~"5.."}[5m]))'
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: ["Metric names are those of Micrometer in Spring Boot 4 (management port 8081, path /actuator/prometheus).", "An empty 'server errors' list means no 5xx series exists - which is only good news when the request metrics check above passed.", *reach, *jq]
+    rel: [check-prometheus-scraping, check-java-health, test-java-api, query-prometheus, get-java-application-status]
+
+  check-keda-metrics:
+    p: Check that KEDA's own metrics arrive in Prometheus and show scaler activity and errors.
+    a: [*purl]
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      report "KEDA metrics check"
+      check "Prometheus answers" ok "" 15 "Prometheus did not answer." "get-prometheus-status" fn tk_prom_ready
+      check "KEDA is scraped (keda_build_info)" nonempty "" 6 "No KEDA metrics. KEDA's metrics endpoint is not enabled, or no monitor scrapes the operator." "install-monitoring-config get-keda-status check-prometheus-targets" fn tk_prom_value 'count(keda_build_info)'
+      wcheck "Scaler metrics exist (keda_scaler_active)" nonempty "" 20 "No scaler metrics. They appear once a ScaledObject exists and KEDA has polled its trigger." "get-scaled-objects" fn tk_prom_value 'count(keda_scaler_active)'
+      evidence "Active scalers (1 = above its activation threshold)" fn tk_prom 'keda_scaler_active'
+      evidence "Current trigger values" fn tk_prom 'keda_scaler_metrics_value'
+      check "No scaler reported errors in the last 10 minutes" empty "" 15 "KEDA could not read these triggers. The workloads behind them are scaled on a fallback value or not at all." "check-keda-scaler get-keda-logs" fn tk_prom 'sum by (scaledObject, scaler) (increase(keda_scaler_detail_errors_total[10m])) > 0'
+      wcheck "No ScaledObject reported errors in the last 10 minutes" empty "" 20 "ScaledObjects with errors." "get-keda-errors" fn tk_prom 'sum by (scaledObject) (increase(keda_scaled_object_errors_total[10m])) > 0'
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["KEDA exposes these metrics on the operator pod (port 'metrics'); config/values/keda.yaml switches them on and the toolkit's monitoring chart scrapes them.", "'No errors' is only meaningful when the first two checks passed.", *reach, *jq]
+    rel: [get-keda-metrics, get-keda-status, check-keda-scaler, check-prometheus-targets, query-prometheus]
+
+  check-istio-metrics:
+    p: Check that Istio's traffic and control plane metrics arrive in Prometheus, and show mTLS share and error rate.
+    a: [*purl]
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      report "Istio metrics check"
+      check "Prometheus answers" ok "" 15 "Prometheus did not answer." "get-prometheus-status" fn tk_prom_ready
+      check "Request metrics exist (istio_requests_total)" nonempty "" 6 "No Istio request metrics. Either no sidecar is scraped, or no request has passed through the mesh yet." "check-prometheus-targets verify-sidecars test-gateway-route" fn tk_prom_value 'count(istio_requests_total)'
+      wcheck "Latency metrics exist (istio_request_duration_milliseconds_bucket)" nonempty "" 20 "No latency histogram." "check-prometheus-targets" fn tk_prom_value 'count(istio_request_duration_milliseconds_bucket)'
+      wcheck "Control plane metrics exist (pilot_xds)" nonempty "" 20 "No istiod metrics: the control plane is not scraped." "install-monitoring-config verify-istiod" fn tk_prom_value 'count(pilot_xds)'
+      evidence "Requests per second by security policy (mutual_tls = encrypted and authenticated, none = plain text)" fn tk_prom 'sum by (connection_security_policy) (rate(istio_requests_total{reporter="destination"}[5m]))'
+      wcheck "No plain-text traffic was received by a sidecar in the last 5 minutes" empty "" 20 "Some requests reached a sidecar without mutual TLS (from pods outside the mesh, or the mode is PERMISSIVE)." "get-mtls-status verify-mtls" fn tk_prom 'sum by (destination_workload, destination_workload_namespace) (rate(istio_requests_total{reporter="destination",connection_security_policy="none"}[5m])) > 0'
+      evidence "Requests per second by destination and response code" fn tk_prom 'sum by (destination_workload, response_code) (rate(istio_requests_total{reporter="destination"}[5m]))'
+      wcheck "No destination answered with 5xx in the last 5 minutes" empty "" 20 "Server errors seen by the mesh." "get-istio-errors diagnose-503" fn tk_prom 'sum by (destination_workload, response_code) (rate(istio_requests_total{reporter="destination",response_code=~"5.."}[5m])) > 0'
+      endreport
+    ex: ["", "--output markdown"]
+    noauto_ex: true
+    notes:
+      - "connection_security_policy is reported by the RECEIVING sidecar (reporter=destination). 'mutual_tls' proves that the request arrived with mutual TLS; an HTTP 200 alone proves nothing about encryption."
+      - "The traffic checks are only meaningful when the first check passed and requests were sent in the last five minutes."
+      - *reach
+      - *jq
+    rel: [check-prometheus-targets, verify-mtls, get-mtls-status, get-istio-errors, query-prometheus]
+
+  create-service-monitor:
+    p: Create or update a ServiceMonitor - tell Prometheus to scrape the pods behind a Service.
+    a: ["name+|k8sname|Name of the ServiceMonitor", "label+*|kv|Label that selects the Service, as KEY=VALUE (repeatable)", "port+|str|NAME of the Service port that serves metrics (not the number)", "path=/metrics|path-abs|Path of the metrics", "interval=30s|duration|Time between two scrapes", "scheme=http|enum:http,https|Protocol"]
+    op: change
+    nskey: DEMO_NAMESPACE
+    b: |
+      if !ok k get customresourcedefinition servicemonitors.monitoring.coreos.com -o name
+        fail 6 "The Prometheus Operator is not installed (no ServiceMonitor CRD). Run install-prometheus first."
+      end
+      apply @servicemonitor
+      if !dry-run
+        note "Prometheus finds the new targets within a minute: get-prometheus-targets, check-service-monitors --namespace ${NS}"
+      end
+    ex: ["--namespace demo --name grocery-api --label app.kubernetes.io/name=grocery-api --port http-management --path /actuator/prometheus --dry-run", "--namespace demo --name grocery-api --label app.kubernetes.io/name=grocery-api --port http-management --path /actuator/prometheus"]
+    noauto_ex: true
+    x: "A ServiceMonitor is an entry on the stock-taker's route plan: 'also visit every shelf with THIS label, read the numbers at THAT door'."
+    notes:
+      - "The port is the NAME of a port in the Service (for example http-management), because that is what the Prometheus Operator matches."
+      - "In a namespace with STRICT mutual TLS a direct scrape from Prometheus (which has no sidecar) is refused. Prefer the toolkit's way - annotations plus the sidecar's merged endpoint (check-prometheus-scraping) - or exclude the metrics port from mutual TLS on purpose."
+      - "The ServiceMonitor lives in the namespace of the Service. The toolkit's Prometheus selects monitors from every namespace."
+      - *own
+    rel: [get-service-monitors, check-service-monitors, get-prometheus-targets, check-prometheus-scraping]
+
+  check-service-monitors:
+    p: Check the ServiceMonitors of a namespace - does each one select a Service, and does that Service have the named port?
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "ServiceMonitor check"
+      field "Namespace" "${NS}"
+      check "The ServiceMonitor CRD is installed" ok "" 6 "The Prometheus Operator is not installed." "install-prometheus" k get customresourcedefinition servicemonitors.monitoring.coreos.com -o name
+      stat "ServiceMonitors in the namespace" serviceMonitors count kn get servicemonitors.monitoring.coreos.com -o name
+      evidence "ServiceMonitors (name: selector -> ports)" tpl '{{range .items}}{{.metadata.name}}: {{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}} {{end}}-> {{range .spec.endpoints}}{{.port}}{{with .path}}{{.}}{{end}} {{end}}{{"\n"}}{{end}}' servicemonitors.monitoring.coreos.com
+      evidence "Services (name: labels | port names)" tpl '{{range .items}}{{.metadata.name}}: {{range $k, $v := .metadata.labels}}{{$k}}={{$v}} {{end}}| {{range .spec.ports}}{{.name}} {{end}}{{"\n"}}{{end}}' services
+      check "Every ServiceMonitor names its port" empty "" 8 "ServiceMonitor endpoints without a port name. The operator matches ports by NAME." "create-service-monitor" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.endpoints}}{{if not .port}}{{if not .targetPort}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' servicemonitors.monitoring.coreos.com
+      check "Every ServiceMonitor has a selector" empty "" 8 "ServiceMonitors with an empty selector match EVERY Service in their namespaces." "create-service-monitor" tpl '{{range .items}}{{if not .spec.selector.matchLabels}}{{if not .spec.selector.matchExpressions}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}' servicemonitors.monitoring.coreos.com
+      endreport
+    ex: ["--namespace demo", "--namespace monitoring --output json"]
+    noauto_ex: true
+    notes: ["Compare the two evidence lists by eye: every selector label of a monitor must be on a Service, and the monitor's port must be among that Service's port NAMES. The definitive answer is the target list of Prometheus (get-prometheus-targets): a monitor that matches nothing produces no target there."]
+    rel: [get-service-monitors, create-service-monitor, get-prometheus-targets, get-service-selectors]
+
+  port-forward-prometheus:
+    p: Forward a local port to the Prometheus user interface (for your eyes only).
+    a: ["local-port=9090|port|Port on this computer", "address=127.0.0.1|str|Local address to listen on"]
+    op: local
+    stream: true
+    fmt: text
+    b: |
+      if address == 0.0.0.0
+        warn "Listening on 0.0.0.0 opens Prometheus to every computer on your network. It has no sign-in: anyone can read every metric."
+      end
+      note "Forwarding http://localhost:${local-port} to service/prometheus-operated:9090 in namespace ${NS}. Stop with Ctrl+C."
+      note "Other scripts can use it: --prometheus-url http://localhost:${local-port}"
+      kstream port-forward --namespace=${NS} --address=${address} service/prometheus-operated ${local-port}:9090
+    ex: ["", "--local-port 19090"]
+    noauto_ex: true
+    notes: ["Prometheus has no login of its own. Keep the forward on 127.0.0.1 and never publish Prometheus through a gateway without authentication.", "The forward ends when you press Ctrl+C or the pod restarts."]
+    rel: [get-prometheus-status, query-prometheus, port-forward-grafana, port-forward-service]
+
+families:
+  - rows:
+      - {kind: service, plural: servicemonitors, title: ServiceMonitors, what: "Services", sel: "={{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}} {{end}}", ports: "={{range .spec.endpoints}}{{.port}}{{with .path}}{{.}}{{end}} {{end}}"}
+      - {kind: pod, plural: podmonitors, title: PodMonitors, what: "pods", sel: "={{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}} {{end}}", ports: "={{range .spec.podMetricsEndpoints}}{{.port}}{{with .path}}{{.}}{{end}} {{end}}"}
+    tasks:
+      "get-<<kind>>-monitors":
+        p: "List <<title>> - the rules that tell Prometheus which <<what>> to scrape."
+        list: "<<plural>>.monitoring.coreos.com"
+        cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, SELECTOR: "<<sel>>", ENDPOINTS: "<<ports>>", CREATED: .metadata.creationTimestamp}
+        ex: ["", "--all-namespaces", "--namespace demo --output json"]
+        noauto_ex: true
+        notes: ["An empty SELECTOR column means the monitor uses matchExpressions or selects everything in its namespaces: describe it with kubectl to see the details.", "Monitors only work when the Prometheus Operator is installed and selects them; the toolkit's installation selects monitors in every namespace."]
+        rel: [get-prometheus-targets, check-service-monitors, create-service-monitor, install-monitoring-config]

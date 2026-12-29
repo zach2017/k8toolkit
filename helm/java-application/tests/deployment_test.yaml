@@ -1,0 +1,116 @@
+# Unit tests for the helm-unittest plugin:  helm unittest helm/java-application
+suite: deployment
+templates:
+  - templates/deployment.yaml
+values:
+  - values-test.yaml
+tests:
+  - it: uses the pinned image and never runs as root
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: localhost:5001/java-api-server:1.0.0
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+  - it: refuses the tag latest
+    set:
+      image.tag: latest
+    asserts:
+      - failedTemplate: {}
+  - it: prefers a digest over the tag
+    set:
+      image.digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: localhost:5001/java-api-server@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  - it: passes the OIDC issuer and never a client secret value
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_OIDC_ISSUER_URI
+            value: https://keycloak.demo.local/realms/demorealm
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_OIDC_CLIENT_SECRET
+          any: true
+  - it: reads the client secret from an existing Secret
+    set:
+      oidc.mode: client
+      oidc.clientId: java-web-client
+      oidc.existingSecret: java-web-client-oidc
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_OIDC_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: java-web-client-oidc
+                key: client-secret
+  - it: leaves replicas to the autoscaler when replicaCount is null
+    set:
+      replicaCount: null
+    asserts:
+      - notExists:
+          path: spec.replicas
+  - it: mounts the TLS secret for application-managed mTLS
+    set:
+      mtls.enabled: true
+      mtls.existingSecret: java-mtls-server-tls
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: tls
+            secret:
+              secretName: java-mtls-server-tls
+              defaultMode: 288
+  - it: exposes only the HTTPS port for an mTLS server
+    set:
+      mtls.enabled: true
+      mtls.existingSecret: java-mtls-server-tls
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: tls-app
+            containerPort: 8443
+            protocol: TCP
+      - notContains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 8080
+            protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SERVER_PORT
+            value: "8443"
+  - it: keeps the plain port for an mTLS client
+    set:
+      mtls.enabled: true
+      mtls.role: client
+      mtls.existingSecret: java-mtls-client-tls
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SERVER_PORT
+            value: "8080"
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: http
+            containerPort: 8080
+            protocol: TCP

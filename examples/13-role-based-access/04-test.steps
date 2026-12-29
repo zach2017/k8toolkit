@@ -1,0 +1,12 @@
+# example: 13-role-based-access
+# step: 04-test
+# title: Test
+# about: Exercises the example "roles decide what you may do" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+test-api-authorization {NS}
+test-role-access {NS}

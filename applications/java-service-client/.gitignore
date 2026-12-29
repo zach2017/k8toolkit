@@ -1,0 +1,10 @@
+target/
+*.log
+.idea/
+.vscode/
+*.iml
+# Key material and local secrets never belong in version control.
+*.key
+*.p12
+*.jks
+.env

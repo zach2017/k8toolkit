@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2016
+# =============================================================================
+# port-forward-kiali.sh - Forward a local port to the Kiali console (for your eyes only).
+#
+# Category  : 36-kiali (Kiali (service mesh console))
+# Operation : local (no cluster change)
+# Help      : ./port-forward-kiali.sh --help
+#
+# Generated from registry/36-kiali.yaml by tools/generate.py.
+# To change this script, edit the registry entry (or the shared library in
+# lib/bash) and run tools/generate.py again.
+# =============================================================================
+TK_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../lib/bash/tk.sh
+. "${TK_SCRIPT_DIR}/../../lib/bash/tk.sh"
+
+TK_NAME='port-forward-kiali'
+TK_PURPOSE='Forward a local port to the Kiali console (for your eyes only).'
+TK_DEPS='kubectl'
+IFS= read -r -d '' TK_HELP <<'TK_HELP_EOF' || true
+============================================================
+KUBERNETES PLATFORM TOOLKIT
+============================================================
+
+SCRIPT
+  port-forward-kiali  (version 1.0.0, category 36-kiali)
+
+PURPOSE
+  Forward a local port to the Kiali console (for your eyes only).
+
+SIMPLE EXPLANATION
+  Kiali is like a live floor plan of the store that shows which departments
+  are talking to each other. This script opens a temporary tunnel from this
+  computer to something inside the cluster.
+
+WHEN TO USE
+  - You need to reach an internal port without exposing it.
+
+USAGE
+  Linux/macOS   ./port-forward-kiali.sh [OPTIONS]
+  Windows       port-forward-kiali.bat [OPTIONS]
+  PowerShell    .\port-forward-kiali.ps1 [OPTIONS]
+
+REQUIRED ARGUMENTS
+  (none)
+
+OPTIONAL ARGUMENTS
+  --local-port VALUE    Port on this computer [default: 20001]
+  --address VALUE       Local address to listen on [default: 127.0.0.1]
+  --namespace VALUE     Namespace of the component (default: profile value
+                        ISTIO_NAMESPACE)
+  --context VALUE       Kubernetes context (default: profile value, else the
+                        current context)
+  --kubeconfig VALUE    Path to a kubeconfig file
+  --output VALUE        Output format: text (default: profile value, else
+                        text)
+  --help, -h, /?        Show this help and exit
+  --version             Show the script version and exit
+  --examples            Show usage examples and exit
+  --explain             Explain what the script does and exit
+  --profile VALUE       Configuration profile (kind, aks, generic, ...)
+  --verbose             Show additional details
+  --debug               Show diagnostic information (commands that run)
+  --no-color            Disable terminal colors
+  --non-interactive     Never prompt; fail instead of asking
+
+EXAMPLES
+  Linux/macOS
+    ./port-forward-kiali.sh
+    ./port-forward-kiali.sh --local-port 30001
+  Windows
+    port-forward-kiali.bat
+    port-forward-kiali.bat --local-port 30001
+
+EXPECTED OUTPUT
+  The requested information on standard output. Progress and hints go to
+  standard error.
+
+WHAT IT RUNS
+  kubectl get services --selector=app.kubernetes.io/name=kiali -o name
+  kubectl port-forward --namespace=<ns> --address=<address> <svc> <local-port>:20001
+
+SAFETY
+  Local operation. It works on this computer and does not change cluster
+  resources.
+  Changes cluster resources: no.
+  Possible downtime: none.
+  Administrator permissions: not required.
+  Kiali listens on port 20001 and serves the console under /kiali.
+  To publish Kiali for a team, route it through the Istio gateway with TLS
+  and sign-in; never with a public LoadBalancer.
+
+REQUIRED DEPENDENCIES
+  kubectl
+
+REQUIRED PERMISSIONS
+  create pods/portforward
+
+COMMON ERRORS
+  - Invalid arguments (exit 2): an option is missing, unknown or has a bad
+    value.
+  - Missing prerequisite (exit 3): kubectl not found on PATH.
+  - Cluster unavailable (exit 4): the API server did not answer or the
+    kubeconfig is wrong.
+  - Permission denied (exit 5): your account lacks a permission listed
+    above.
+
+TROUBLESHOOTING
+  - Add --debug to print every command before it runs.
+  - Run check-cluster-access to test the connection, and
+    check-user-permission for RBAC.
+  - Pass --context and --namespace explicitly to be sure you are looking at
+    the right place.
+
+RELATED SCRIPTS
+  get-kiali-login-token, get-kiali-status, port-forward-grafana,
+  port-forward-jaeger
+
+EXIT CODES
+  0   Success
+  1   General error
+  2   Invalid arguments
+  3   Missing prerequisite
+  4   Cluster unavailable
+  5   Permission denied
+  6   Resource missing
+  7   Timeout
+  8   Validation failure
+  9   Deployment failure
+  10  Authentication failure
+  11  Network failure
+  12  TLS or certificate failure
+  13  Helm failure
+  14  Configuration failure
+  15  Health check failure
+  16  Unsupported operation
+  17  Resource conflict
+  18  User cancellation
+  19  Partial success
+  20  Warning promoted to failure
+  130 Interrupted with Ctrl+C
+
+DOCUMENTATION
+  docs/29-Kiali-and-Tracing.md
+  https://kiali.io/docs/installation/installation-guide/install-with-helm/
+  https://kiali.io/docs/configuration/authentication/token/
+  https://kiali.io/docs/configuration/p8s-jaeger-grafana/
+============================================================
+TK_HELP_EOF
+
+tk_begin
+tk_arg local-port value '20001' 'port' 0 'Port on this computer'
+tk_arg address value '127.0.0.1' 'str' 0 'Local address to listen on'
+tk_arg namespace value '@CFG:ISTIO_NAMESPACE' 'label' 0 'Namespace of the component (default: profile value ISTIO_NAMESPACE)'
+tk_arg context value '@CFG:KUBE_CONTEXT' 'ctx' 0 'Kubernetes context (default: profile value, else the current context)'
+tk_arg kubeconfig value '' 'file' 0 'Path to a kubeconfig file'
+tk_arg output value '@CFG:OUTPUT_FORMAT' 'enum:text' 0 'Output format: text (default: profile value, else text)'
+tk_parse "$@"
+
+main() {
+  OPT_SVC="$(tk_get_try first 1 kn get services --selector=app.kubernetes.io/name=kiali -o name)"
+  if [ -z "${OPT_SVC}" ]; then
+    tk_fail 6 "No Kiali Service (label app.kubernetes.io/name=kiali) in namespace $(tk_value 'NS'). Is Kiali installed? See get-kiali-status."
+  fi
+  if [ "${OPT_ADDRESS}" = 0.0.0.0 ]; then
+    tk_warn 'Listening on 0.0.0.0 opens the console of your whole mesh to every computer on your network, without TLS.'
+  fi
+  tk_note "Forwarding http://localhost:${OPT_LOCAL_PORT}/kiali to ${OPT_SVC} in namespace $(tk_value 'NS'). Stop with Ctrl+C."
+  tk_note 'Sign in with a token: get-kiali-login-token --token-file ./secrets/kiali-token.txt'
+  tk_kstream port-forward "--namespace=$(tk_value 'NS')" "--address=${OPT_ADDRESS}" "${OPT_SVC}" "${OPT_LOCAL_PORT}:20001"
+}
+
+tk_run main

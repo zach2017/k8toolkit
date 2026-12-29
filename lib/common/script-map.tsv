@@ -1,0 +1,1028 @@
+add-helm-repository	scripts/16-helm	local	Add a chart repository to this computer (or refresh its address).
+add-istio-repository	scripts/20-istio	local	Add the official Istio Helm chart repository to this computer (or refresh it).
+add-keda-repository	scripts/32-keda	local	Add the official KEDA Helm chart repository to this computer (or refresh it).
+allow-http-method	scripts/22-istio-security	change	Create or update an ALLOW policy for requests with the given HTTP methods (from any caller).
+allow-http-path	scripts/22-istio-security	change	Create or update an ALLOW policy for requests for the given paths (from any caller).
+allow-jwt-principal	scripts/22-istio-security	change	Create or update an ALLOW policy for requests that carry a valid token (optionally of one user, optionally only for some paths).
+allow-jwt-role	scripts/22-istio-security	change	Create or update an ALLOW policy for requests whose token carries one of the given roles.
+allow-keycloak-jwks	scripts/22-istio-security	change	Let istiod download Keycloak's token-signing keys by accepting plain HTTP on Keycloak's port 8080 (a documented exception to STRICT mutual TLS).
+allow-namespace	scripts/22-istio-security	change	Create or update an ALLOW policy for calls from whole namespaces.
+allow-service-account	scripts/22-istio-security	change	Create or update an ALLOW policy for calls from named service accounts (workload identities).
+analyze-istio	scripts/20-istio	read	Run Istio's configuration analyzer to find mistakes in routing and security resources.
+apply-deployment	scripts/06-deployments	change	Apply a Deployment manifest file (create or update), with a server-side dry run on request.
+apply-network-policy	scripts/11-networking	change	Apply a NetworkPolicy manifest file, with a server-side dry run on request.
+apply-rbac-persona	scripts/15-rbac	change	Install one of the toolkit's ready-made least-privilege Roles into a namespace.
+assign-keycloak-group-role	scripts/25-keycloak-realms	change	Give realm roles to a group (every member then has them).
+assign-keycloak-user-group	scripts/27-keycloak-users	change	Add a user to groups.
+assign-keycloak-user-role	scripts/27-keycloak-users	change	Give realm roles directly to a user.
+azure-login	scripts/19-azure-aks	local	Sign in to Azure with the Azure CLI (browser or device code).
+azure-logout	scripts/19-azure-aks	local	Sign out of the Azure CLI on this computer.
+backup-application	scripts/39-backup	read	Back up everything that belongs to one application - every object that carries its name label.
+backup-configmaps	scripts/39-backup	read	Back up the ConfigMaps of a namespace.
+backup-deployment	scripts/39-backup	read	Back up one Deployment as a portable manifest.
+backup-helm-release	scripts/39-backup	read	Save what is needed to reinstall a Helm release - chart name and version, and the values it was installed with.
+backup-istio-configuration	scripts/39-backup	read	Back up the Istio configuration of a namespace (gateways, routes, destination rules, security policies, telemetry).
+backup-keda-configuration	scripts/39-backup	read	Back up the KEDA configuration of a namespace (ScaledObjects, ScaledJobs, TriggerAuthentications).
+backup-keycloak	scripts/24-keycloak	read	Back up Keycloak - a dump of its database and an export of the realm configuration (without secrets).
+backup-keycloak-database	scripts/39-backup	read	Dump Keycloak's PostgreSQL database into a local file - the complete, restorable state of Keycloak.
+backup-keycloak-realm	scripts/39-backup	read	Export a Keycloak realm's configuration (settings, clients without secrets, roles, groups) into the backup folder.
+backup-kubeconfig	scripts/03-contexts	local	Copy your kubeconfig file(s) to a backup folder with owner-only permissions.
+backup-namespace	scripts/39-backup	read	Back up the configuration of a whole namespace - workloads, Services, ConfigMaps, RBAC, Istio, KEDA, monitoring and certificate objects.
+backup-persistent-data	scripts/39-backup	change	Take volume snapshots of PersistentVolumeClaims - only when the cluster's storage supports snapshots; otherwise explain what to do instead.
+backup-postgresql	scripts/28-postgresql	read	Back up one database into a local file with pg_dump.
+backup-rbac	scripts/39-backup	read	Back up the access rules of a namespace - ServiceAccounts, Roles and RoleBindings (and labelled ClusterRoles on request).
+backup-secrets	scripts/39-backup	read	Record which Secrets a namespace has (names and key names) - and, only on request, their values in encrypted form.
+backup-service	scripts/39-backup	read	Back up one Service as a portable manifest.
+build-acr-image	scripts/19-azure-aks	change	Build a container image inside Azure Container Registry (no local Docker needed) and store it there.
+build-all-java-applications	scripts/29-java-build	local	Build all seven demonstration applications, one after the other.
+build-docker-image	scripts/17-docker	local	Build a container image from a Dockerfile for the architecture of this computer.
+build-java-application	scripts/29-java-build	local	Build one application - test and package it, and with --tag also build its container image.
+build-java-docker-image	scripts/29-java-build	local	Build the container image of one application (multi-stage Dockerfile, non-root runtime user).
+build-multiarch-image	scripts/17-docker	local	Build one image for several CPU architectures with Docker Buildx and push it or save it as an archive.
+check-acr-access	scripts/19-azure-aks	local	Check that an Azure Container Registry exists, is healthy and that you can read from it.
+check-aks-acr-integration	scripts/19-azure-aks	local	Check that an AKS cluster can pull images from an Azure Container Registry.
+check-aks-azure-rbac	scripts/19-azure-aks	local	Show how an AKS cluster signs users in and authorizes them (Entra ID, Azure RBAC, Kubernetes RBAC, local accounts).
+check-aks-connectivity	scripts/19-azure-aks	read	Check every step between this computer and an AKS cluster (Azure sign-in, cluster state, kubeconfig, API server, permissions).
+check-aks-disk-csi	scripts/19-azure-aks	read	Check that the Azure Disk CSI driver is enabled and running.
+check-aks-file-csi	scripts/19-azure-aks	read	Check that the Azure Files CSI driver is enabled and running.
+check-aks-private-cluster	scripts/19-azure-aks	local	Show whether an AKS cluster is private and check that its API address resolves and is reachable from here.
+check-aks-workload-identity	scripts/19-azure-aks	read	Check whether Azure workload identity is enabled and which ServiceAccounts use it.
+check-api-server	scripts/02-cluster	read	Check that the Kubernetes API server is reachable, ready and answering requests.
+check-authorization-policies	scripts/22-istio-security	read	Check a namespace's authorization set-up for the usual mistakes (rules that can never match, missing token validation, no default deny).
+check-available-disk	scripts/00-prerequisites	local	Check that the disk holding a folder has enough free space.
+check-available-memory	scripts/00-prerequisites	local	Check that this computer has enough free memory for local clusters and Java builds.
+check-azure-cli	scripts/00-prerequisites	local	Check that Azure CLI is installed and new enough.
+check-azure-login	scripts/19-azure-aks	local	Check whether the Azure CLI is signed in and which subscription is active.
+check-certificate-chain	scripts/38-certificates	read	Check the certificate in a TLS Secret - readable, chain complete up to its CA, valid for a host name, and not about to expire.
+check-certificate-expiration	scripts/38-certificates	read	Check every TLS certificate of a namespace for expiry - TLS Secrets and cert-manager Certificates.
+check-cluster-access	scripts/00-prerequisites	read	Check that the cluster answers, who you are signed in as, and that basic reads work.
+check-cluster-connectivity	scripts/02-cluster	read	Check the network path from this computer to the API server, step by step.
+check-cluster-permissions	scripts/02-cluster	read	Check which cluster-wide reads your account may perform.
+check-controller-manager	scripts/02-cluster	read	Check that the controller manager is active by looking at its leader lease.
+check-core-dns	scripts/02-cluster	read	Check that CoreDNS is running and that its Service has endpoints.
+check-curl	scripts/00-prerequisites	local	Check that curl is installed and new enough.
+check-current-user	scripts/15-rbac	read	Show who the cluster thinks you are and what you may do.
+check-deployment-liveness	scripts/06-deployments	read	Check that a Deployment has liveness probes and that its containers are not being restarted.
+check-deployment-readiness	scripts/06-deployments	read	Check that a Deployment has readiness probes and that all of its replicas are Ready.
+check-deployment-resources	scripts/06-deployments	read	Check that every container of a Deployment declares CPU and memory requests and a memory limit.
+check-distributed-tracing	scripts/37-tracing	read	Check the whole tracing chain - backend, mesh configuration, application agents - and show which services have delivered traces.
+check-dns-resolution	scripts/11-networking	read	Test from inside the cluster that DNS names resolve (all four forms of a Service name, or any host name).
+check-docker	scripts/00-prerequisites	local	Check that Docker is installed and new enough.
+check-etcd-status	scripts/02-cluster	read	Check etcd health through the API server, and directly only where the platform allows it.
+check-gateway-backends	scripts/21-istio-routing	read	Check that every route destination is a Service that exists and has ready endpoints.
+check-gateway-listeners	scripts/21-istio-routing	read	Check that the ingress gateway can serve its Gateways - pods ready, ports exposed, TLS Secrets present.
+check-gateway-routes	scripts/21-istio-routing	read	Check that every VirtualService points to a gateway that exists and that serves the route's hosts.
+check-git	scripts/00-prerequisites	local	Check that Git is installed and new enough.
+check-helm	scripts/00-prerequisites	local	Check that Helm is installed and new enough.
+check-helm-errors	scripts/16-helm	read	Find releases that are failed or stuck and explain how to recover.
+check-http-endpoint	scripts/11-networking	read	Request an HTTP or HTTPS URL, from this computer or from a test pod, and compare the status code with what you expect.
+check-https-endpoint	scripts/11-networking	read	Check that an HTTPS URL completes a TLS handshake with a trusted certificate and answers.
+check-internal-registry	scripts/47-airgap	local	Check that an internal registry is configured, that the toolkit's own test images point at it, and - optionally - that this computer can pull from it.
+check-internal-repositories	scripts/47-airgap	local	Check that charts and Java libraries come from internal sources - settings, files on disk and reachability.
+check-internet-connectivity	scripts/00-prerequisites	local	Check that this computer can reach the public registries and chart repositories the toolkit uses.
+check-istio-injection	scripts/04-namespaces	read	Check whether a namespace is labelled for Istio injection and which pods really have a sidecar.
+check-istio-metrics	scripts/34-prometheus	read	Check that Istio's traffic and control plane metrics arrive in Prometheus, and show mTLS share and error rate.
+check-istio-prerequisites	scripts/20-istio	read	Check that this cluster and this computer are ready for a self-managed Istio installation.
+check-istioctl	scripts/00-prerequisites	local	Check that istioctl is installed and new enough.
+check-java	scripts/00-prerequisites	local	Check that Java is installed and new enough.
+check-java-health	scripts/30-java-deploy	read	Ask one application whether it is alive and ready (Spring Boot health endpoints on the management port).
+check-java-metrics	scripts/34-prometheus	read	Check that the metrics of the Java (Spring Boot) applications in a namespace arrive in Prometheus.
+check-java-readiness	scripts/30-java-deploy	read	Check that every pod of one application is Ready and that its Service has endpoints.
+check-java-version	scripts/29-java-build	local	Check that this computer has the Java version (a JDK 25) the demonstration applications are built with.
+check-jq	scripts/00-prerequisites	local	Check that jq is installed and new enough.
+check-jwks	scripts/31-sso	read	Check that Keycloak publishes its signing keys and that the applications and the mesh fetch them from an address they can reach.
+check-keda-metrics	scripts/34-prometheus	read	Check that KEDA's own metrics arrive in Prometheus and show scaler activity and errors.
+check-keda-prerequisites	scripts/32-keda	read	Check that this cluster and this computer are ready for a self-managed KEDA installation.
+check-keda-scaler	scripts/32-keda	read	Check one ScaledObject end to end - target, triggers, the HPA KEDA made, competing autoscalers and recent events.
+check-keycloak-admin-access	scripts/24-keycloak	read	Check that the administration helper inside the Keycloak pod can sign in with the administrator Secret.
+check-keycloak-certificate	scripts/38-certificates	read	Check that the gateway's certificate covers Keycloak's public host name and is valid.
+check-keycloak-database	scripts/24-keycloak	read	Check Keycloak's database connection - Secret, address, reachability from the pod and Keycloak's own health check.
+check-keycloak-discovery	scripts/24-keycloak	read	Check that a realm's OpenID Connect discovery document is served and complete.
+check-keycloak-hostname	scripts/24-keycloak	read	Check that Keycloak's configured hostname matches the profile and that it is an https address.
+check-keycloak-https	scripts/24-keycloak	read	Check the public HTTPS address of Keycloak from this computer - certificate trust, host name and an answer from the realm.
+check-keycloak-issuer	scripts/24-keycloak	read	Check that a realm's issuer is the public https address, also when Keycloak is asked from inside the cluster.
+check-keycloak-jwks	scripts/24-keycloak	read	Check that a realm publishes its token-signing keys and that workloads inside the cluster can download them.
+check-keycloak-prerequisites	scripts/24-keycloak	read	Check that everything Keycloak needs is in place before installing it (Secrets, database, namespace, gateway).
+check-keyvault-integration	scripts/19-azure-aks	read	Check whether an AKS cluster can use Azure Key Vault through the Secrets Store CSI driver.
+check-kind	scripts/00-prerequisites	local	Check that Kind is installed and new enough.
+check-kind-network	scripts/18-kind	local	Inspect the Docker network of Kind and explain which address means what.
+check-kind-port-mappings	scripts/18-kind	local	Show which ports of a Kind cluster are published on this computer and what to do when none are.
+check-kind-registry	scripts/18-kind	local	Check that the local registry runs, is reachable from this computer and is wired into the Kind nodes.
+check-kubeconfig	scripts/00-prerequisites	local	Check that a kubeconfig exists, is readable and has a usable current context.
+check-kubectl	scripts/00-prerequisites	local	Check that kubectl is installed and new enough.
+check-kubelogin	scripts/00-prerequisites	local	Check that kubelogin is installed and new enough.
+check-loadbalancer-status	scripts/11-networking	read	Check that LoadBalancer Services received an external address and show related events.
+check-maven	scripts/00-prerequisites	local	Check that Maven is installed and new enough.
+check-maven-version	scripts/29-java-build	local	Check the Maven Wrapper of every application and, if Maven is installed, its version.
+check-metrics-api	scripts/33-autoscaling	read	Check the metrics APIs that autoscalers read - resource metrics (CPU, memory), custom metrics and external metrics.
+check-metrics-server	scripts/02-cluster	read	Check that the resource metrics API (Metrics Server) is installed and answering.
+check-namespace-security	scripts/41-security	read	Review the security settings of one namespace (pod security, network isolation, quotas, service accounts, plain-text secrets).
+check-network-isolation	scripts/41-security	read	Review how well a namespace is isolated on the network (NetworkPolicies, Istio mTLS and authorization, exposed Services).
+check-network-policy	scripts/11-networking	read	Check which NetworkPolicies exist in a namespace, whether a default-deny is in place and which policies select one pod.
+check-node-network	scripts/05-nodes	read	Check the network-related state of one node (addresses, pod range, NetworkUnavailable condition).
+check-node-storage	scripts/05-nodes	read	Check the disk state of one node (DiskPressure condition and ephemeral storage).
+check-oidc-audience	scripts/31-sso	read	Check that tokens for the API carry its name as audience, and that the API asks for it.
+check-oidc-discovery	scripts/31-sso	read	Check the addresses and settings Keycloak publishes for a realm (the OpenID Connect discovery document).
+check-oidc-issuer	scripts/31-sso	read	Compare the issuer in three places - Keycloak, the applications and the mesh. They must be identical, character by character.
+check-oidc-redirect	scripts/31-sso	read	Check that an application sends visitors to the right Keycloak address, with PKCE, and that its redirect address is the registered one.
+check-openssl	scripts/00-prerequisites	local	Check that OpenSSL is installed and new enough.
+check-operating-system	scripts/00-prerequisites	local	Show the operating system, CPU architecture and shell, and say whether the combination is supported.
+check-pod-connectivity	scripts/11-networking	read	Test from one pod whether a TCP port of another pod (or of an IP address) accepts connections.
+check-pod-security-standards	scripts/41-security	read	Compare the pods of a namespace with the Kubernetes Pod Security Standards (baseline and restricted).
+check-postgresql-connectivity	scripts/28-postgresql	read	Check from another namespace that the PostgreSQL Service resolves and its port accepts connections.
+check-postgresql-readiness	scripts/28-postgresql	read	Check that PostgreSQL is up and answers SQL, and that the Keycloak database and user exist.
+check-powershell	scripts/00-prerequisites	local	Check the PowerShell version available on this computer (needed for the Windows scripts).
+check-prerequisites	scripts/00-prerequisites	local	Check the required tools, their versions and (optionally) access to the cluster.
+check-prometheus-scraping	scripts/34-prometheus	read	Check whether the pods of a namespace are scraped by Prometheus, and why not if they are missing.
+check-prometheus-targets	scripts/34-prometheus	read	Check that Prometheus has targets, that none is down, and that the monitors the toolkit expects are present.
+check-public-services	scripts/41-security	read	List everything that is reachable from outside the cluster (load balancers, node ports, Ingress and gateway hosts).
+check-registry-access	scripts/00-prerequisites	local	Check that a container registry answers on its /v2/ endpoint.
+check-required-permissions	scripts/00-prerequisites	read	Check whether your account has the permissions the toolkit needs for a chosen level of work.
+check-route-conflicts	scripts/21-istio-routing	read	Find competing routing configuration - hosts claimed by several VirtualServices, or served by both routing APIs.
+check-scaling-target	scripts/33-autoscaling	read	Check that a Deployment is fit to be autoscaled - requests set, healthy, and ruled by exactly one autoscaler.
+check-scheduler	scripts/02-cluster	read	Check that a scheduler is active by looking at its leader lease and at unscheduled pods.
+check-secret-exists	scripts/14-secrets	read	Check that a Secret exists and holds the keys an application needs, without reading the values.
+check-service-account-permission	scripts/15-rbac	read	Ask the cluster whether a service account may perform one action.
+check-service-connectivity	scripts/11-networking	read	Test from inside the cluster that a Service name resolves, its port accepts connections and it answers HTTP.
+check-service-monitors	scripts/34-prometheus	read	Check the ServiceMonitors of a namespace - does each one select a Service, and does that Service have the named port?
+check-service-routing	scripts/11-networking	read	Follow the chain Service -> selector -> endpoints -> pod ports and show where it breaks.
+check-sidecar-injection	scripts/20-istio	read	Check whether a namespace is set up for sidecar injection and whether its pods really have sidecars.
+check-storage-capacity	scripts/12-storage	read	Check that a default StorageClass exists, that claims are provisioned and that nodes are not short of disk.
+check-tcp-port	scripts/11-networking	read	Check whether a TCP port accepts connections, from this computer or from a test pod.
+check-user-permission	scripts/15-rbac	read	Ask the cluster whether a user (optionally with groups) may perform one action.
+check-version-compatibility	scripts/00-prerequisites	read	Check that the installed tools and the cluster fit the pinned, tested versions.
+check-volume-mounts	scripts/12-storage	read	Check that the claims pods want to mount exist and are bound, and show mount errors from recent events.
+check-yq	scripts/00-prerequisites	local	Check that yq is installed and new enough.
+clean-java-project	scripts/29-java-build	local	Delete the build output (the target folder) of one application.
+cleanup-complete-demo	scripts/46-demos	destroy	Remove what the complete demonstration installed - by default only in the demonstration namespace.
+cleanup-demo	scripts/45-cleanup	destroy	Remove what one demonstration created - its Helm releases, the objects the toolkit made in its namespace, test pods and load tests.
+cleanup-demo-hosts	scripts/45-cleanup	read	Show the hosts-file lines of the demonstration, so that you can remove them yourself (nothing is changed).
+cleanup-load-tests	scripts/45-cleanup	destroy	Delete every load test Job that start-load-test created in a namespace.
+cleanup-test-pods	scripts/45-cleanup	destroy	Delete the test pods that the toolkit's network, mesh and token tests created.
+collect-support-bundle	scripts/43-troubleshooting	read	Collect the reports that someone helping you will ask for - cluster, namespace, errors, events - into one folder, with secrets masked.
+compile-java-project	scripts/29-java-build	local	Compile the source code of one application (no tests, no jar).
+configure-circuit-breaker	scripts/21-istio-routing	change	Set a circuit breaker: small connection limits plus removal of failing pods (in the DestinationRule of that Service).
+configure-connection-pool	scripts/21-istio-routing	change	Set connection limits for calls to a Service (in the DestinationRule of that Service).
+configure-demo-hosts	scripts/21-istio-routing	read	Show the hosts-file lines that make the demonstration host names point to the ingress gateway (nothing is changed).
+configure-external-authorization	scripts/31-sso	change	Register OAuth2 Proxy as an external authorizer in Istio's mesh configuration (Option B, step 2).
+configure-gateway-authentication	scripts/31-sso	change	Protect one host at the gateway - every browser request must be signed in through OAuth2 Proxy (Option B, step 3).
+configure-grafana-datasource	scripts/35-grafana	change	Add or update a Grafana data source (Prometheus, Jaeger, Loki or Tempo) through a labelled ConfigMap.
+configure-istio-mutual-tls	scripts/23-mtls	change	Tell callers to always use mesh mutual TLS for a host with a DestinationRule (tls.mode ISTIO_MUTUAL).
+configure-java-mtls	scripts/23-mtls	change	Store the Java mTLS demonstration certificates as Kubernetes Secrets for java-mtls-server and java-mtls-client.
+configure-java-tracing	scripts/37-tracing	change	Switch tracing on (or off) for a Java Deployment by letting the OpenTelemetry Operator inject the Java agent.
+configure-keycloak-audience	scripts/26-keycloak-clients	change	Make a client's tokens name an API as their audience (adds an audience mapper).
+configure-keycloak-redirect-uri	scripts/26-keycloak-clients	change	Replace the redirect URIs (and optionally web origins and root URL) of a client.
+configure-kiali	scripts/36-kiali	change	Point Kiali at Prometheus, Grafana and Jaeger (re-applies the Helm release with the new addresses).
+configure-oidc-client	scripts/31-sso	change	Make one sign-in client ready - its secret in Kubernetes and its redirect address in Keycloak.
+configure-oidc-resource-server	scripts/31-sso	change	Let the service mesh check access tokens for the API in addition to the application (an Istio RequestAuthentication).
+configure-outlier-detection	scripts/21-istio-routing	change	Set outlier detection: stop sending requests to pods that keep failing (in the DestinationRule of that Service).
+configure-request-timeout	scripts/21-istio-routing	change	Set the request timeout of a route (how long the proxy waits for the backend before answering 504).
+configure-retries	scripts/21-istio-routing	change	Set the retry policy of a route (how often and when the proxy tries a failed request again).
+configure-sso	scripts/31-sso	change	Prepare single sign-on for the demonstration applications (Option A) - client secrets, user passwords, realm, and a check.
+connect-kind-registry	scripts/18-kind	change	Teach the nodes of a Kind cluster that localhost:5001 means the local registry container.
+consume-queue-messages	scripts/33-autoscaling	change	Take demonstration messages out of a RabbitMQ queue (and show what is left), to let a queue-driven autoscaler scale back.
+convert-aks-kubeconfig	scripts/19-azure-aks	change	Convert AKS kubeconfig entries to sign in through kubelogin with your Azure CLI session.
+copy-file-from-pod	scripts/07-pods	read	Copy a file from a container of a pod to this computer.
+copy-file-to-pod	scripts/07-pods	change	Copy a local file into a container of a pod.
+cordon-node	scripts/05-nodes	change	Mark a node unschedulable so that no new pods are placed on it.
+create-authorization-policy	scripts/22-istio-security	change	Create or update an AuthorizationPolicy from its parts - who (workload or token identity), what (method, path, port) and which token claims.
+create-blue-green-route	scripts/21-istio-routing	change	Create or update a blue-green switch: all requests go to ONE of two complete versions of a Service.
+create-ca-issuer	scripts/38-certificates	change	Create a CA issuer - cert-manager signs certificates with a CA whose certificate and key are in a Secret.
+create-canary-route	scripts/21-istio-routing	change	Create or update a canary release: a small share of requests goes to the new version of a Service.
+create-certificate	scripts/38-certificates	change	Ask cert-manager for a certificate - creates a Certificate object; the result lands in a TLS Secret and is renewed automatically.
+create-client-certificate	scripts/23-mtls	change	Create a private key and a client certificate (the identity a client presents to a server that asks for one), signed by the demonstration CA.
+create-cluster-role	scripts/15-rbac	change	Create or update a ClusterRole (cluster-wide job description).
+create-cluster-role-binding	scripts/15-rbac	destroy	Give a ClusterRole to users, groups or service accounts for the WHOLE cluster.
+create-clusterip-service	scripts/10-services	change	Create or update an internal (ClusterIP) Service for a set of pods.
+create-configmap	scripts/13-configmaps	change	Create or update a ConfigMap from KEY=VALUE pairs given on the command line.
+create-configmap-from-file	scripts/13-configmaps	change	Create or update a ConfigMap from files (one key per file) or from an env file of KEY=VALUE lines.
+create-default-deny-policy	scripts/22-istio-security	change	Last stage: refuse every request in the namespace that no ALLOW policy permits.
+create-demo-ca	scripts/23-mtls	change	Create a private certificate authority (CA) for the demonstration - one key and one self-signed CA certificate.
+create-deployment	scripts/06-deployments	change	Create or update a Deployment from command-line options, with safe defaults.
+create-destination-rule	scripts/21-istio-routing	change	Create or update a DestinationRule - how to talk to a Service (TLS mode) and which versions (subsets) it has.
+create-gateway-api-route	scripts/21-istio-routing	change	Optional Kubernetes Gateway API: create or update an HTTPRoute that sends a host (and path) to a Service.
+create-gateway-certificate	scripts/38-certificates	change	Ask cert-manager for the Istio gateway's certificate - a Certificate in the gateway's namespace whose Secret the Gateway resource names as credentialName.
+create-gateway-tls-secret	scripts/38-certificates	change	Create or update the Istio gateway's TLS Secret from certificate and key files you already have (no cert-manager needed).
+create-grafana-admin-secret	scripts/35-grafana	change	Create the Secret with Grafana's administrator (user name and a generated or given password).
+create-headless-service	scripts/10-services	change	Create or update a headless Service for a set of pods.
+create-host-route	scripts/21-istio-routing	change	Create or update a host-based route: everything for one host name goes to one Service.
+create-hpa	scripts/33-autoscaling	change	Create or update a HorizontalPodAutoscaler that scales a Deployment on CPU and/or memory use.
+create-http-route	scripts/21-istio-routing	change	Create or update an in-mesh HTTP route: requests between workloads for a Service host (no gateway).
+create-https-route	scripts/21-istio-routing	change	Create or update a public HTTPS route: a host on the shared gateway, TLS ending at the gateway.
+create-istio-gateway	scripts/21-istio-routing	change	Create or update an Istio Gateway - the listener configuration of the ingress gateway for a set of hosts.
+create-java-keystore	scripts/23-mtls	change	Create a PKCS12 key store: a private key with its certificate chain, for a Java application's OWN identity.
+create-java-truststore	scripts/23-mtls	change	Create a PKCS12 trust store: the CA certificates a Java application TRUSTS.
+create-job	scripts/06-deployments	change	Create a one-off Job that runs a container to completion.
+create-keycloak-admin-secret	scripts/24-keycloak	change	Create the Secret with Keycloak's first administrator (user name and a generated or given password).
+create-keycloak-client	scripts/26-keycloak-clients	change	Create a client of one of four safe types - web (code flow with PKCE), service (client credentials), api (resource server) or public (browser app with PKCE).
+create-keycloak-client-scope	scripts/26-keycloak-clients	change	Create a client scope - a named bundle of claims that clients can request.
+create-keycloak-client-secret	scripts/26-keycloak-clients	change	Generate a client secret and store it as a Kubernetes Secret in the Keycloak namespace and in the application's namespace.
+create-keycloak-demo-users-secret	scripts/27-keycloak-users	change	Generate a random password for each demonstration user and store them in a Kubernetes Secret.
+create-keycloak-group	scripts/25-keycloak-realms	change	Create a group in a realm.
+create-keycloak-protocol-mapper	scripts/26-keycloak-clients	change	Add a protocol mapper to a client - a rule that writes a claim into its tokens (audience, realm roles or groups).
+create-keycloak-realm	scripts/25-keycloak-realms	change	Create an empty realm.
+create-keycloak-role	scripts/25-keycloak-realms	change	Create a realm role.
+create-keycloak-user	scripts/27-keycloak-users	change	Create a user, set the password, and optionally add groups and roles.
+create-kubernetes-tls-secret	scripts/23-mtls	change	Create or update a Kubernetes TLS Secret from certificate and key files (optionally with the CA certificate as ca.crt).
+create-loadbalancer-service	scripts/10-services	change	Create or update a LoadBalancer Service for a set of pods.
+create-local-registry	scripts/18-kind	local	Start a local container registry on localhost:5001 (or show that it already runs).
+create-namespace	scripts/04-namespaces	change	Create a namespace, optionally with Istio injection and a Pod Security level.
+create-network-policy	scripts/11-networking	change	Create or update a NetworkPolicy from a well-known pattern (default deny, allow from a namespace, allow DNS ...).
+create-nodeport-service	scripts/10-services	change	Create or update a NodePort Service for a set of pods.
+create-oauth2-proxy-secret	scripts/31-sso	change	Create the Secret OAuth2 Proxy needs - client id, client secret and a random cookie secret (Option B).
+create-path-route	scripts/21-istio-routing	change	Create or update a path-based route: one path prefix of a shared host goes to a Service.
+create-persistent-volume-claim	scripts/12-storage	change	Create or update a PersistentVolumeClaim (a request for a disk).
+create-postgresql-database	scripts/28-postgresql	change	Create a database owned by an existing user.
+create-postgresql-secret	scripts/28-postgresql	change	Generate the database passwords and store them as Kubernetes Secrets - for PostgreSQL and (the same application password) for Keycloak.
+create-postgresql-user	scripts/28-postgresql	change	Create a database user that can log in, with a password from a file, a Kubernetes Secret or a hidden prompt.
+create-registry-secret	scripts/14-secrets	change	Create or update an image pull Secret for a private container registry, without exposing the password.
+create-request-authentication	scripts/22-istio-security	change	Create or update a RequestAuthentication - tell a workload's sidecar how to check bearer tokens (issuer, keys, audience).
+create-role	scripts/15-rbac	change	Create or update a Role that allows chosen verbs on chosen resources in one namespace.
+create-role-binding	scripts/15-rbac	change	Give a Role (or a ClusterRole, limited to one namespace) to users, groups or service accounts.
+create-scaled-job	scripts/32-keda	change	Create or update a ScaledJob that starts one job per waiting RabbitMQ message.
+create-scaled-object	scripts/32-keda	change	Create or update a ScaledObject for a Deployment with one trigger - cpu, memory, cron, prometheus, rabbitmq, kafka or azure-servicebus.
+create-secret-from-env	scripts/14-secrets	change	Create or update a Secret from an env file or from environment variables, so values never appear on the command line.
+create-secret-from-file	scripts/14-secrets	change	Create or update a Secret from files; each file becomes one key and its content is never shown.
+create-self-signed-issuer	scripts/38-certificates	change	Create a self-signed issuer - certificates that sign themselves, for bootstrapping a CA or quick tests.
+create-server-certificate	scripts/23-mtls	change	Create a private key and a server certificate (with the DNS names and IP addresses clients will use), signed by the demonstration CA.
+create-service-account	scripts/15-rbac	change	Create or update a ServiceAccount.
+create-service-entry	scripts/21-istio-routing	change	Create or update a ServiceEntry so that the mesh knows a destination outside the cluster.
+create-service-monitor	scripts/34-prometheus	change	Create or update a ServiceMonitor - tell Prometheus to scrape the pods behind a Service.
+create-tls-secret	scripts/14-secrets	change	Create or update a TLS Secret from a certificate file and a private key file.
+create-traffic-split	scripts/21-istio-routing	change	Create or update a route that divides traffic for a host between two Services by weight.
+create-trigger-authentication	scripts/32-keda	change	Create or update a TriggerAuthentication - where a trigger finds its credentials (a Secret or a workload identity).
+create-virtual-service	scripts/21-istio-routing	change	Create or update a VirtualService: send requests for a host (and optionally a path) to a Service.
+create-volume-snapshot	scripts/12-storage	change	Create a VolumeSnapshot of a PersistentVolumeClaim, after checking that the cluster supports snapshots.
+decode-jwt	scripts/31-sso	local	Show what is written in a token (issuer, user, roles, audience, expiry) without printing the token itself.
+delete-authorization-policy	scripts/22-istio-security	destroy	Delete an AuthorizationPolicy.
+delete-configmap	scripts/13-configmaps	destroy	Delete a ConfigMap after confirmation, warning when pods still use it.
+delete-deployment	scripts/06-deployments	destroy	Delete a Deployment and its pods after confirmation.
+delete-destination-rule	scripts/21-istio-routing	destroy	Delete a DestinationRule (routes that use its subsets then fail).
+delete-hpa	scripts/33-autoscaling	destroy	Delete a HorizontalPodAutoscaler (the workload keeps the replica count it has at that moment).
+delete-istio-gateway	scripts/21-istio-routing	destroy	Delete an Istio Gateway (the gateway pods keep running but stop serving its hosts).
+delete-java-application	scripts/30-java-deploy	destroy	Remove one application from the cluster (its Helm release with Deployment, Service and ServiceAccount).
+delete-keycloak-realm	scripts/25-keycloak-realms	destroy	Delete a realm with everything in it - users, clients, roles, groups and sessions.
+delete-namespace	scripts/04-namespaces	destroy	Delete a namespace and everything in it, after an explicit confirmation.
+delete-network-policy	scripts/11-networking	destroy	Delete a NetworkPolicy after confirmation.
+delete-persistent-volume-claim	scripts/12-storage	destroy	Delete a PersistentVolumeClaim after an explicit confirmation; this can destroy the stored data.
+delete-pod	scripts/07-pods	destroy	Delete one pod after confirmation; its controller normally starts a replacement.
+delete-request-authentication	scripts/22-istio-security	destroy	Delete a RequestAuthentication (the workload then no longer checks tokens).
+delete-scaled-job	scripts/32-keda	destroy	Delete a ScaledJob (jobs that already run are allowed to finish).
+delete-scaled-object	scripts/32-keda	destroy	Delete a ScaledObject. KEDA removes its HPA; the workload keeps the replica count it has at that moment.
+delete-secret	scripts/14-secrets	destroy	Delete a Secret after an explicit confirmation, warning when pods still use it.
+delete-service	scripts/10-services	destroy	Delete a Service after confirmation; the pods behind it keep running.
+delete-test-pod	scripts/11-networking	destroy	Delete the toolkit's diagnostic test pods (one by name, or all of them in the namespace).
+delete-virtual-service	scripts/21-istio-routing	destroy	Delete a VirtualService (requests for its hosts then get HTTP 404 at the gateway).
+deny-http-path	scripts/22-istio-security	change	Create or update a DENY policy that refuses the given paths for everyone (for example administrative endpoints).
+deploy-curl-test-pod	scripts/11-networking	change	Start a small temporary pod with curl, nc and nslookup to test from inside the cluster.
+deploy-dns-test-pod	scripts/11-networking	change	Start a small temporary pod with nslookup, wget and nc (BusyBox) to test from inside the cluster.
+deploy-java-admin	scripts/30-java-deploy	change	Deploy java-admin (the administrator-only web application) with the toolkit's Helm chart, or upgrade it to another image tag.
+deploy-java-api-server	scripts/30-java-deploy	change	Deploy java-api-server (the grocery store API) with the toolkit's Helm chart, or upgrade it to another image tag.
+deploy-java-home	scripts/30-java-deploy	change	Deploy java-home (the public landing page) with the toolkit's Helm chart, or upgrade it to another image tag.
+deploy-java-mtls-client	scripts/30-java-deploy	change	Deploy java-mtls-client (the HTTPS client that presents a client certificate) with the toolkit's Helm chart, or upgrade it to another image tag.
+deploy-java-mtls-server	scripts/30-java-deploy	change	Deploy java-mtls-server (the HTTPS server that requires a client certificate) with the toolkit's Helm chart, or upgrade it to another image tag.
+deploy-java-service-client	scripts/30-java-deploy	change	Deploy java-service-client (the program that signs in with client credentials) with the toolkit's Helm chart, or upgrade it to another image tag.
+deploy-java-test-client	scripts/11-networking	change	Start the Java service client as a temporary test pod that calls an API from inside the cluster.
+deploy-java-web-client	scripts/30-java-deploy	change	Deploy java-web-client (the web application with Keycloak sign-in) with the toolkit's Helm chart, or upgrade it to another image tag.
+deploy-mesh-test-pod	scripts/11-networking	change	Start a small temporary pod with curl plus an Istio sidecar to test from inside the cluster.
+deploy-network-test-pod	scripts/11-networking	change	Start a small temporary pod with dig, curl, nc, traceroute, openssl and many more (netshoot) to test from inside the cluster.
+deploy-nonmesh-test-pod	scripts/11-networking	change	Start a small temporary pod with curl WITHOUT an Istio sidecar to test from inside the cluster.
+deploy-queue-worker	scripts/33-autoscaling	change	Deploy the demonstration worker - a tiny Deployment that takes messages from a RabbitMQ queue one by one, so a queue-driven autoscaler has something to scale.
+describe-authorization-policy	scripts/22-istio-security	read	Show one AuthorizationPolicy in full.
+describe-certificate	scripts/38-certificates	read	Show one Certificate in detail - specification, conditions, events and its recent requests.
+describe-configmap	scripts/13-configmaps	read	Show the keys and values of one ConfigMap.
+describe-context	scripts/03-contexts	local	Show the cluster address, user and sign-in method of one context, without secrets.
+describe-deployment	scripts/06-deployments	read	Print the full kubectl description of one Deployment, including events.
+describe-hpa	scripts/33-autoscaling	read	Show one HorizontalPodAutoscaler in detail - metrics with current and target values, conditions and events.
+describe-ingress	scripts/11-networking	read	Print the full kubectl description of one Ingress, including backends and events.
+describe-istio-gateway	scripts/21-istio-routing	read	Show one Istio Gateway in full - every listener, host and TLS setting.
+describe-keycloak-client	scripts/26-keycloak-clients	read	Show one client in detail - flows, redirect URIs, web origins and mappers (never the secret).
+describe-keycloak-realm	scripts/25-keycloak-realms	read	Show the main settings of a realm - sign-in options, token and session lifetimes, security defences.
+describe-namespace	scripts/04-namespaces	read	Print the kubectl description of a namespace, including quotas and limit ranges.
+describe-node	scripts/05-nodes	read	Print the full kubectl description of one node (conditions, capacity, pods and events).
+describe-persistent-volume	scripts/12-storage	read	Print the full kubectl description of one PersistentVolume.
+describe-persistent-volume-claim	scripts/12-storage	read	Print the full kubectl description of one PersistentVolumeClaim, including events and the pods that use it.
+describe-pod	scripts/07-pods	read	Print the full kubectl description of one pod, including recent events.
+describe-scaled-object	scripts/32-keda	read	Show one ScaledObject in full - specification, conditions and the HPA KEDA made for it.
+describe-service	scripts/10-services	read	Print the full kubectl description of one Service, including events.
+describe-virtual-service	scripts/21-istio-routing	read	Show one VirtualService in full - matches, rewrites, destinations, weights, timeouts and retries.
+detect-istio-installation	scripts/20-istio	read	Find out whether Istio is installed, by whom (Helm or the AKS add-on) and in which mode.
+detect-keda-installation	scripts/32-keda	read	Find out whether KEDA is installed, by whom (Helm or the AKS add-on) and which parts run.
+diagnose-401	scripts/43-troubleshooting	read	Diagnose an HTTP 401 (Unauthorized) answer - the caller did not prove who it is.
+diagnose-403	scripts/43-troubleshooting	read	Diagnose an HTTP 403 (Forbidden) answer - the caller is known but not allowed.
+diagnose-404	scripts/43-troubleshooting	read	Diagnose an HTTP 404 (Not Found) answer.
+diagnose-502	scripts/43-troubleshooting	read	Diagnose an HTTP 502 (Bad Gateway) answer - the proxy reached the backend but got garbage or a broken connection.
+diagnose-503	scripts/43-troubleshooting	read	Diagnose an HTTP 503 (Service Unavailable) answer - no healthy backend could be reached.
+diagnose-504	scripts/43-troubleshooting	read	Diagnose an HTTP 504 (Gateway Timeout) answer - the backend did not answer in time.
+diagnose-aks	scripts/43-troubleshooting	read	Diagnose an Azure AKS cluster from the Azure side - provisioning state, power state, node pools and available upgrades.
+diagnose-certificate	scripts/43-troubleshooting	read	Diagnose a TLS Secret - readable, valid for a host, not expiring, chain complete - and cert-manager's state for it.
+diagnose-cluster	scripts/43-troubleshooting	read	Diagnose the cluster as a whole - API server, nodes, system pods, DNS, scheduling and recent warnings.
+diagnose-crashloop	scripts/43-troubleshooting	read	Diagnose containers that crash again and again - exit code, reason, restarts and what to read next.
+diagnose-deployment	scripts/43-troubleshooting	read	Diagnose one Deployment - rollout, pods, images, probes, Service match and sidecar.
+diagnose-dns	scripts/43-troubleshooting	read	Diagnose name resolution in the cluster - CoreDNS, its Service, and a lookup from a test pod.
+diagnose-helm	scripts/43-troubleshooting	read	Diagnose a Helm release - status, last operation, and whether the objects it created are healthy.
+diagnose-hpa	scripts/43-troubleshooting	read	Diagnose one HorizontalPodAutoscaler - can it read its metrics, may it scale, is it at a limit?
+diagnose-image-pull	scripts/43-troubleshooting	read	Diagnose images that cannot be downloaded - which image, the registry's answer, and the pull credentials.
+diagnose-ingress	scripts/43-troubleshooting	read	Diagnose Kubernetes Ingress objects of a namespace - class, backends, address and TLS Secrets.
+diagnose-ingress-gateway	scripts/43-troubleshooting	read	Diagnose the Istio ingress gateway - its pods and address, the Gateway objects, routes, backends and TLS Secrets.
+diagnose-istio	scripts/43-troubleshooting	read	Diagnose the service mesh - control plane, injection, gateways, and whether the proxies have current configuration.
+diagnose-istio-gateway	scripts/43-troubleshooting	read	Diagnose the Istio ingress gateway - its pods and address, the Gateway objects, routes, backends and TLS Secrets.
+diagnose-java-startup	scripts/43-troubleshooting	read	Diagnose a Java (Spring Boot) Deployment that does not start - crashes, memory, probes, missing configuration and Secrets.
+diagnose-jwt	scripts/43-troubleshooting	read	Diagnose a rejected access token - read its claims (without printing the token) and compare them with what the mesh accepts.
+diagnose-keda	scripts/43-troubleshooting	read	Diagnose KEDA autoscaling in a namespace - KEDA's own health, failing triggers, fallbacks and competing autoscalers.
+diagnose-keycloak	scripts/43-troubleshooting	read	Diagnose Keycloak - pods, database, Secrets, health endpoints and its public address.
+diagnose-loadbalancer	scripts/43-troubleshooting	read	Diagnose a Service of type LoadBalancer - external address, events and the pods behind it.
+diagnose-mtls	scripts/43-troubleshooting	read	Diagnose mutual TLS problems in a namespace - the mode in force, conflicting rules, and pods outside the mesh.
+diagnose-namespace	scripts/43-troubleshooting	read	Diagnose a namespace - which workloads are unhealthy, and the first evidence why.
+diagnose-network	scripts/43-troubleshooting	read	Diagnose why one pod cannot reach a Service - name, endpoints, policies, mutual TLS - with a real request from a test pod.
+diagnose-node	scripts/43-troubleshooting	read	Diagnose one node - readiness, pressure conditions, scheduling state, taints and the pods on it.
+diagnose-oidc	scripts/43-troubleshooting	read	Diagnose the OpenID Connect set-up between Keycloak, the mesh and the applications - issuer, keys, policies and client secrets.
+diagnose-oom	scripts/43-troubleshooting	read	Diagnose containers that were killed for using too much memory - who, when, and the limits in force.
+diagnose-pending-pod	scripts/43-troubleshooting	read	Diagnose pods that stay Pending - the scheduler's reason, unbound volumes, quotas, and the nodes' room.
+diagnose-pod	scripts/43-troubleshooting	read	Diagnose one pod - scheduling, containers, exit codes, restarts, readiness and events.
+diagnose-postgresql	scripts/43-troubleshooting	read	Diagnose PostgreSQL - pod, volume, Secret, readiness and restarts.
+diagnose-probe-failure	scripts/43-troubleshooting	read	Diagnose failing startup, readiness and liveness probes of a Deployment - configuration, events and port mismatches.
+diagnose-prometheus	scripts/43-troubleshooting	read	Diagnose monitoring - is Prometheus up, does it scrape, and what is it missing?
+diagnose-pvc	scripts/43-troubleshooting	read	Diagnose PersistentVolumeClaims of a namespace that stay unbound or cannot be mounted - claims, storage classes, provisioning events and pods that wait for volumes.
+diagnose-service	scripts/43-troubleshooting	read	Diagnose one Service - selector, matching pods, ready endpoints, ports and policies in the way.
+diagnose-sidecar	scripts/43-troubleshooting	read	Diagnose the Istio sidecar of one pod - injected or not and why, ready or not, in sync or not.
+diagnose-sso	scripts/43-troubleshooting	read	Diagnose single sign-on end to end - Keycloak, its public address and certificate, the mesh's token rules and the login proxy.
+diagnose-storage	scripts/43-troubleshooting	read	Diagnose storage problems of a namespace - claims, storage classes, provisioning events and pods that wait for volumes.
+diff-helm-release	scripts/16-helm	read	Show what an install or upgrade would change in the cluster, without changing anything.
+disable-istio-injection	scripts/04-namespaces	change	Remove the Istio injection labels from a namespace.
+disable-istio-tracing	scripts/37-tracing	change	Stop the Istio sidecars (of one namespace, or the whole mesh) from recording traces - removes the Telemetry object that enable-istio-tracing made.
+disable-keycloak-user	scripts/27-keycloak-users	change	Block a user's account: no sign-in, no new tokens (the account and its data are kept).
+disable-sidecar-injection	scripts/20-istio	change	Remove the injection labels from a namespace so that new pods get no sidecar.
+display-config	scripts/01-configuration	local	Show every effective setting with its value and where the value came from.
+download-helm-chart	scripts/16-helm	local	Download one pinned chart version as a .tgz file (for review or for air-gapped use).
+download-required-charts	scripts/47-airgap	local	Download every pinned Helm chart as an archive into a folder (run where the internet is reachable).
+download-required-images	scripts/47-airgap	local	Pull every pinned container image to this computer's Docker (run where the internet is reachable).
+download-required-tools	scripts/47-airgap	local	Show where to download each command-line tool and how to verify it (the toolkit does not download programs for you).
+drain-node	scripts/05-nodes	destroy	Safely move pods off a node for maintenance, respecting PodDisruptionBudgets.
+enable-istio-injection	scripts/04-namespaces	change	Label a namespace so that new pods get an Istio sidecar.
+enable-istio-tracing	scripts/37-tracing	change	Tell the Istio sidecars (of one namespace, or the whole mesh) to record traces and send them to the tracing backend.
+enable-keycloak-events	scripts/25-keycloak-realms	change	Switch on the storage of sign-in events (and optionally administration events) for a realm.
+enable-keycloak-user	scripts/27-keycloak-users	change	Unblock a user's account so that the user can sign in again.
+enable-mtls-permissive	scripts/23-mtls	change	Set the mutual TLS mode of a namespace to PERMISSIVE (accept both mutual TLS and plain text).
+enable-mtls-strict	scripts/23-mtls	change	Set the mutual TLS mode of a namespace to STRICT (accept ONLY mutual TLS).
+enable-namespace-mtls	scripts/23-mtls	change	Set the mutual TLS mode of a namespace with a PeerAuthentication (STRICT, PERMISSIVE or DISABLE).
+enable-sidecar-injection	scripts/20-istio	change	Label a namespace so that new pods in it get an Istio sidecar.
+enable-workload-mtls	scripts/23-mtls	change	Set the mutual TLS mode of one workload, optionally with a different mode for single ports.
+exec-pod	scripts/07-pods	change	Run a command inside a container of a pod (interactive shell with --tty).
+expand-persistent-volume-claim	scripts/12-storage	change	Increase the size of a PersistentVolumeClaim (shrinking is not possible).
+export-configmap	scripts/13-configmaps	local	Save one ConfigMap as a clean YAML file that can be applied to another namespace or cluster.
+export-demo-user-credentials	scripts/27-keycloak-users	read	Write the demonstration users' passwords from the Kubernetes Secret into a private local file, so that you can sign in.
+export-events	scripts/09-errors	local	Save the events of a namespace (or of all namespaces) to a file for an incident record.
+export-image-archives	scripts/47-airgap	local	Save every pinned container image as a .tar file for transport into the restricted network.
+export-keycloak-realm	scripts/25-keycloak-realms	read	Export a realm's configuration to files - settings, clients (without secrets), roles and groups.
+export-logs	scripts/08-logs	local	Save the logs of pods to files, one file per pod, for an incident record or a support case.
+export-prometheus-results	scripts/34-prometheus	read	Run a PromQL query (current value or a period) and save the result to a file.
+filter-logs	scripts/08-logs	read	Filter cluster logs or a saved log file by text, excluded text and log level.
+follow-logs	scripts/08-logs	read	Stream new log lines of a pod or of pods matching a selector until Ctrl+C or the time limit.
+generate-aks-report	scripts/19-azure-aks	read	Produce one report about an AKS cluster (Azure settings, add-ons, identity, network and the view from kubectl).
+generate-authorization-report	scripts/22-istio-security	read	Write a report of every authentication and authorization object of a namespace (for reviews and audits).
+generate-cluster-health-report	scripts/44-reporting	read	Write a health report of the whole cluster - nodes, system components, workloads and warnings.
+generate-cluster-report	scripts/02-cluster	read	Write a full cluster health report (version, nodes, workloads, storage, events and platform components).
+generate-deployment-report	scripts/44-reporting	read	Write a report of one Deployment - specification summary, rollout, pods, Service, autoscaler and events.
+generate-error-report	scripts/09-errors	read	Produce a report that explains every well-known problem found in a namespace (evidence, causes, checks and fixes).
+generate-full-platform-report	scripts/44-reporting	read	Write the complete set of reports as HTML pages with an index - cluster, namespace, network, storage, security, Istio, mutual TLS, Keycloak and KEDA.
+generate-http-traffic	scripts/33-autoscaling	change	Send a bounded, rate-limited stream of HTTP requests to a demonstration Service from a test pod, in the foreground.
+generate-istio-report	scripts/44-reporting	read	Write a report of the service mesh - control plane, gateways, injected namespaces, routes and security policies.
+generate-keda-report	scripts/44-reporting	read	Write a report of KEDA - installation, every ScaledObject with its triggers and state, and current problems.
+generate-keycloak-report	scripts/44-reporting	read	Write a report of Keycloak - installation, database, public address, realm objects and client secrets (names only).
+generate-mtls-report	scripts/23-mtls	read	Write a mutual TLS report for a namespace - policies, identities and client-side TLS settings (for reviews and audits).
+generate-namespace-report	scripts/44-reporting	read	Write a report of one namespace - workloads, Services, storage, autoscaling, configuration objects and current problems.
+generate-network-report	scripts/44-reporting	read	Write a report of a namespace's network set-up - Services, endpoints, policies, mesh routes and gateways.
+generate-offline-bundle	scripts/47-airgap	local	Build a complete offline bundle - charts, image archives, the version list and checksums (run where the internet is reachable).
+generate-pod-report	scripts/44-reporting	read	Write a report of one pod - containers, images, state, restarts, resources, conditions and events.
+generate-prerequisite-report	scripts/00-prerequisites	local	Write a full report of tools, versions, system resources and cluster access.
+generate-queue-messages	scripts/33-autoscaling	change	Publish a number of demonstration messages to a RabbitMQ queue, to give a queue-driven autoscaler something to react to.
+generate-scaling-report	scripts/33-autoscaling	read	Write a report of the autoscaling set-up and recent scaling activity of a namespace.
+generate-script-index	scripts/42-testing	local	Regenerate the scripts and the catalog (SCRIPT-INDEX.md, .html, .json, .csv) from the registry.
+generate-security-report	scripts/41-security	read	Produce one security report for the whole cluster (risky workloads, RBAC, exposure, isolation).
+generate-sso-report	scripts/31-sso	read	Write one report about single sign-on - Keycloak addresses, issuer, keys, redirects, client credentials and the role table.
+generate-storage-report	scripts/44-reporting	read	Write a report of a namespace's storage - claims, volumes, classes and which pods use them.
+generate-test-report	scripts/42-testing	local	Print the recorded test results - one line per suite, or with --details one line per test.
+generate-troubleshooting-report	scripts/44-reporting	read	Write a troubleshooting report of a namespace - every current problem with its evidence, in one document.
+get-access-token	scripts/31-sso	read	Fetch a token from Keycloak into a private file - for a program (client credentials) or for a demonstration user (browser-style sign-in).
+get-acr-info	scripts/19-azure-aks	local	Show the main settings of one Azure Container Registry.
+get-aks-activity-logs	scripts/19-azure-aks	local	List recent Azure activity-log entries for an AKS cluster (who changed what and whether it worked).
+get-aks-addons	scripts/19-azure-aks	local	List the add-ons and managed features that are enabled on an AKS cluster.
+get-aks-cluster-info	scripts/19-azure-aks	local	Show the main facts of an AKS cluster (version, region, tier, address, node resource group).
+get-aks-cluster-status	scripts/19-azure-aks	read	Check that an AKS cluster is running, provisioned successfully and reachable with kubectl.
+get-aks-cluster-version	scripts/19-azure-aks	local	Show the Kubernetes version of the control plane and of every node pool.
+get-aks-credentials	scripts/19-azure-aks	change	Add the access details of an AKS cluster to your kubeconfig (or write them to a separate file).
+get-aks-diagnostics	scripts/19-azure-aks	local	Show the last Azure operation on an AKS cluster and where its diagnostic logs are sent.
+get-aks-istio-status	scripts/19-azure-aks	read	Show whether AKS manages Istio on a cluster (the service mesh add-on) and how it is set up.
+get-aks-keda-status	scripts/19-azure-aks	read	Show whether AKS manages KEDA on a cluster (the KEDA add-on).
+get-aks-loadbalancers	scripts/19-azure-aks	read	List the Azure load balancers of an AKS cluster and the Kubernetes Services that use them.
+get-aks-managed-identity	scripts/19-azure-aks	local	Show the managed identities of an AKS cluster (control plane and kubelet).
+get-aks-monitoring-status	scripts/19-azure-aks	read	Show whether managed Prometheus, Container insights and managed Grafana are connected to an AKS cluster.
+get-aks-network-profile	scripts/19-azure-aks	local	Show the network settings of an AKS cluster (plugin, policy engine, address ranges, outbound type).
+get-aks-node-pool-capacity	scripts/19-azure-aks	local	Show how many nodes and pods each node pool can hold and how the cluster autoscaler is set.
+get-aks-node-pool-status	scripts/19-azure-aks	read	Show the state of one node pool in Azure and of its nodes in Kubernetes.
+get-aks-node-pools	scripts/19-azure-aks	local	List the node pools of an AKS cluster with size, count, autoscaling and version.
+get-aks-oidc-issuer	scripts/19-azure-aks	local	Show whether the OIDC issuer of an AKS cluster is enabled and its address.
+get-aks-public-ips	scripts/19-azure-aks	local	List the public IP addresses in the node resource group of an AKS cluster.
+get-aks-storage-classes	scripts/19-azure-aks	read	List the storage classes of an AKS cluster and explain the built-in Azure ones.
+get-aks-upgrade-versions	scripts/19-azure-aks	local	List the Kubernetes versions an AKS cluster can be upgraded to.
+get-application-errors	scripts/09-errors	read	Print the error lines from the logs of an application's pods.
+get-argocd-errors	scripts/48-optional-components	read	Collect signs of trouble in Argo CD (GitOps deployment) - unready pods, blocked containers, restarts and warning events.
+get-argocd-logs	scripts/08-logs	read	Print the logs of Argo CD.
+get-argocd-status	scripts/48-optional-components	read	Show the state of Argo CD (GitOps deployment) - Helm release, pods, images and Services.
+get-authorization-policies	scripts/22-istio-security	read	List AuthorizationPolicies with action, workload selector and a summary of their rules.
+get-autoscaling-events	scripts/33-autoscaling	read	List the events about scaling - decisions of HPAs and KEDA, and replica changes of Deployments.
+get-azure-account	scripts/19-azure-aks	local	Show the signed-in Azure account and the active subscription.
+get-azure-keyvault-info	scripts/19-azure-aks	local	Show the main settings of an Azure Key Vault (never its secrets).
+get-cert-manager-logs	scripts/08-logs	read	Print the logs of cert-manager (controller, webhook and cainjector).
+get-cert-manager-status	scripts/38-certificates	read	Show the state of cert-manager - its three components, CRDs, issuers and certificates that are not ready.
+get-certificate-expiration	scripts/23-mtls	read	List the TLS Secrets of a namespace with the expiry date and days left of their certificates.
+get-certificate-requests	scripts/38-certificates	read	List CertificateRequests - one per attempt to issue or renew a certificate - with approval and result.
+get-certificates	scripts/38-certificates	read	List cert-manager Certificates with readiness, Secret, issuer, expiry and planned renewal.
+get-cluster-addons	scripts/02-cluster	read	List the system add-ons running in kube-system and say which platform components are present.
+get-cluster-api-resources	scripts/02-cluster	read	List every resource type the cluster serves (built-in and custom).
+get-cluster-api-versions	scripts/02-cluster	read	List the API groups and versions the cluster serves.
+get-cluster-capacity	scripts/02-cluster	read	List CPU, memory and pod capacity of every node, and what is left for workloads.
+get-cluster-crds	scripts/02-cluster	read	List the CustomResourceDefinitions installed in the cluster.
+get-cluster-dns-status	scripts/02-cluster	read	Check the cluster DNS deployment, its Service and its endpoints.
+get-cluster-endpoints	scripts/02-cluster	read	Show the API server address and the endpoints behind the built-in kubernetes Service.
+get-cluster-errors	scripts/02-cluster	read	List Warning events and containers in an error state across the whole cluster.
+get-cluster-events	scripts/02-cluster	read	List recent events from every namespace, oldest first.
+get-cluster-health	scripts/02-cluster	read	Check the health endpoints of the API server, the nodes and the core add-ons.
+get-cluster-info	scripts/02-cluster	read	Show the addresses of the control plane and core services.
+get-cluster-inventory	scripts/02-cluster	read	List every workload controller in the cluster with replicas and images.
+get-cluster-issuers	scripts/38-certificates	read	List ClusterIssuers - certificate authorities that every namespace can use - with type and readiness.
+get-cluster-limit-ranges	scripts/02-cluster	read	List LimitRanges in every namespace (default requests and limits for containers).
+get-cluster-metrics	scripts/02-cluster	read	Show whether the metrics API works and the current use of nodes.
+get-cluster-network-info	scripts/02-cluster	read	Show what can be read about the cluster network (DNS, pod ranges, network plugin).
+get-cluster-pod-capacity	scripts/02-cluster	read	Show how many pods each node can hold.
+get-cluster-resource-quotas	scripts/02-cluster	read	List ResourceQuotas in every namespace with their limits and current use.
+get-cluster-resources	scripts/02-cluster	read	Count the main kinds of resources in the cluster.
+get-cluster-role-bindings	scripts/15-rbac	read	List ClusterRoleBindings (without the built-in 'system:' bindings by default) and their subjects.
+get-cluster-roles	scripts/15-rbac	read	List ClusterRoles (without the built-in 'system:' roles by default), or show the rules of one.
+get-cluster-security-summary	scripts/02-cluster	read	Summarise cluster-wide security settings that can be read through the API.
+get-cluster-status	scripts/02-cluster	read	Show a one-screen summary of the cluster (version, nodes, workloads, pods and warnings).
+get-cluster-storage-info	scripts/02-cluster	read	Show storage classes, CSI drivers and the state of persistent volumes.
+get-cluster-usage	scripts/02-cluster	read	Show current CPU and memory use of every node.
+get-cluster-version	scripts/02-cluster	read	Show the kubectl client version and the cluster (server) version.
+get-cluster-warnings	scripts/02-cluster	read	List Warning events from every namespace, oldest first.
+get-config-value	scripts/01-configuration	local	Print the effective value of one configuration key.
+get-configmaps	scripts/13-configmaps	read	List ConfigMaps with the names of their keys.
+get-container-logs	scripts/08-logs	read	Print the logs of one named container of a pod.
+get-control-plane-status	scripts/02-cluster	read	Show what can be seen of the control plane and say clearly when the platform manages it.
+get-crashloop-pods	scripts/07-pods	read	List containers that are in CrashLoopBackOff.
+get-cronjobs	scripts/06-deployments	read	List CronJobs with schedule, suspension state and last run.
+get-current-context	scripts/03-contexts	local	Print the context that toolkit scripts will use right now.
+get-current-namespace	scripts/04-namespaces	local	Print the namespace that toolkit scripts will use when you do not pass --namespace.
+get-daemonsets	scripts/06-deployments	read	List DaemonSets with desired, ready and available pods.
+get-deployment-errors	scripts/06-deployments	read	Show what is wrong with one Deployment (rollout conditions, missing replicas, failing pods, warnings).
+get-deployment-events	scripts/06-deployments	read	List the events recorded for one Deployment.
+get-deployment-history	scripts/06-deployments	read	Show the rollout history (revisions) of one Deployment.
+get-deployment-images	scripts/06-deployments	read	List the container images that Deployments are set to run.
+get-deployment-inventory	scripts/45-cleanup	read	Show what this toolkit has installed in the current cluster, and for which demonstration.
+get-deployment-logs	scripts/08-logs	read	Print the logs of every pod of a Deployment, each line prefixed with its pod.
+get-deployment-replicas	scripts/06-deployments	read	Show desired, updated, ready and available replica counts of Deployments.
+get-deployment-status	scripts/06-deployments	read	Show the replica counts, rollout conditions and strategy of one Deployment.
+get-deployment-yaml	scripts/06-deployments	read	Print the live YAML of one Deployment.
+get-deployments	scripts/06-deployments	read	List Deployments with ready replicas, age and images.
+get-destination-rule-tls	scripts/23-mtls	read	List the client-side TLS settings of DestinationRules (how callers are told to connect to a host).
+get-destination-rules	scripts/21-istio-routing	read	List DestinationRules with host, TLS mode, subsets and traffic policies.
+get-docker-containers	scripts/17-docker	local	List Docker containers with image, status and published ports.
+get-docker-disk-usage	scripts/17-docker	local	Show how much disk space images, containers, volumes and the build cache use.
+get-docker-images	scripts/17-docker	local	List the container images stored on this computer.
+get-docker-networks	scripts/17-docker	local	List Docker networks, or show which containers are attached to one network.
+get-docker-status	scripts/17-docker	local	Check that Docker is installed, that its engine is running and how much CPU and memory it has.
+get-docker-version	scripts/17-docker	local	Show the versions of the Docker client, the Docker engine and the Buildx plugin.
+get-effective-permissions	scripts/15-rbac	read	List everything you (or an impersonated user or service account) may do in a namespace.
+get-endpoint-slices	scripts/10-services	read	List EndpointSlices with their Service, address type, ports and endpoint count.
+get-external-secrets-errors	scripts/48-optional-components	read	Collect signs of trouble in the External Secrets Operator - unready pods, blocked containers, restarts and warning events.
+get-external-secrets-logs	scripts/08-logs	read	Print the logs of the External Secrets Operator.
+get-external-secrets-status	scripts/48-optional-components	read	Show the state of the External Secrets Operator - Helm release, pods, images and Services.
+get-failed-events	scripts/09-errors	read	List events that report a failure (Failed..., BackOff, Unhealthy, Evicted and similar).
+get-failed-jobs	scripts/06-deployments	read	List Jobs that have failed pods or a Failed condition.
+get-failed-pods	scripts/07-pods	read	List pods whose phase is Failed (all containers stopped, at least one with an error).
+get-gateway-classes	scripts/11-networking	read	List Gateway API GatewayClasses and whether their controller accepted them.
+get-gateways	scripts/11-networking	read	List Gateway API Gateways with class, addresses, listeners and status.
+get-grafana-datasources	scripts/35-grafana	read	List the ConfigMaps that provide Grafana data sources.
+get-grafana-logs	scripts/08-logs	read	Print the logs of Grafana.
+get-grafana-status	scripts/35-grafana	read	Show the state of Grafana - pods, Service, administrator secret, data sources and dashboards.
+get-helm-chart-versions	scripts/16-helm	local	List the available versions of one chart, newest first.
+get-helm-default-values	scripts/16-helm	local	Print the default values of a chart (the settings you can override).
+get-helm-release-history	scripts/16-helm	read	Show the revisions of a release with status, chart version and description.
+get-helm-release-manifest	scripts/16-helm	read	Print the Kubernetes manifests a release installed; values of Secret objects are hidden.
+get-helm-release-status	scripts/16-helm	read	Show the status, revision, last deployment time and notes of one release.
+get-helm-release-values	scripts/16-helm	read	Print the values a release was installed with; password-like values are hidden.
+get-helm-version	scripts/16-helm	local	Show the installed Helm version and whether it is Helm 3 or Helm 4.
+get-host-network-pods	scripts/41-security	read	List pods that share the node's network, process or IPC namespace.
+get-host-path-volumes	scripts/41-security	read	List pods that mount a folder of the node's own file system (hostPath).
+get-hpa	scripts/33-autoscaling	read	List HorizontalPodAutoscalers with target, current and desired replicas, limits and who made them.
+get-http-routes	scripts/11-networking	read	List Gateway API HTTPRoutes with hostnames, parent gateways and backends.
+get-image-digest	scripts/17-docker	local	Show the sha256 digest of an image, from the local copy or directly from the registry.
+get-image-pull-errors	scripts/07-pods	read	List containers that cannot pull their image (ImagePullBackOff, ErrImagePull, InvalidImageName).
+get-ingress	scripts/11-networking	read	List Ingress objects with class, hosts, address and TLS secrets.
+get-ingress-classes	scripts/11-networking	read	List IngressClasses and which one is the default.
+get-ingress-gateway-logs	scripts/20-istio	read	Show the access and error log of the ingress gateway (every request that came in through the front door).
+get-ingress-gateway-status	scripts/20-istio	read	Show the ingress gateway pods, Service address, ports and the Gateway resources bound to it.
+get-ingress-logs	scripts/08-logs	read	Print the logs of the Istio ingress gateway pods.
+get-init-container-logs	scripts/08-logs	read	Print the logs of the init containers of a pod.
+get-issuers	scripts/38-certificates	read	List Issuers - certificate authorities that work in ONE namespace - with type and readiness.
+get-istio-certificates	scripts/20-istio	read	Show the certificates (the workload identity the proxy presents for mutual TLS) of one pod's sidecar proxy.
+get-istio-chart-versions	scripts/20-istio	local	List the chart versions that the Istio repository offers, newest first.
+get-istio-clusters	scripts/20-istio	read	Show the clusters (the destinations the proxy knows, with their TLS settings) of one pod's sidecar proxy.
+get-istio-components	scripts/20-istio	read	List the Istio workloads (control plane, gateways, CNI, ztunnel) with readiness and image.
+get-istio-crds	scripts/20-istio	read	List the Istio CustomResourceDefinitions with API group, served versions and age.
+get-istio-endpoints	scripts/20-istio	read	Show the endpoints (the pod addresses behind each destination, with health) of one pod's sidecar proxy.
+get-istio-errors	scripts/20-istio	read	Collect the signs of trouble in the mesh - unready components, warning events and known errors in the istiod log.
+get-istio-gateways	scripts/21-istio-routing	read	List Istio Gateways with pod selector, listeners, hosts and TLS Secret.
+get-istio-listeners	scripts/20-istio	read	Show the listeners (the ports the proxy accepts traffic on) of one pod's sidecar proxy.
+get-istio-proxies	scripts/20-istio	read	List the pods that have an Istio sidecar proxy, with the proxy image and pod state.
+get-istio-proxy-config	scripts/20-istio	read	Show the complete configuration of one pod's sidecar proxy (listeners, routes, clusters, endpoints, secrets) in one view.
+get-istio-proxy-logs	scripts/08-logs	read	Print the logs of the Istio sidecar (istio-proxy) of a pod.
+get-istio-proxy-status	scripts/20-istio	read	Show whether every proxy has received the latest configuration from istiod (SYNCED or STALE).
+get-istio-revisions	scripts/20-istio	read	List the installed Istio control plane revisions and the tags that point to them.
+get-istio-routes	scripts/20-istio	read	Show the HTTP routes (which host and path goes to which cluster) of one pod's sidecar proxy.
+get-istio-status	scripts/20-istio	read	Show a one-page health summary of the mesh - control plane, gateways, CRDs, injection and proxies.
+get-istio-version	scripts/20-istio	read	Show the Istio version of the control plane, the gateways and this computer's istioctl.
+get-jaeger-logs	scripts/08-logs	read	Print the logs of Jaeger.
+get-jaeger-status	scripts/37-tracing	read	Show the state of Jaeger - pods, Service ports and whether the mesh is configured to send traces to it.
+get-java-application-errors	scripts/30-java-deploy	read	Show only the error lines and stack traces in the logs of one application.
+get-java-application-logs	scripts/30-java-deploy	read	Show the logs of one application (all its pods), with passwords and tokens masked.
+get-java-application-status	scripts/30-java-deploy	read	Show whether one application is deployed and healthy - release, image, pods, restarts and recent problems.
+get-java-dependencies	scripts/29-java-build	local	List the libraries one application uses (the Maven dependency tree).
+get-java-logs	scripts/08-logs	read	Print the logs of one of the Java demonstration applications.
+get-jenkins-errors	scripts/48-optional-components	read	Collect signs of trouble in Jenkins (build server) - unready pods, blocked containers, restarts and warning events.
+get-jenkins-logs	scripts/08-logs	read	Print the logs of Jenkins.
+get-jenkins-status	scripts/48-optional-components	read	Show the state of Jenkins (build server) - Helm release, pods, images and Services.
+get-job-logs	scripts/08-logs	read	Print the logs of the pods that a Job started.
+get-jobs	scripts/06-deployments	read	List Jobs with completions, state and duration.
+get-kafka-status	scripts/48-optional-components	read	Show the state of the Kafka clusters that Strimzi manages - readiness, version, listeners and pods.
+get-keda-crds	scripts/32-keda	read	List the KEDA CustomResourceDefinitions with served versions and age.
+get-keda-errors	scripts/32-keda	read	Collect signs of trouble in KEDA - unready components, failing ScaledObjects, warning events and error lines in the operator log.
+get-keda-http-addon-errors	scripts/48-optional-components	read	Collect signs of trouble in the KEDA HTTP add-on - unready pods, blocked containers, restarts and warning events.
+get-keda-http-addon-logs	scripts/08-logs	read	Print the logs of the KEDA HTTP add-on.
+get-keda-http-addon-status	scripts/48-optional-components	read	Show the state of the KEDA HTTP add-on - Helm release, pods, images and Services.
+get-keda-logs	scripts/08-logs	read	Print the logs of the KEDA operator, metrics server or admission webhooks.
+get-keda-metrics	scripts/32-keda	read	Show what the autoscaler of one ScaledObject currently measures - metric, current value and target.
+get-keda-metrics-server	scripts/32-keda	read	Show the state of KEDA's metrics API server (it serves trigger values to the HPAs).
+get-keda-operator-status	scripts/32-keda	read	Show the state of the KEDA operator (it reads the triggers and creates the HPAs).
+get-keda-status	scripts/32-keda	read	Show a one-page health summary of KEDA - its three components, the external metrics API and the scaling rules.
+get-keda-version	scripts/32-keda	read	Show the KEDA version - the images that run and the pinned version of this toolkit.
+get-keda-webhook-status	scripts/32-keda	read	Show the state of KEDA's admission webhooks (they refuse invalid or conflicting ScaledObjects).
+get-keycloak-errors	scripts/24-keycloak	read	Collect signs of trouble in Keycloak - unready pods, restarts, warning events and known error patterns in the log.
+get-keycloak-events	scripts/25-keycloak-realms	read	List the latest stored sign-in events of a realm (logins, failed logins, token errors).
+get-keycloak-health	scripts/24-keycloak	read	Show Keycloak's readiness health check (including the database connection), asked inside the pod.
+get-keycloak-logs	scripts/08-logs	read	Print the logs of the Keycloak pods.
+get-keycloak-metrics	scripts/24-keycloak	read	Show Keycloak's Prometheus metrics, asked inside the pod (optionally only lines that match a pattern).
+get-keycloak-pods	scripts/24-keycloak	read	List the Keycloak pods with phase, readiness, restarts, node and age.
+get-keycloak-readiness	scripts/24-keycloak	read	Show whether Keycloak has finished starting (the startup health check), asked inside the pod.
+get-keycloak-service	scripts/24-keycloak	read	List the Keycloak Services with type, ports and the pod addresses behind them.
+get-keycloak-sessions	scripts/27-keycloak-users	read	List the active sign-in sessions of a user.
+get-keycloak-status	scripts/24-keycloak	read	Show a one-page status of Keycloak - workload, pods, version, addresses and health.
+get-keycloak-user	scripts/27-keycloak-users	read	Show one user - account state, groups and roles.
+get-keycloak-version	scripts/24-keycloak	read	Show the Keycloak version - the image of the workload and what the running server reports.
+get-keyvault-csi-provider-errors	scripts/48-optional-components	read	Collect signs of trouble in the Azure Key Vault provider for the Secrets Store CSI driver - unready pods, blocked containers, restarts and warning events.
+get-keyvault-csi-provider-logs	scripts/08-logs	read	Print the logs of the Azure Key Vault CSI provider.
+get-keyvault-csi-provider-status	scripts/48-optional-components	read	Show the state of the Azure Key Vault provider for the Secrets Store CSI driver - Helm release, pods, images and Services.
+get-kiali-login-token	scripts/36-kiali	change	Create a short-lived Kubernetes token for signing in to Kiali and save it to a private file (it is not shown).
+get-kiali-logs	scripts/08-logs	read	Print the logs of Kiali.
+get-kiali-status	scripts/36-kiali	read	Show the state of Kiali - pods, Service, sign-in method and the services it reads from.
+get-kind-cluster-status	scripts/18-kind	local	Check that a Kind cluster exists, its node containers run and its API server answers.
+get-kind-kubeconfig	scripts/18-kind	local	Save the kubeconfig of a Kind cluster to a private file (it contains an administrator key).
+get-kind-nodes	scripts/18-kind	local	List the node containers of a Kind cluster with image, status and published ports.
+get-loki-errors	scripts/48-optional-components	read	Collect signs of trouble in Grafana Loki (log storage) - unready pods, blocked containers, restarts and warning events.
+get-loki-logs	scripts/08-logs	read	Print the logs of Loki.
+get-loki-status	scripts/48-optional-components	read	Show the state of Grafana Loki (log storage) - Helm release, pods, images and Services.
+get-mtls-status	scripts/23-mtls	read	Show the mutual TLS situation of a namespace - the mode in force, exceptions, sidecar coverage and client-side TLS settings.
+get-namespace-errors	scripts/04-namespaces	read	Show the warning events and failing containers of one namespace.
+get-namespace-events	scripts/04-namespaces	read	List the events of one namespace, oldest first.
+get-namespace-logs	scripts/08-logs	read	Print recent logs of every pod in a namespace, each line prefixed with its pod.
+get-namespace-quota	scripts/04-namespaces	read	Show the ResourceQuotas of a namespace with limits and current use.
+get-namespace-resources	scripts/04-namespaces	read	List the workloads, services, configuration and storage objects in a namespace.
+get-namespace-status	scripts/04-namespaces	read	Summarise one namespace (phase, labels, workloads, pods by state and warnings).
+get-namespace-usage	scripts/04-namespaces	read	Show current CPU and memory use of the pods in a namespace.
+get-network-policies	scripts/11-networking	read	List NetworkPolicies with the pods they select and how many rules they have.
+get-network-summary	scripts/11-networking	read	Summarise the networking objects of a namespace or of the whole cluster.
+get-node-capacity	scripts/05-nodes	read	Show the capacity of nodes and how much of it pods may use.
+get-node-conditions	scripts/05-nodes	read	Show every condition of one node with reason, message and last change.
+get-node-cpu	scripts/05-nodes	read	List nodes sorted by current CPU use, highest first.
+get-node-details	scripts/05-nodes	read	Show identity, system software, capacity and addresses of one node.
+get-node-errors	scripts/05-nodes	read	Show unhealthy conditions and warning events of one node.
+get-node-events	scripts/05-nodes	read	List the events recorded for one node.
+get-node-labels	scripts/05-nodes	read	List the labels of one node.
+get-node-memory	scripts/05-nodes	read	List nodes sorted by current memory use, highest first.
+get-node-pods	scripts/05-nodes	read	List the pods that run on one node.
+get-node-pressure	scripts/05-nodes	read	Show whether nodes are short of memory, disk space or process IDs.
+get-node-status	scripts/05-nodes	read	Show whether nodes are Ready and schedulable, with their conditions.
+get-node-taints	scripts/05-nodes	read	List the taints of nodes (marks that keep ordinary pods away).
+get-node-usage	scripts/05-nodes	read	Show current CPU and memory use of nodes.
+get-node-versions	scripts/05-nodes	read	List the kubelet, container runtime, kernel and operating system versions of every node.
+get-nodes	scripts/05-nodes	read	List nodes with status, roles, version, address, CPU and memory.
+get-not-ready-nodes	scripts/05-nodes	read	List nodes that are not Ready or are cordoned.
+get-oauth2-proxy-status	scripts/31-sso	read	Show whether OAuth2 Proxy is installed and ready, and whether the mesh knows it as an external authorizer.
+get-oom-killed-pods	scripts/07-pods	read	List containers that were stopped because they used more memory than their limit (OOMKilled).
+get-openldap-errors	scripts/48-optional-components	read	Collect signs of trouble in OpenLDAP (directory server) - unready pods, blocked containers, restarts and warning events.
+get-openldap-logs	scripts/08-logs	read	Print the logs of OpenLDAP.
+get-openldap-status	scripts/48-optional-components	read	Show the state of OpenLDAP (directory server) - Helm release, pods, images and Services.
+get-opensearch-errors	scripts/48-optional-components	read	Collect signs of trouble in OpenSearch (search and log analytics) - unready pods, blocked containers, restarts and warning events.
+get-opensearch-logs	scripts/08-logs	read	Print the logs of OpenSearch.
+get-opensearch-status	scripts/48-optional-components	read	Show the state of OpenSearch (search and log analytics) - Helm release, pods, images and Services.
+get-opentelemetry-logs	scripts/08-logs	read	Print the logs of the OpenTelemetry Operator.
+get-opentelemetry-status	scripts/37-tracing	read	Show the state of the OpenTelemetry Operator and list the Instrumentation objects and the workloads that use them.
+get-optional-components	scripts/48-optional-components	read	Show which optional components this toolkit knows and which of them are installed in the cluster.
+get-peer-authentication	scripts/23-mtls	read	List PeerAuthentication policies with workload selector, mode and port-level exceptions.
+get-pending-pods	scripts/07-pods	read	List pods that are stuck in Pending (not scheduled or still starting).
+get-persistent-volume-claims	scripts/12-storage	read	List PersistentVolumeClaims with status, bound volume, size and storage class.
+get-persistent-volumes	scripts/12-storage	read	List PersistentVolumes with capacity, reclaim policy, status and the claim that uses them.
+get-pod-conditions	scripts/07-pods	read	Show the conditions of one pod (PodScheduled, Initialized, ContainersReady, Ready).
+get-pod-containers	scripts/07-pods	read	List the containers of pods with their image, readiness, restarts and state.
+get-pod-cpu	scripts/07-pods	read	List pods sorted by current CPU use, highest first.
+get-pod-details	scripts/07-pods	read	Show identity, ownership, scheduling and network details of one pod.
+get-pod-disruption-budgets	scripts/06-deployments	read	List PodDisruptionBudgets and how many pods may be disrupted right now.
+get-pod-errors	scripts/07-pods	read	List containers that are waiting or terminated with an error, with reason and message.
+get-pod-events	scripts/07-pods	read	List the events recorded for one pod, oldest first.
+get-pod-images	scripts/07-pods	read	List the container images (and resolved image IDs) that pods are running.
+get-pod-ip	scripts/07-pods	read	Show the pod IP and host IP of pods.
+get-pod-logs	scripts/08-logs	read	Print the logs of one pod.
+get-pod-memory	scripts/07-pods	read	List pods sorted by current memory use, highest first.
+get-pod-monitors	scripts/34-prometheus	read	List PodMonitors - the rules that tell Prometheus which pods to scrape.
+get-pod-node	scripts/07-pods	read	Show which node each pod is running on.
+get-pod-ports	scripts/07-pods	read	List the container ports that pods declare.
+get-pod-probes	scripts/07-pods	read	Show the startup, readiness and liveness probes of each container.
+get-pod-resource-usage	scripts/07-pods	read	Show current CPU and memory use of pods and their containers.
+get-pod-restarts	scripts/07-pods	read	List containers that have restarted, with the reason of the last termination.
+get-pod-security-context	scripts/07-pods	read	Show the security settings of a pod and its containers.
+get-pod-service-account	scripts/07-pods	read	Show the service account of pods and whether its token is mounted.
+get-pod-status	scripts/07-pods	read	Show the phase, conditions and container states of one pod.
+get-pod-volume-mounts	scripts/07-pods	read	List where each container mounts its volumes, and the kind of each volume.
+get-pod-yaml	scripts/07-pods	read	Print the live YAML of one pod.
+get-pods	scripts/07-pods	read	List pods with readiness, status, restarts, node and age.
+get-pods-without-limits	scripts/41-security	read	List containers that lack CPU or memory requests or a memory limit.
+get-pods-without-probes	scripts/41-security	read	List containers that have no readiness probe or no liveness probe.
+get-postgres-logs	scripts/08-logs	read	Print the logs of the PostgreSQL pods.
+get-postgresql-connections	scripts/28-postgresql	read	List the open client connections and compare their number with the server's limit.
+get-postgresql-errors	scripts/28-postgresql	read	Collect signs of trouble in PostgreSQL - unready pod, restarts, storage problems and error lines in the log.
+get-postgresql-logs	scripts/28-postgresql	read	Show the PostgreSQL server log, with the usual filters and with credentials masked.
+get-postgresql-pods	scripts/28-postgresql	read	List the PostgreSQL pods with phase, readiness, restarts, node and age.
+get-postgresql-service	scripts/28-postgresql	read	Show the PostgreSQL Service - address, port and the pod behind it.
+get-postgresql-status	scripts/28-postgresql	read	Show a one-page status of PostgreSQL - workload, pod, storage, version and whether it accepts connections.
+get-postgresql-storage	scripts/28-postgresql	read	Show the storage of PostgreSQL - volume claims, their size and state, and how large each database is.
+get-previous-logs	scripts/08-logs	read	Print the logs of the previous run of a container, from before it last restarted.
+get-privileged-pods	scripts/41-security	read	List containers that run in privileged mode (full access to the node).
+get-prometheus-alerts	scripts/34-prometheus	read	List the alerts that are pending or firing right now.
+get-prometheus-logs	scripts/08-logs	read	Print the logs of Prometheus.
+get-prometheus-metrics	scripts/34-prometheus	read	List the names of the metrics Prometheus knows, optionally only those that match a pattern.
+get-prometheus-pods	scripts/34-prometheus	read	List the pods of the monitoring stack with readiness, restarts and node.
+get-prometheus-rules	scripts/34-prometheus	read	List the alerting and recording rules that Prometheus has loaded, with state and health.
+get-prometheus-status	scripts/34-prometheus	read	Show a one-page health summary of Prometheus - pods, readiness, scrape targets and firing alerts.
+get-prometheus-targets	scripts/34-prometheus	read	List what Prometheus scrapes - every target with its health and last error.
+get-proxy-certificates	scripts/23-mtls	read	List the certificates of one pod's sidecar with identity, validity and days left.
+get-rabbitmq-logs	scripts/08-logs	read	Print the logs of the demonstration RabbitMQ.
+get-rabbitmq-status	scripts/48-optional-components	read	Show the state of the demonstration RabbitMQ - pod, image, Service and restarts.
+get-recent-errors	scripts/09-errors	read	Show what went wrong recently in a namespace (warning events, containers in error states, failed pods, restarts).
+get-redis-logs	scripts/08-logs	read	Print the logs of the demonstration Redis.
+get-redis-status	scripts/48-optional-components	read	Show the state of the demonstration Redis - pod, image, Service and restarts.
+get-replicasets	scripts/06-deployments	read	List ReplicaSets with desired, current and ready pods and the Deployment that owns them.
+get-request-authentication	scripts/22-istio-security	read	List RequestAuthentications with workload selector, issuer, audiences and key address.
+get-resource-metrics	scripts/33-autoscaling	read	Show the current CPU and memory use of the pods in a namespace (optionally per container).
+get-restart-history	scripts/09-errors	read	List containers that restarted, with the reason, exit code and time of the last termination.
+get-role-bindings	scripts/15-rbac	read	List RoleBindings with the role they grant and the users, groups and service accounts that receive it.
+get-roles	scripts/15-rbac	read	List Roles of a namespace, or show the rules of one Role.
+get-root-containers	scripts/41-security	read	List containers that are allowed to run as the root user.
+get-running-pods	scripts/07-pods	read	List pods whose phase is Running.
+get-scaled-jobs	scripts/32-keda	read	List ScaledJobs with their trigger types and limits.
+get-scaled-objects	scripts/32-keda	read	List ScaledObjects with target, limits, trigger types and their state (ready, active, fallback, paused).
+get-script-help	scripts/42-testing	local	Show the help of any script without knowing its folder.
+get-secret-keys	scripts/14-secrets	read	List the keys of one Secret with the size of each value in bytes (values are never shown).
+get-secret-metadata	scripts/14-secrets	read	Show the type, labels, owner and key names of one Secret (values are never shown).
+get-secrets	scripts/14-secrets	read	List Secrets with type, key names and age (values are never shown).
+get-service-accounts	scripts/15-rbac	read	List ServiceAccounts with their image pull secrets and token automount setting.
+get-service-dns	scripts/10-services	read	Show the DNS names under which a Service can be reached from inside the cluster.
+get-service-endpoints	scripts/10-services	read	List the pod addresses behind Services and whether each one is ready.
+get-service-entries	scripts/21-istio-routing	read	List ServiceEntries with hosts, ports, location and resolution.
+get-service-external-ip	scripts/10-services	read	List Services that are reachable from outside the cluster and their external addresses.
+get-service-logs	scripts/08-logs	read	Print the logs of the pods behind a Service.
+get-service-monitors	scripts/34-prometheus	read	List ServiceMonitors - the rules that tell Prometheus which Services to scrape.
+get-service-ports	scripts/10-services	read	List the ports of Services (name, port, target port, node port, protocol).
+get-service-selectors	scripts/10-services	read	Show which pod labels Services select, or list the pods one Service selects.
+get-service-status	scripts/10-services	read	Check that a Service exists, selects pods and has ready endpoints.
+get-services	scripts/10-services	read	List Services with type, addresses, ports and pod selector.
+get-spiffe-identity	scripts/23-mtls	read	Read the mesh identity (SPIFFE ID) of one pod from the certificate its sidecar actually holds.
+get-statefulsets	scripts/06-deployments	read	List StatefulSets with ready replicas, service name and age.
+get-storage-classes	scripts/12-storage	read	List StorageClasses with provisioner, reclaim policy and which one is the default.
+get-strimzi-errors	scripts/48-optional-components	read	Collect signs of trouble in the Strimzi operator for Apache Kafka - unready pods, blocked containers, restarts and warning events.
+get-strimzi-logs	scripts/08-logs	read	Print the logs of the Strimzi operator.
+get-strimzi-status	scripts/48-optional-components	read	Show the state of the Strimzi operator for Apache Kafka - Helm release, pods, images and Services.
+get-tempo-errors	scripts/48-optional-components	read	Collect signs of trouble in Grafana Tempo (trace storage) - unready pods, blocked containers, restarts and warning events.
+get-tempo-logs	scripts/08-logs	read	Print the logs of Tempo.
+get-tempo-status	scripts/48-optional-components	read	Show the state of Grafana Tempo (trace storage) - Helm release, pods, images and Services.
+get-terminating-pods	scripts/07-pods	read	List pods that are being deleted and have not finished terminating.
+get-termination-reasons	scripts/09-errors	read	List why containers stopped (reason, exit code, signal and message), for current and previous terminations.
+get-tool-versions	scripts/00-prerequisites	local	List every tool the toolkit can use, with installed version, minimum version and status.
+get-trigger-authentication	scripts/32-keda	read	List TriggerAuthentications with the Secrets or identity they use (never the values).
+get-unbound-volumes	scripts/12-storage	read	List PersistentVolumeClaims and PersistentVolumes that are not Bound (Pending, Lost, Available, Released, Failed).
+get-unhealthy-pods	scripts/07-pods	read	List pods that are not healthy (not Running or Succeeded, or Running but not Ready).
+get-unrestricted-capabilities	scripts/41-security	read	List containers that add Linux capabilities, keep the default set, or allow privilege escalation.
+get-version-matrix	scripts/47-airgap	local	Show the pinned version of every component the toolkit installs or uses.
+get-virtual-services	scripts/21-istio-routing	read	List VirtualServices with hosts, gateways, destinations (with weights) and timeouts.
+get-volume-snapshots	scripts/12-storage	read	List VolumeSnapshots, after checking that the cluster supports snapshots.
+get-warning-events	scripts/09-errors	read	List Warning events, newest last, optionally only those of the last minutes or hours.
+get-workload-identity	scripts/23-mtls	read	List the pods of a namespace with their service account and the mesh identity (SPIFFE ID) that follows from it.
+grant-postgresql-permissions	scripts/28-postgresql	change	Give a user full rights on one database (connect, create objects in the public schema).
+import-grafana-dashboard	scripts/35-grafana	change	Load a dashboard (a JSON file exported from Grafana) into Grafana through a labelled ConfigMap.
+import-image-archives	scripts/47-airgap	local	Load image archives (.tar files) into this computer's Docker - the first step inside the restricted network.
+import-keycloak-realm	scripts/25-keycloak-realms	change	Import clients, roles, groups and users from a JSON file into an existing realm (partial import).
+initialize-config	scripts/01-configuration	local	Create your own profile files (config/NAME.env) from the examples.
+inspect-docker-image	scripts/17-docker	local	Show the main facts of a local image (id, digests, architecture, size, user, ports, entrypoint).
+install-argocd	scripts/48-optional-components	change	Install Argo CD (GitOps deployment) with its official Helm chart, pinned in config/versions.yaml.
+install-cert-manager	scripts/38-certificates	change	Install cert-manager with its official Helm chart (including its CRDs).
+install-external-secrets	scripts/48-optional-components	change	Install the External Secrets Operator with its official Helm chart, pinned in config/versions.yaml.
+install-gateway-api-crds	scripts/48-optional-components	change	Install the Kubernetes Gateway API CRDs (the standard channel) in the version that matches the pinned Istio.
+install-gateway-config	scripts/21-istio-routing	change	Install the shared Gateway (hosts, HTTPS with the TLS Secret, HTTP to HTTPS redirect) with the toolkit's Helm chart.
+install-grafana	scripts/35-grafana	change	Install a standalone Grafana (only for clusters that do not already have the one from the monitoring stack).
+install-helm-chart	scripts/16-helm	change	Install a chart as a release (or upgrade it when it already exists), pinned and with a wait.
+install-istio-base	scripts/20-istio	change	Stage 1 of the Istio installation: install the base chart (CRDs and cluster-wide resources).
+install-istio-gateway	scripts/20-istio	change	Stage 3 of the Istio installation: install the ingress gateway (the front door of the mesh).
+install-istio-routing	scripts/21-istio-routing	change	Install the routes of the demonstration applications (one VirtualService per host) with the toolkit's Helm chart.
+install-istio-security	scripts/22-istio-security	change	Install the demonstration's security policies with the toolkit's Helm chart, one stage at a time.
+install-istiod	scripts/20-istio	change	Stage 2 of the Istio installation: install the control plane (istiod).
+install-jaeger	scripts/37-tracing	change	Install Jaeger (version 2, all-in-one, traces kept in memory) for the tracing demonstration.
+install-jenkins	scripts/48-optional-components	change	Install Jenkins (build server) with its official Helm chart, pinned in config/versions.yaml.
+install-kafka	scripts/48-optional-components	change	Create a single-node Kafka cluster with the Strimzi operator (the official Strimzi example, sized for a demonstration).
+install-keda	scripts/32-keda	change	Install KEDA with its official Helm chart (operator, metrics API server, admission webhooks).
+install-keda-http-addon	scripts/48-optional-components	change	Install the KEDA HTTP add-on with its official Helm chart, pinned in config/versions.yaml.
+install-keda-scaling	scripts/32-keda	change	Install the demonstration's scaling rules (ScaledObjects for the Java applications) with the toolkit's Helm chart.
+install-keycloak	scripts/24-keycloak	change	Install Keycloak with the toolkit's Helm chart (or upgrade it when it is already installed).
+install-keycloak-realm	scripts/25-keycloak-realms	change	Install the demonstration realm (roles, groups, clients, users, mappers) with the toolkit's Helm chart.
+install-keyvault-csi-provider	scripts/48-optional-components	change	Install the Azure Key Vault provider for the Secrets Store CSI driver with its official Helm chart, pinned in config/versions.yaml.
+install-kiali	scripts/36-kiali	change	Install the Kiali server with its official Helm chart (read-only, token sign-in, not exposed).
+install-local-tool	scripts/00-prerequisites	local	Show the official installation commands for a tool, or run the package manager after you confirm.
+install-loki	scripts/48-optional-components	change	Install Grafana Loki (log storage) with its official Helm chart, pinned in config/versions.yaml.
+install-metrics-server	scripts/33-autoscaling	change	Install Metrics Server, the source of CPU and memory numbers for 'kubectl top' and for CPU or memory based autoscaling.
+install-monitoring-config	scripts/34-prometheus	change	Install the toolkit's monitoring rules - scrape configuration for Istio, Java, KEDA and Keycloak, alert rules and Grafana dashboards.
+install-oauth2-proxy	scripts/31-sso	change	Install OAuth2 Proxy, the sign-in helper for the gateway (Option B), wired to the Keycloak realm.
+install-offline-components	scripts/47-airgap	local	Check that everything is ready for an offline installation, then show the installation commands in order (the normal install scripts do the work).
+install-openldap	scripts/48-optional-components	change	Install OpenLDAP (directory server) with its official Helm chart, pinned in config/versions.yaml.
+install-opensearch	scripts/48-optional-components	change	Install OpenSearch (search and log analytics) with its official Helm chart, pinned in config/versions.yaml.
+install-opentelemetry	scripts/37-tracing	change	Install the OpenTelemetry Operator, which can add the OpenTelemetry Java agent to pods without changing their image.
+install-postgresql	scripts/28-postgresql	change	Install PostgreSQL with the toolkit's Helm chart (or upgrade it when it is already installed).
+install-prometheus	scripts/34-prometheus	change	Install the Prometheus monitoring stack (Prometheus Operator, Prometheus, Alertmanager, kube-state-metrics, node exporter and Grafana) with the kube-prometheus-stack chart.
+install-rabbitmq	scripts/48-optional-components	change	Install a small RabbitMQ (one pod, management plugin, no persistent storage) for the event-driven autoscaling demonstration.
+install-redis	scripts/48-optional-components	change	Install a small Redis (one pod, password required, no persistence) for demonstrations.
+install-strimzi	scripts/48-optional-components	change	Install the Strimzi operator for Apache Kafka with its official Helm chart, pinned in config/versions.yaml.
+install-tempo	scripts/48-optional-components	change	Install Grafana Tempo (trace storage) with its official Helm chart, pinned in config/versions.yaml.
+label-namespace	scripts/04-namespaces	change	Add or change labels on a namespace.
+label-node	scripts/05-nodes	change	Add or change labels on a node.
+lint-helm-chart	scripts/16-helm	local	Check a local chart for mistakes (helm lint), optionally with values files.
+list-acr-registries	scripts/19-azure-aks	local	List the Azure Container Registries of the subscription.
+list-acr-repositories	scripts/19-azure-aks	local	List the image repositories of an Azure Container Registry.
+list-acr-tags	scripts/19-azure-aks	local	List the tags of one image repository in an Azure Container Registry, newest first.
+list-aks-clusters	scripts/19-azure-aks	local	List the AKS clusters of the subscription or of one resource group.
+list-azure-resource-groups	scripts/19-azure-aks	local	List the resource groups of the subscription.
+list-azure-subscriptions	scripts/19-azure-aks	local	List the Azure subscriptions your account can use and which one is active.
+list-clusters	scripts/03-contexts	local	List the clusters defined in the kubeconfig with their API server addresses.
+list-config-profiles	scripts/01-configuration	local	List the configuration profiles and show which one is active.
+list-contexts	scripts/03-contexts	local	List every context in the kubeconfig and mark the current one.
+list-grafana-dashboards	scripts/35-grafana	read	List the dashboards that are provided to Grafana through ConfigMaps, with their folder.
+list-helm-releases	scripts/16-helm	read	List Helm releases with status, chart and app version, including failed and pending ones.
+list-helm-repositories	scripts/16-helm	local	List the chart repositories configured on this computer.
+list-keycloak-clients	scripts/26-keycloak-clients	read	List the clients of a realm with the sign-in flows they may use.
+list-keycloak-groups	scripts/25-keycloak-realms	read	List the groups of a realm.
+list-keycloak-realms	scripts/25-keycloak-realms	read	List the realms of this Keycloak with their state and display name.
+list-keycloak-roles	scripts/25-keycloak-realms	read	List the realm roles.
+list-keycloak-users	scripts/27-keycloak-users	read	List the users of a realm.
+list-kind-clusters	scripts/18-kind	local	List the Kind clusters on this computer.
+list-namespaces	scripts/04-namespaces	read	List namespaces with status, Istio injection label, Pod Security level and age.
+list-postgresql-databases	scripts/28-postgresql	read	List the databases with owner and size.
+list-required-charts	scripts/47-airgap	local	List the Helm charts (name, version, repository) that an installation needs.
+list-required-images	scripts/47-airgap	local	List the container images an installation needs - the pinned ones and, with --chart-dir, the images inside downloaded charts.
+list-required-tools	scripts/47-airgap	local	List the command-line tools and versions that must be available inside the restricted network.
+list-scripts	scripts/42-testing	local	List the scripts of the toolkit with their purpose - all of them or one category.
+load-docker-image	scripts/17-docker	local	Read images from a tar archive into the local Docker image list.
+load-image-archive-into-kind	scripts/18-kind	local	Load images from a tar archive into the nodes of a Kind cluster.
+load-image-into-kind	scripts/18-kind	local	Copy a local Docker image straight into the nodes of a Kind cluster (no registry needed).
+load-java-image-kind	scripts/29-java-build	local	Copy the container image of one application into the nodes of a Kind cluster (no registry needed).
+login-acr	scripts/19-azure-aks	local	Sign Docker in to an Azure Container Registry with your Azure CLI identity.
+logout-keycloak-user	scripts/27-keycloak-users	change	End every session of a user (single sign-out by an administrator).
+mirror-container-images	scripts/47-airgap	local	Copy every pinned container image into the internal registry (pull, tag, push).
+mirror-helm-charts	scripts/47-airgap	local	Push downloaded chart archives to an internal OCI registry.
+package-helm-chart	scripts/16-helm	local	Package a local chart folder into a versioned .tgz file.
+package-java-project	scripts/29-java-build	local	Build the runnable jar of one application (target/NAME.jar).
+pause-deployment	scripts/06-deployments	change	Pause rollouts of a Deployment so that several changes can be made before pods are replaced.
+pause-scaled-object	scripts/32-keda	change	Pause a ScaledObject: KEDA stops scaling and (optionally) holds a fixed number of replicas.
+port-forward-grafana	scripts/35-grafana	local	Forward a local port to Grafana (for your eyes only) and say how to sign in.
+port-forward-ingress-gateway	scripts/20-istio	local	Forward local ports to the ingress gateway so that the demo host names work on a computer without a load balancer.
+port-forward-jaeger	scripts/37-tracing	local	Forward a local port to the Jaeger user interface (for your eyes only).
+port-forward-keycloak	scripts/24-keycloak	local	Forward a local port to Keycloak's HTTP port for a quick look without the gateway (not for signing in).
+port-forward-kiali	scripts/36-kiali	local	Forward a local port to the Kiali console (for your eyes only).
+port-forward-pod	scripts/07-pods	read	Open a temporary tunnel from a local port to a port of one pod.
+port-forward-postgresql	scripts/28-postgresql	local	Forward a local port to PostgreSQL for a database tool on this computer (debugging only).
+port-forward-prometheus	scripts/34-prometheus	local	Forward a local port to the Prometheus user interface (for your eyes only).
+port-forward-service	scripts/10-services	read	Open a temporary tunnel from a local port to a port of a Service.
+pull-docker-image	scripts/17-docker	local	Download an image with a fixed tag or digest from its registry.
+push-acr-image	scripts/19-azure-aks	local	Push a locally built image to an Azure Container Registry (signs Docker in first).
+push-docker-image	scripts/17-docker	local	Upload a local image to its registry.
+push-java-docker-image	scripts/29-java-build	local	Push the container image of one application to its registry.
+query-prometheus	scripts/34-prometheus	read	Run a PromQL query and show the current result - one row per series.
+query-prometheus-range	scripts/34-prometheus	read	Run a PromQL query over a period and show the values over time.
+remove-helm-repository	scripts/16-helm	local	Remove a chart repository from this computer.
+remove-namespace-label	scripts/04-namespaces	change	Remove a label from a namespace.
+remove-node-label	scripts/05-nodes	change	Remove a label from a node.
+remove-node-taint	scripts/05-nodes	change	Remove a taint from a node.
+renew-certificate	scripts/38-certificates	change	Ask cert-manager to issue a Certificate again now, without waiting for its renewal time.
+reset-keycloak-password	scripts/27-keycloak-users	change	Set a new password for a user (from a protected file, a Kubernetes Secret or a hidden prompt).
+restart-daemonset	scripts/06-deployments	change	Restart every pod of a DaemonSet one after another (rolling restart).
+restart-deployment	scripts/06-deployments	change	Restart every pod of a Deployment one after another (rolling restart).
+restart-injected-deployment	scripts/20-istio	change	Restart the Deployments of a namespace (or one of them) so that their pods are created again with a sidecar.
+restart-java-application	scripts/30-java-deploy	change	Restart the pods of one application one after the other (for example after a Secret changed).
+restart-keycloak	scripts/24-keycloak	change	Restart the Keycloak pods one after another (a rolling restart).
+restart-statefulset	scripts/06-deployments	change	Restart every pod of a StatefulSet one after another (rolling restart).
+restore-application	scripts/40-restore	change	Restore one application from a backup made by backup-application.
+restore-configmaps	scripts/40-restore	change	Restore only the ConfigMaps of a backup.
+restore-deployment	scripts/40-restore	change	Restore only the Deployments of a backup.
+restore-helm-release	scripts/40-restore	change	Reinstall a Helm release from a backup - the saved chart version and values, with a chart you name.
+restore-istio-configuration	scripts/40-restore	change	Restore only the Istio configuration of a backup (gateways, routes, destination rules, security policies).
+restore-keda-configuration	scripts/40-restore	change	Restore only the KEDA configuration of a backup (ScaledObjects, ScaledJobs, TriggerAuthentications).
+restore-keycloak	scripts/24-keycloak	destroy	Restore Keycloak's database from a dump made by backup-keycloak, then restart Keycloak.
+restore-keycloak-database	scripts/40-restore	destroy	Replace Keycloak's database with a dump made by backup-keycloak-database, then restart Keycloak.
+restore-keycloak-realm	scripts/40-restore	change	Bring realm objects (clients, roles, groups, optionally users) from an export file back into an existing realm.
+restore-namespace	scripts/40-restore	change	Restore everything in a backup folder into a namespace, in a safe order, after checking for conflicts.
+restore-postgresql	scripts/28-postgresql	destroy	Restore one database from a backup file made by backup-postgresql (existing content is replaced).
+restore-rbac	scripts/40-restore	change	Restore only the access rules of a backup (ServiceAccounts, Roles, RoleBindings, saved ClusterRoles).
+restore-secrets	scripts/40-restore	change	Restore the Secrets of a backup from its encrypted file (asks for the passphrase without showing it).
+restore-service	scripts/40-restore	change	Restore only the Services of a backup.
+restore-volume-snapshot	scripts/12-storage	change	Create a NEW PersistentVolumeClaim from a VolumeSnapshot (the original claim is not touched).
+resume-cronjob	scripts/06-deployments	change	Let a suspended CronJob start runs again on its schedule.
+resume-deployment	scripts/06-deployments	change	Resume rollouts of a paused Deployment.
+resume-scaled-object	scripts/32-keda	change	Resume a paused ScaledObject: KEDA scales again from the triggers.
+rewrite-image-references	scripts/47-airgap	local	Write the settings that make the toolkit use mirrored images - a table from public name to internal name and a profile snippet.
+rollback-deployment	scripts/06-deployments	change	Return a Deployment to its previous revision (or to a chosen one).
+rollback-helm-release	scripts/16-helm	change	Return a release to its previous revision (or to a chosen one).
+rollback-java-application	scripts/30-java-deploy	change	Return one application to an earlier Helm revision (by default the previous one).
+rotate-certificate	scripts/38-certificates	change	Replace a Certificate AND its private key now - sets the key rotation policy to Always, then asks cert-manager to issue again.
+rotate-keycloak-client-secret	scripts/26-keycloak-clients	change	Replace a client's secret with a new random value - in the Kubernetes Secrets and in Keycloak together.
+rotate-postgresql-password	scripts/28-postgresql	change	Give the application database user a new random password - in both Kubernetes Secrets and in PostgreSQL itself.
+rotate-secret	scripts/14-secrets	change	Replace the value of one key of a Secret with a new value from a file, a hidden prompt or a random generator.
+run-all-tests	scripts/42-testing	read	Run the test suites in order - always the ones without a cluster, and with --with-cluster also the ones for an installed demonstration.
+run-basic-demo	scripts/46-demos	change	Run the smallest demonstration - check the cluster, create the namespace and deploy the public home page.
+run-complete-demo	scripts/46-demos	change	Run the complete demonstration in 36 steps - cluster checks, PostgreSQL, Istio, Keycloak, the Java applications, security, and optionally mutual TLS, KEDA and monitoring.
+run-cronjob	scripts/06-deployments	change	Start a Job right now from the template of a CronJob.
+run-cross-platform-tests	scripts/42-testing	local	Check that every script prints complete help without a cluster and that the Bash and PowerShell versions agree.
+run-helm-tests	scripts/42-testing	local	Check every Helm chart of the toolkit - lint, rendering with default and example values, unit tests, schema validation - without a cluster.
+run-integration-tests	scripts/42-testing	read	Test an installed demonstration from the outside in - cluster, DNS, workloads, routing configuration, the applications - reading only.
+run-istio-demo	scripts/46-demos	change	Install the service mesh with a gateway and an HTTPS route to the home page (or reuse an existing Istio).
+run-java-application	scripts/29-java-build	local	Start one application on this computer from its built jar (stop it with Ctrl+C).
+run-java-tests	scripts/42-testing	local	Run the tests of the Java applications - JUnit, Spring Security, mock JWT, role and certificate tests - with the Maven Wrapper.
+run-keda-demo	scripts/46-demos	change	Install KEDA (or reuse it) and set up two autoscaling demonstrations - an event-driven one with a RabbitMQ queue that scales from zero, and one for java-api-server.
+run-keda-tests	scripts/42-testing	read	Test event-driven autoscaling - KEDA is installed, its metrics API answers, the scaler of a Deployment is ready and nothing competes with it.
+run-keycloak-demo	scripts/46-demos	change	Install PostgreSQL and Keycloak and configure the demonstration realm with its roles, groups, clients and users (or reuse what is there).
+run-monitoring-demo	scripts/46-demos	change	Install Prometheus and Grafana with the demonstration dashboards and alerts (or reuse an existing Prometheus).
+run-mtls-demo	scripts/46-demos	change	Switch on mutual TLS in the mesh step by step and deploy the two Java applications that do mutual TLS themselves.
+run-mtls-tests	scripts/42-testing	read	Test mutual TLS - in the mesh (sidecars) and in the Java applications (their own certificates).
+run-security-tests	scripts/42-testing	read	Test the security of an installed demonstration - namespace hardening, policies, token checks at the mesh and at the API.
+run-sso-demo	scripts/46-demos	change	Build and deploy the Java applications with single sign-on and test the sign-in (needs Keycloak; run-keycloak-demo provides it).
+run-sso-tests	scripts/42-testing	read	Test sign-in from end to end - discovery, issuer, keys, public page, protected page, login, single sign-on, logout, session end, API tokens, service accounts.
+run-unit-tests	scripts/42-testing	local	Check the toolkit's own files - syntax, ShellCheck, PSScriptAnalyzer, library tests with mocked kubectl, helm, docker and az - without a cluster.
+save-docker-image	scripts/17-docker	local	Write one or more local images to a tar archive (for transfer to a computer without internet).
+scale-deployment	scripts/06-deployments	change	Set the number of replicas of a Deployment.
+scale-keycloak	scripts/24-keycloak	change	Change the number of Keycloak pods.
+search-helm-chart	scripts/16-helm	local	Search the configured repositories (or Artifact Hub) for a chart.
+search-logs	scripts/08-logs	read	Search the logs of a pod, of pods matching a label selector, or of a whole namespace.
+search-scripts	scripts/42-testing	local	Find scripts by words in their name or purpose.
+select-config-profile	scripts/01-configuration	local	Remember a profile as the default for later commands on this computer.
+set-azure-subscription	scripts/19-azure-aks	local	Make another subscription the active one for the Azure CLI on this computer.
+set-namespace-limit-range	scripts/04-namespaces	change	Create or update a LimitRange that gives containers default CPU and memory requests and limits.
+set-namespace-quota	scripts/04-namespaces	change	Create or update a ResourceQuota that caps what a namespace may use.
+start-load-test	scripts/33-autoscaling	change	Start a bounded, rate-limited load test as a Kubernetes Job that ends by itself.
+stop-load-test	scripts/33-autoscaling	change	Stop a running load test at once - delete the load test Job and tell a foreground traffic generator to end.
+summarize-errors	scripts/09-errors	read	Count the well-known problems found in events and container states, or list every problem the toolkit can recognise.
+suspend-cronjob	scripts/06-deployments	change	Stop a CronJob from starting new runs, without deleting it.
+switch-context	scripts/03-contexts	local	Change the current context of your kubeconfig.
+switch-namespace	scripts/04-namespaces	local	Change the default namespace of a kubeconfig context.
+sync-keycloak-client-secret	scripts/26-keycloak-clients	change	Tell Keycloak the client secret that is stored in the Kubernetes Secret (repair a mismatch without creating a new value).
+tag-docker-image	scripts/17-docker	local	Give an existing local image an additional name (for example the name of your registry).
+taint-node	scripts/05-nodes	change	Add a taint to a node so that only pods that tolerate it are scheduled there.
+template-helm-chart	scripts/16-helm	local	Render a chart to plain Kubernetes manifests on this computer, without installing anything.
+test-api-authentication	scripts/31-sso	read	Test that the API tells callers apart - no token, a forged token, an outdated token and a real token.
+test-api-authorization	scripts/31-sso	read	Test that the API gives one user exactly the rights of the user's roles - reading, stock, and administration data.
+test-authorization-policy	scripts/22-istio-security	read	Send one request from a test pod to a Service and compare the HTTP status with what the policies should produce.
+test-client-credentials	scripts/31-sso	read	Test the sign-in of a program (OAuth 2.0 Client Credentials) from token request to a successful API call.
+test-expired-certificate	scripts/23-mtls	read	Negative test for Java mTLS: connect to a server with an EXPIRED client certificate from the trusted certificate authority and expect to be refused.
+test-gateway-route	scripts/21-istio-routing	read	Send one HTTPS request through the ingress gateway for a host and path, and report the answer.
+test-helm-release	scripts/16-helm	change	Run the test hooks of a release (the pods in the chart's tests folder).
+test-invalid-certificate	scripts/23-mtls	read	Negative test for Java mTLS: connect to a server with a client certificate from an UNTRUSTED certificate authority and expect to be refused.
+test-java-api	scripts/30-java-deploy	read	Test java-api-server from inside the cluster - public greeting, refusal without a token and (optionally) calls with a real token.
+test-java-mtls	scripts/30-java-deploy	read	Run the mutual TLS demonstrations of java-mtls-client against java-mtls-server - one call that must work and three that must be refused.
+test-java-project	scripts/29-java-build	local	Run the automated tests (JUnit) of one application.
+test-jwt-authentication	scripts/22-istio-security	read	Test token checking on a Service with three requests - no token, a forged token and (optionally) a real token.
+test-mtls-rejection	scripts/23-mtls	read	Negative test: a plain-text caller OUTSIDE the mesh must be refused by a STRICT workload.
+test-mtls-success	scripts/23-mtls	read	Positive test: a caller INSIDE the mesh reaches a Service (the connection that must work).
+test-oidc-login	scripts/31-sso	read	Sign one demonstration user in like a browser does and check the tokens Keycloak returns.
+test-protected-page	scripts/31-sso	read	Test that a protected page is not shown without sign-in - the visitor is redirected to the sign-in instead.
+test-public-home	scripts/31-sso	read	Test that the public home page and its assets need no sign-in, and that nothing else is served there.
+test-role-access	scripts/31-sso	read	Test the whole role table - sign in as admin, developer, user1 and viewer and compare what each may read with the design.
+test-service-account-access	scripts/31-sso	read	Test what a program may and may not do - the service account reads products, but neither stock nor administration data.
+test-session-expiration	scripts/31-sso	read	Show every clock of a sign-in (session and token lifetimes) and check that they are sensible and that old tokens are refused.
+test-sso-login	scripts/31-sso	read	Test the whole sign-in journey - public page, redirect to Keycloak, sign-in, and a call to the API with the user's token.
+test-sso-logout	scripts/31-sso	read	Test that a logout really ends the Keycloak session - afterwards the refresh token is refused.
+uncordon-node	scripts/05-nodes	change	Mark a node schedulable again after maintenance.
+uninstall-argocd	scripts/48-optional-components	destroy	Remove Argo CD (GitOps deployment) (its Helm release). CRDs and persistent volumes are kept.
+uninstall-cert-manager	scripts/38-certificates	destroy	Remove cert-manager. Issued certificates keep working until they expire, but nothing renews them any more.
+uninstall-external-secrets	scripts/48-optional-components	destroy	Remove the External Secrets Operator (its Helm release). CRDs and persistent volumes are kept.
+uninstall-gateway-config	scripts/21-istio-routing	destroy	Remove the shared Gateway release (the gateway pods and the TLS Secret are kept).
+uninstall-grafana	scripts/35-grafana	destroy	Remove the standalone Grafana (dashboards and data sources kept in ConfigMaps stay).
+uninstall-helm-release	scripts/16-helm	destroy	Remove a release and the objects it installed, after confirmation.
+uninstall-istio-base	scripts/20-istio	destroy	Remove the Istio base release. The CRDs (and with them all Istio resources) are kept unless --delete-crds is given.
+uninstall-istio-gateway	scripts/20-istio	destroy	Remove the ingress gateway release (the Gateway resources and routes are kept).
+uninstall-istio-routing	scripts/21-istio-routing	destroy	Remove the route release of the demonstration applications.
+uninstall-istio-security	scripts/22-istio-security	destroy	Remove the demonstration's security policy release (workloads then accept every caller again).
+uninstall-istiod	scripts/20-istio	destroy	Remove the Istio control plane release (running sidecars keep their last configuration).
+uninstall-jaeger	scripts/37-tracing	destroy	Remove Jaeger (all stored traces are lost).
+uninstall-jenkins	scripts/48-optional-components	destroy	Remove Jenkins (build server) (its Helm release). CRDs and persistent volumes are kept.
+uninstall-kafka	scripts/48-optional-components	destroy	Delete the demonstration Kafka cluster (its volume claim, and with it the data, is kept unless you delete it).
+uninstall-keda	scripts/32-keda	destroy	Remove KEDA. ScaledObjects stop working and their HPAs disappear; workloads keep their current replica count.
+uninstall-keda-http-addon	scripts/48-optional-components	destroy	Remove the KEDA HTTP add-on (its Helm release). CRDs and persistent volumes are kept.
+uninstall-keda-scaling	scripts/32-keda	destroy	Remove the demonstration's scaling rules (the workloads keep their current replica count).
+uninstall-keycloak	scripts/24-keycloak	destroy	Remove the Keycloak release. The database, its data and the Secrets are kept.
+uninstall-keycloak-realm	scripts/25-keycloak-realms	destroy	Remove the realm configuration release. The realm itself, its users and clients stay in Keycloak.
+uninstall-keyvault-csi-provider	scripts/48-optional-components	destroy	Remove the Azure Key Vault provider for the Secrets Store CSI driver (its Helm release). CRDs and persistent volumes are kept.
+uninstall-kiali	scripts/36-kiali	destroy	Remove the Kiali server (nothing in the mesh depends on it).
+uninstall-loki	scripts/48-optional-components	destroy	Remove Grafana Loki (log storage) (its Helm release). CRDs and persistent volumes are kept.
+uninstall-monitoring-config	scripts/34-prometheus	destroy	Remove the toolkit's monitoring rules (scrape configuration, alert rules and dashboards).
+uninstall-openldap	scripts/48-optional-components	destroy	Remove OpenLDAP (directory server) (its Helm release). CRDs and persistent volumes are kept.
+uninstall-opensearch	scripts/48-optional-components	destroy	Remove OpenSearch (search and log analytics) (its Helm release). CRDs and persistent volumes are kept.
+uninstall-opentelemetry	scripts/37-tracing	destroy	Remove the OpenTelemetry Operator (pods keep an already injected agent until they restart).
+uninstall-postgresql	scripts/28-postgresql	destroy	Remove the PostgreSQL release. The data volume is kept unless --delete-data is given.
+uninstall-prometheus	scripts/34-prometheus	destroy	Remove the Prometheus monitoring stack (its stored metrics are lost; the CRDs and your monitors stay).
+uninstall-rabbitmq	scripts/48-optional-components	destroy	Remove the demonstration RabbitMQ and its Secrets (all queued messages are lost).
+uninstall-redis	scripts/48-optional-components	destroy	Remove the demonstration Redis and its Secret (all cached data is lost).
+uninstall-strimzi	scripts/48-optional-components	destroy	Remove the Strimzi operator for Apache Kafka (its Helm release). CRDs and persistent volumes are kept.
+uninstall-tempo	scripts/48-optional-components	destroy	Remove Grafana Tempo (trace storage) (its Helm release). CRDs and persistent volumes are kept.
+update-configmap	scripts/13-configmaps	change	Set or remove individual keys of an existing ConfigMap without touching the other keys.
+update-deployment-image	scripts/06-deployments	change	Change the image of one container of a Deployment and start a rolling update.
+update-helm-repositories	scripts/16-helm	local	Download the newest chart lists of the configured repositories.
+update-hpa	scripts/33-autoscaling	change	Change the replica limits of a HorizontalPodAutoscaler.
+update-keycloak-client	scripts/26-keycloak-clients	change	Change simple settings of a client, given as NAME=VALUE pairs.
+update-keycloak-realm	scripts/25-keycloak-realms	change	Change settings of a realm, given as NAME=VALUE pairs.
+update-scaled-object	scripts/32-keda	change	Change the limits and timing of a ScaledObject (replica limits, polling interval, cooldown).
+update-service	scripts/10-services	change	Change the type, pod selector, labels or annotations of a Service.
+upgrade-argocd	scripts/48-optional-components	change	Upgrade Argo CD (GitOps deployment) to the pinned (or given) chart version.
+upgrade-external-secrets	scripts/48-optional-components	change	Upgrade the External Secrets Operator to the pinned (or given) chart version.
+upgrade-helm-chart	scripts/16-helm	change	Upgrade an existing release to a new chart version or new values, pinned and with a wait.
+upgrade-istio-base	scripts/20-istio	change	Upgrade the Istio base chart (CRDs) release to the pinned (or given) chart version.
+upgrade-istio-gateway	scripts/20-istio	change	Upgrade the Istio ingress gateway release to the pinned (or given) chart version.
+upgrade-istiod	scripts/20-istio	change	Upgrade the Istio control plane release to the pinned (or given) chart version.
+upgrade-java-application	scripts/30-java-deploy	change	Change the image tag (or the number of pods) of a deployed application and keep all its other settings.
+upgrade-jenkins	scripts/48-optional-components	change	Upgrade Jenkins (build server) to the pinned (or given) chart version.
+upgrade-keda	scripts/32-keda	change	Upgrade KEDA to the pinned (or given) chart version.
+upgrade-keda-http-addon	scripts/48-optional-components	change	Upgrade the KEDA HTTP add-on to the pinned (or given) chart version.
+upgrade-keycloak	scripts/24-keycloak	change	Upgrade Keycloak to the pinned (or given) chart and image version, keeping the settings in use.
+upgrade-keycloak-realm	scripts/25-keycloak-realms	change	Run the realm configuration again after changing its values (adds what is missing, updates managed clients).
+upgrade-keyvault-csi-provider	scripts/48-optional-components	change	Upgrade the Azure Key Vault provider for the Secrets Store CSI driver to the pinned (or given) chart version.
+upgrade-loki	scripts/48-optional-components	change	Upgrade Grafana Loki (log storage) to the pinned (or given) chart version.
+upgrade-openldap	scripts/48-optional-components	change	Upgrade OpenLDAP (directory server) to the pinned (or given) chart version.
+upgrade-opensearch	scripts/48-optional-components	change	Upgrade OpenSearch (search and log analytics) to the pinned (or given) chart version.
+upgrade-postgresql	scripts/28-postgresql	change	Upgrade the PostgreSQL release to the pinned chart version, keeping the settings in use.
+upgrade-strimzi	scripts/48-optional-components	change	Upgrade the Strimzi operator for Apache Kafka to the pinned (or given) chart version.
+upgrade-tempo	scripts/48-optional-components	change	Upgrade Grafana Tempo (trace storage) to the pinned (or given) chart version.
+validate-backup	scripts/39-backup	read	Check a backup folder - all files present and unchanged (checksums), readable, and what it contains.
+validate-certificate-chain	scripts/23-mtls	read	Check that a certificate was issued by a given CA and is inside its validity period.
+validate-config	scripts/01-configuration	local	Check the effective configuration for missing or invalid values.
+validate-context	scripts/03-contexts	read	Check that a context exists, reaches its cluster and can sign in.
+validate-helm-chart	scripts/16-helm	read	Lint a chart, render it and ask the API server to validate the result (server-side dry run).
+validate-keycloak-realm	scripts/25-keycloak-realms	read	Verify that the demonstration realm is complete - roles, groups, clients, users - and free of unsafe settings.
+validate-offline-bundle	scripts/47-airgap	local	Check an offline bundle after transport - every file against its checksum, and that all pinned charts are there.
+validate-script-help	scripts/42-testing	local	Check that every script prints complete help - all sections present - without a cluster, credentials or other tools.
+validate-script-index	scripts/42-testing	local	Check the catalog - every script exists as .sh, .ps1 and .bat, nothing is missing from the catalog, and the files match the registry.
+validate-script-parity	scripts/42-testing	local	Check that the Bash and the PowerShell version of every script print exactly the same help.
+validate-tls-endpoint	scripts/38-certificates	read	Connect to a TLS address, look at the certificate it presents and check name, expiry and trust.
+verify-argocd	scripts/48-optional-components	read	Verify that Argo CD (GitOps deployment) is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-certificate-expiration	scripts/23-mtls	read	Check that a certificate does not expire within a given number of days.
+verify-certificate-san	scripts/23-mtls	read	Check that a certificate is valid for the given names (subject alternative names).
+verify-complete-demo	scripts/46-demos	read	Check the complete demonstration again without changing anything - applications, sign-in, roles, mesh security and scaling.
+verify-external-secrets	scripts/48-optional-components	read	Verify that the External Secrets Operator is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-istio-base	scripts/20-istio	read	Verify stage 1 - the Istio base release is deployed and every Istio CRD is established.
+verify-istio-gateway	scripts/20-istio	read	Verify stage 3 - the ingress gateway pods are ready and the Service has an address.
+verify-istiod	scripts/20-istio	read	Verify stage 2 - istiod is running, its Service has endpoints and its admission webhooks exist.
+verify-jenkins	scripts/48-optional-components	read	Verify that Jenkins (build server) is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-keda-http-addon	scripts/48-optional-components	read	Verify that the KEDA HTTP add-on is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-keyvault-csi-provider	scripts/48-optional-components	read	Verify that the Azure Key Vault provider for the Secrets Store CSI driver is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-loki	scripts/48-optional-components	read	Verify that Grafana Loki (log storage) is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-mtls	scripts/23-mtls	read	Verify mutual TLS in a namespace with evidence from configuration, controlled tests and (when available) telemetry.
+verify-openldap	scripts/48-optional-components	read	Verify that OpenLDAP (directory server) is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-opensearch	scripts/48-optional-components	read	Verify that OpenSearch (search and log analytics) is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-restore	scripts/40-restore	read	Compare a namespace with a backup after a restore - is every object there, and are the workloads ready?
+verify-scale-down	scripts/33-autoscaling	read	Verify that a Deployment scaled DOWN to at most a given number of ready replicas.
+verify-scale-to-zero	scripts/33-autoscaling	read	Verify that a workload reaches zero replicas once its triggers are quiet.
+verify-scale-up	scripts/33-autoscaling	read	Verify that a Deployment scaled UP to at least a given number of ready replicas.
+verify-sidecars	scripts/20-istio	read	Verify that every running pod of a namespace has a ready sidecar proxy.
+verify-strimzi	scripts/48-optional-components	read	Verify that the Strimzi operator for Apache Kafka is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+verify-tempo	scripts/48-optional-components	read	Verify that Grafana Tempo (trace storage) is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident.
+wait-for-deployment	scripts/06-deployments	read	Wait until a Deployment has finished rolling out, up to the time limit.
+wait-for-pod	scripts/07-pods	read	Wait until a pod is Ready (or another condition holds), up to the time limit.
+watch-cluster-health	scripts/02-cluster	read	Refresh a list of nodes and of pods that are not healthy until Ctrl+C or the time limit.
+watch-deployment	scripts/06-deployments	read	Refresh the status of Deployments every few seconds until Ctrl+C or the time limit.
+watch-hpa	scripts/33-autoscaling	read	Refresh the list of HorizontalPodAutoscalers every few seconds until Ctrl+C or the time limit.
+watch-keda-scaling	scripts/32-keda	read	Watch the autoscalers that KEDA made - current and desired replicas - refreshing until Ctrl+C or the time limit.
+watch-nodes	scripts/05-nodes	read	Refresh the node list every few seconds until Ctrl+C or the time limit.
+watch-pods	scripts/07-pods	read	Refresh the pod list every few seconds until Ctrl+C or the time limit.
+watch-replica-count	scripts/33-autoscaling	read	Refresh the replica counts of the Deployments in a namespace until Ctrl+C or the time limit.

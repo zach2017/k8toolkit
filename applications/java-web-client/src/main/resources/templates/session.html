@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Session')}"><title>Session</title></head>
+<body th:attr="data-session-seconds=${ui.sessionSeconds()}">
+<a class="skip" href="#main">Skip to the content</a>
+<header th:replace="~{fragments :: topbar('session')}"></header>
+<div th:replace="~{fragments :: sessionwarning}"></div>
+<main class="inner" id="main">
+  <h1>Your session</h1>
+  <p class="lead">A session is how the application remembers you between two clicks. Three clocks are running.</p>
+  <dl class="facts">
+    <dt>Signed in at Keycloak</dt><dd th:text="${signedInAt}">2026-01-01 10:00:00 UTC</dd>
+    <dt>Session here started</dt><dd th:text="${sessionStartedAt}">2026-01-01 10:00:02 UTC</dd>
+    <dt>Signed out here after</dt><dd><span th:text="${sessionMinutes}">30</span> minutes without a click</dd>
+    <dt>ID token valid until</dt><dd th:text="${tokenExpiresAt}">2026-01-01 10:05:00 UTC</dd>
+  </dl>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Clock</th><th>Who keeps it</th><th>What happens when it runs out</th></tr></thead>
+      <tbody>
+        <tr><td>Session in this application</td><td>this application (a cookie in your browser points to it)</td>
+            <td>You are sent to the start page. A warning appears two minutes before.</td></tr>
+        <tr><td>Access token</td><td>Keycloak issues it, the application stores it</td>
+            <td>Nothing you notice: the application fetches a new one with the refresh token.</td></tr>
+        <tr><td>Single sign-on session</td><td>Keycloak</td>
+            <td>The next sign-in asks for your password again - in every application.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p><strong>Sign out</strong> ends the session here and the single sign-on session in Keycloak. Closing the browser tab does neither.</p>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

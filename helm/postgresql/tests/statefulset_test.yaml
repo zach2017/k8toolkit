@@ -1,0 +1,61 @@
+suite: statefulset
+templates:
+  - templates/statefulset.yaml
+  - templates/configmap-init.yaml
+values:
+  - values-test.yaml
+tests:
+  - it: reads both passwords from the existing Secret
+    template: templates/statefulset.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: postgresql-auth
+                key: postgres-password
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: APP_DB_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: postgresql-auth
+                key: password
+  - it: runs as the non-root postgres user with a read-only root file system
+    template: templates/statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 999
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+  - it: mounts the volume where PostgreSQL 18 expects it
+    template: templates/statefulset.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: data
+            mountPath: /var/lib/postgresql
+  - it: keeps the data volume when the release is uninstalled
+    template: templates/statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.persistentVolumeClaimRetentionPolicy.whenDeleted
+          value: Retain
+  - it: refuses the tag latest
+    template: templates/statefulset.yaml
+    set:
+      image.tag: latest
+    asserts:
+      - failedTemplate: {}
+  - it: stays out of the service mesh by default
+    template: templates/statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["sidecar.istio.io/inject"]
+          value: "false"

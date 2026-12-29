@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Start')}"><title>Start</title></head>
+<body th:attr="data-session-seconds=${ui.sessionSeconds()}">
+<a class="skip" href="#main">Skip to the content</a>
+<header th:replace="~{fragments :: topbar('start')}"></header>
+<div th:replace="~{fragments :: sessionwarning}"></div>
+<main class="inner" id="main">
+  <div class="notice warn" th:if="${notice == 'expired'}">Your session has ended, so you were signed out here. Sign in again to continue.</div>
+  <div class="notice bad" th:if="${notice == 'failed'}">Signing in did not work. Try again. If it keeps failing, ask the operator to run
+    <code>diagnose-sso</code>.</div>
+
+  <h1>Web application</h1>
+
+  <div th:unless="${ui.signedIn()}">
+    <p class="lead">This start page is public. Everything else needs a sign-in. You sign in at Keycloak, not here:
+      this application never sees your password.</p>
+    <p><a class="btn" th:href="@{/oauth2/authorization/keycloak}" href="/oauth2/authorization/keycloak">Sign in with Keycloak</a></p>
+  </div>
+
+  <div th:if="${ui.signedIn()}">
+    <p class="lead">Welcome, <strong th:text="${ui.username()}">user1</strong>. The menu shows the pages your roles allow.</p>
+    <div class="grid">
+      <section class="card">
+        <h3>Profile</h3>
+        <p>Your name, e-mail address, roles and groups, as Keycloak told this application.</p>
+        <a class="btn secondary small" th:href="@{/profile}" href="/profile">Open your profile</a>
+      </section>
+      <section class="card" th:if="${ui.canRead()}">
+        <h3>Products</h3>
+        <p>The grocery list, read from the API with your access token.</p>
+        <a class="btn secondary small" th:href="@{/products}" href="/products">Open the products</a>
+      </section>
+      <section class="card">
+        <h3>Session</h3>
+        <p>How long you stay signed in, and what ends a session.</p>
+        <a class="btn secondary small" th:href="@{/session}" href="/session">Open the session page</a>
+      </section>
+    </div>
+  </div>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

@@ -1,0 +1,703 @@
+category: 22-istio-security
+title: Istio JWT validation and authorization policies
+concept: authz
+doc: docs/17-Istio-Security.md
+about: |
+  Decide WHO may call WHAT inside the mesh, in three layers that are switched
+  on one after another so that nobody is locked out by accident:
+
+    1. Mutual TLS (category 23-mtls)   which WORKLOAD is calling - a mesh identity
+    2. RequestAuthentication           is the user's TOKEN genuine (issuer, signature, audience)
+    3. AuthorizationPolicy             may this workload / this user do this request
+
+  How the two token objects work together:
+    - RequestAuthentication only CHECKS tokens. A bad token is refused with
+      HTTP 401. A request with NO token passes it untouched.
+    - AuthorizationPolicy REQUIRES things. To demand a token, write a rule on
+      the token (requestPrincipals, or a claim). A refused request gets HTTP 403.
+    - Neither of them ever shows a login page. Browser sign-in is the job of
+      the application (Spring Security) or of OAuth2 Proxy at the gateway.
+
+  Staged roll-out used by the scripts: add ALLOW rules, test them with
+  test-authorization-policy, and only then add the default deny
+  (create-default-deny-policy), which refuses whatever no rule allows.
+docs:
+  - https://istio.io/latest/docs/concepts/security/
+  - https://istio.io/latest/docs/reference/config/security/request_authentication/
+  - https://istio.io/latest/docs/reference/config/security/authorization-policy/
+  - https://istio.io/latest/docs/tasks/security/authorization/authz-jwt/
+
+x-args:
+  name: &name "name+|k8sname|Name of the policy object"
+  app: &app "app|k8sname|Workload the policy applies to, by its label app.kubernetes.io/name (default: every workload in the namespace)"
+  appreq: &appreq "app+|k8sname|Workload the policy protects, by its label app.kubernetes.io/name"
+  realm: &realm "realm=@CFG:KEYCLOAK_REALM|name|Keycloak realm (used to build the default issuer)"
+  issuer: &issuer "issuer|url|Token issuer exactly as in the token's iss claim (default: https://KEYCLOAK_HOST/realms/REALM)"
+  frompod: &frompod "from-pod=tk-mesh-test|k8sname|Pod that sends the test request (deploy-mesh-test-pod or deploy-nonmesh-test-pod)"
+  maxtime: &maxtime "max-time=10|posint|Seconds to wait for an answer"
+  n:
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+    again: &again "Running it again with the same name updates the policy (kubectl apply)."
+    allow: &allow "ALLOW policies add up: a request is allowed when ANY of them matches. As soon as one ALLOW policy selects a workload, everything that no ALLOW policy matches is refused for that workload."
+    test: &test "Test before and after: test-authorization-policy sends a request and compares the status code with what you expect."
+    mtlsid: &mtlsid "Workload identities (service accounts, namespaces) are only known when the caller uses mutual TLS. Set the namespace to STRICT (enable-mtls-strict), otherwise plain-text callers have no identity and never match."
+
+tpl:
+  ra: |
+    apiVersion: security.istio.io/v1
+    kind: RequestAuthentication
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector: #?app
+        matchLabels: #?app
+          app.kubernetes.io/name: %{app} #?app
+      jwtRules:
+        - issuer: %{issuer|q}
+          jwksUri: %{jwks-uri|q}
+          audiences: #?audience
+            - %{item|q} #*audience
+          forwardOriginalToken: true #?!no-forward-token
+  ap-generic: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector: #?app
+        matchLabels: #?app
+          app.kubernetes.io/name: %{app} #?app
+      action: %{action}
+      rules:
+        -
+          from: #?has-from
+            - source: #?has-from
+                principals: #?principal
+                  - %{item|q} #*principal
+                namespaces: #?from-namespace
+                  - %{item|q} #*from-namespace
+                requestPrincipals: #?request-principal
+                  - %{item|q} #*request-principal
+          to: #?has-to
+            - operation: #?has-to
+                methods: #?method
+                  - %{item|q} #*method
+                paths: #?path
+                  - %{item|q} #*path
+                ports: #?port
+                  - %{item|q} #*port
+          when: #?claim
+            - {key: "request.auth.claims[%{k}]", values: [%{v|q}]} #*claim
+  ap-head: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector: #?app
+        matchLabels: #?app
+          app.kubernetes.io/name: %{app} #?app
+  ap-sa: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: %{app}
+      action: ALLOW
+      rules:
+        - from:
+            - source:
+                principals:
+                  - %{trust-domain}/ns/%{from-namespace}/sa/%{item} #*service-account
+  ap-ns: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: %{app}
+      action: ALLOW
+      rules:
+        - from:
+            - source:
+                namespaces:
+                  - %{item|q} #*from-namespace
+  ap-jwt: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: %{app}
+      action: ALLOW
+      rules:
+        - from:
+            - source:
+                requestPrincipals:
+                  - %{request-principal|q}
+          to: #?path
+            - operation: #?path
+                paths: #?path
+                  - %{item|q} #*path
+  ap-role: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: %{app}
+      action: ALLOW
+      rules:
+        -
+          to: #?path
+            - operation: #?path
+                paths: #?path
+                  - %{item|q} #*path
+          when:
+            - key: %{claim-key}
+              values:
+                - %{item|q} #*role
+  ap-op: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: %{app}
+      action: %{action}
+      rules:
+        - to:
+            - operation:
+                methods: #?method
+                  - %{item|q} #*method
+                paths: #?path
+                  - %{item|q} #*path
+  ap-deny-all: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec: {}
+  pa-jwks: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: keycloak
+      portLevelMtls:
+        %{port|q}:
+          mode: PERMISSIVE
+  security-values: |
+    mtls:
+      mode: %{CFG.MTLS_MODE}
+    jwt:
+      issuer: https://%{CFG.KEYCLOAK_HOST}/realms/%{CFG.KEYCLOAK_REALM}
+      jwksUri: http://keycloak.%{CFG.KEYCLOAK_NAMESPACE}.svc.%{DOMAIN}:8080/realms/%{CFG.KEYCLOAK_REALM}/protocol/openid-connect/certs
+  bad-token: |
+    this.is-not.a-valid-token
+
+tasks:
+  install-istio-security:
+    p: Install the demonstration's security policies with the toolkit's Helm chart, one stage at a time.
+    a: ["stage=mtls|enum:mtls,jwt,authorization,default-deny|How far to go: each stage includes the ones before it", "release=istio-security|k8sname|Helm release name"]
+    op: change
+    nskey: DEMO_NAMESPACE
+    b: |
+      set s-jwt = false
+      set s-authz = false
+      set s-deny = false
+      if stage == jwt
+        set s-jwt = true
+      end
+      if stage == authorization
+        set s-jwt = true
+        set s-authz = true
+      end
+      if stage == default-deny
+        set s-jwt = true
+        set s-authz = true
+        set s-deny = true
+        confirm "Stage default-deny refuses EVERY request in namespace ${NS} that no ALLOW policy permits. Run test-authorization-policy for each application first."
+      end
+      render-to ${TMP}/security.yaml @security-values
+      helm-install ${release} ${ROOT}/helm/istio-security ${NS} "" --values=${TMP}/security.yaml --set=stages.mtls=true --set=stages.jwt=${s-jwt} --set=stages.authorization=${s-authz} --set=stages.defaultDeny=${s-deny}
+      if !dry-run
+        note "Stage '${stage}' is installed. Verify it before the next stage:"
+        note "  mtls          -> verify-mtls --namespace ${NS}"
+        note "  jwt           -> test-jwt-authentication --namespace ${NS} --service java-api-server"
+        note "  authorization -> test-authorization-policy, check-authorization-policies"
+      end
+    traits: [kube, ns, change, confirm, timeout]
+    ex: ["--namespace demo --dry-run", "--namespace demo", "--namespace demo --stage jwt", "--namespace demo --stage authorization", "--namespace demo --stage default-deny --yes"]
+    noauto_ex: true
+    x: "Security is switched on like the locks of a new store: first the staff entrance checks badges (mutual TLS), then hall passes are checked (tokens), then each door gets its own list of who may enter (authorization), and only at the very end is every unlisted door locked (default deny)."
+    notes:
+      - "Stages: mtls (PeerAuthentication STRICT), jwt (+ RequestAuthentication for java-api-server), authorization (+ ALLOW rules for the demonstration applications), default-deny (+ refuse everything else)."
+      - "The issuer and the Keycloak key address come from your profile. The chart's default rules name the service accounts of the namespace 'demo'; for another namespace pass your own values file."
+      - "Running a LOWER stage again switches the later stages off again - that is the way to roll back."
+    rel: [verify-mtls, test-jwt-authentication, test-authorization-policy, check-authorization-policies, allow-keycloak-jwks, uninstall-istio-security]
+
+  uninstall-istio-security:
+    p: Remove the demonstration's security policy release (workloads then accept every caller again).
+    a: ["release=istio-security|k8sname|Helm release name"]
+    op: destroy
+    nskey: DEMO_NAMESPACE
+    b: |
+      helm-uninstall ${release} ${NS}
+    ex: ["--namespace demo --dry-run", "--namespace demo --yes"]
+    noauto_ex: true
+    downtime: "None, but protection is gone: without policies every workload accepts plain-text and unauthenticated requests."
+    rel: [install-istio-security, get-authorization-policies, get-mtls-status]
+
+  allow-keycloak-jwks:
+    p: Let istiod download Keycloak's token-signing keys by accepting plain HTTP on Keycloak's port 8080 (a documented exception to STRICT mutual TLS).
+    a: ["name=keycloak-jwks|k8sname|Name of the PeerAuthentication", "port=8080|port|Keycloak's HTTP port"]
+    op: change
+    nskey: KEYCLOAK_NAMESPACE
+    b: |
+      apply @pa-jwks
+      if !dry-run
+        note "Keycloak's port ${port} now accepts both mutual TLS and plain text. Everything else in namespace ${NS} keeps its mode."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    x: "istiod is the head office that must look up Keycloak's public keys to check tokens. It has no sidecar, so it cannot show a mesh badge. This script tells Keycloak's door: on this one port, also talk to callers without a badge."
+    notes:
+      - "Why it is needed: RequestAuthentication makes istiod fetch the keys from jwksUri. istiod is not part of the mesh, so a STRICT Keycloak port would refuse it and every token would fail with 'Jwks doesn't have key to match kid'."
+      - "What it exposes: the key address serves PUBLIC keys only, but the whole port (including the login pages) accepts plain text from inside the cluster. Limit who can reach it with a NetworkPolicy (helm/keycloak networkPolicy.enabled)."
+      - "Alternative without the exception: give istiod a jwksUri that goes through the public HTTPS address and make istiod trust that certificate."
+      - *own
+    rel: [create-request-authentication, check-jwks, get-peer-authentication, diagnose-jwt]
+
+  create-request-authentication:
+    p: Create or update a RequestAuthentication - tell a workload's sidecar how to check bearer tokens (issuer, keys, audience).
+    a: [*name, *app, *realm, *issuer, "jwks-uri|url|Where istiod downloads the signing keys (default: Keycloak's in-cluster address)", "audience*|str|Accepted audience (aud claim); repeatable. Default: any audience", "no-forward-token!|Do not pass the token on to the application"]
+    op: change
+    b: |
+      default issuer = https://${CFG.KEYCLOAK_HOST}/realms/${realm}
+      default jwks-uri = http://keycloak.${CFG.KEYCLOAK_NAMESPACE}.svc.${DOMAIN}:8080/realms/${realm}/protocol/openid-connect/certs
+      if !audience
+        warn "No --audience: tokens issued for ANY client of the realm are accepted. Name the audience of this API (for example java-api-server)."
+      end
+      apply @ra
+      if !dry-run
+        note "Tokens are now CHECKED. They are not yet REQUIRED: a request without a token still passes. Add allow-jwt-principal or allow-jwt-role to require one."
+      end
+    ex:
+      - "--namespace demo --name java-api-server --app java-api-server --audience java-api-server --dry-run"
+      - "--namespace demo --name java-api-server --app java-api-server --audience java-api-server"
+      - "--namespace demo --name partner-api --app partner-api --issuer https://login.example.com/realms/partners --jwks-uri https://login.example.com/realms/partners/protocol/openid-connect/certs"
+    noauto_ex: true
+    x: "A token (JWT) is a hall pass signed by the student ID office (Keycloak). RequestAuthentication teaches the hallway monitor (the sidecar) what a genuine pass looks like: who signed it, and which classroom it is for. A forged or expired pass is refused; a student with NO pass is not stopped by this rule alone."
+    notes:
+      - "The issuer must equal the token's iss claim character for character - the PUBLIC https address users sign in at, not the in-cluster address."
+      - "jwksUri is fetched by istiod, not by the workload. The in-cluster Keycloak address needs allow-keycloak-jwks when Keycloak runs with STRICT mutual TLS."
+      - "Audience check: Keycloak puts the client ID into aud only when an audience mapper exists; the toolkit's realm adds one for java-api-server."
+      - *own
+      - *again
+    rel: [get-request-authentication, allow-jwt-principal, allow-jwt-role, allow-keycloak-jwks, test-jwt-authentication, check-oidc-issuer]
+
+  get-request-authentication:
+    p: List RequestAuthentications with workload selector, issuer, audiences and key address.
+    list: requestauthentications.security.istio.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, WORKLOAD: '={{with .spec.selector}}{{range $k, $v := .matchLabels}}{{$v}} {{end}}{{else}}(all){{end}}', ISSUER: '.spec.jwtRules[].issuer', AUDIENCES: '={{range .spec.jwtRules}}{{range .audiences}}{{.}} {{end}}{{end}}', JWKS-URI: '.spec.jwtRules[].jwksUri'}
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    rel: [create-request-authentication, delete-request-authentication, get-authorization-policies, check-jwks]
+
+  delete-request-authentication:
+    p: Delete a RequestAuthentication (the workload then no longer checks tokens).
+    a: [*name]
+    op: destroy
+    b: |
+      let? needs = tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.rules}}{{range .from}}{{if .source.requestPrincipals}}{{$n}}{{"\n"}}{{end}}{{end}}{{range .when}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+      if needs
+        warn "AuthorizationPolicies in namespace ${NS} have token rules. Without a RequestAuthentication no request has a token identity, so those rules can never match (requests get HTTP 403)."
+      end
+      destroy "Delete RequestAuthentication ${name}" delete requestauthentications.security.istio.io ${name}
+    ex: ["--namespace demo --name partner-api --dry-run", "--namespace demo --name partner-api --yes"]
+    noauto_ex: true
+    rel: [get-request-authentication, get-authorization-policies]
+
+  create-authorization-policy:
+    p: Create or update an AuthorizationPolicy from its parts - who (workload or token identity), what (method, path, port) and which token claims.
+    a:
+      - *name
+      - *app
+      - "action=ALLOW|enum:ALLOW,DENY,AUDIT|What to do with matching requests"
+      - "principal*|str|Calling workload identity, for example cluster.local/ns/demo/sa/java-web-client (repeatable)"
+      - "from-namespace*|label|Namespace of the caller (repeatable)"
+      - "request-principal*|str|Token identity as ISSUER/SUBJECT; ISSUER/* for any user of that issuer (repeatable)"
+      - "method*|enum:GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS|HTTP method (repeatable)"
+      - "path*|str|HTTP path; a trailing * matches a prefix, for example /api/admin/* (repeatable)"
+      - "port*|port|Destination port (repeatable)"
+      - "claim*|kv|Required token claim as NAME=VALUE, for example roles=admin (repeatable; all must match)"
+    op: change
+    b: |
+      set has-from = ""
+      set has-to = ""
+      if principal or from-namespace or request-principal
+        set has-from = true
+      end
+      if method or path or port
+        set has-to = true
+      end
+      if !has-from and !has-to and !claim
+        fail 2 "Give at least one condition (--principal, --from-namespace, --request-principal, --method, --path, --port or --claim). An ALLOW policy without any rule would refuse everything; use create-default-deny-policy for that on purpose."
+      end
+      if action == DENY
+        warn "DENY policies are checked BEFORE every ALLOW policy and win. A DENY that matches too much locks callers out even when an ALLOW rule exists."
+      end
+      apply @ap-generic
+    ex:
+      - "--namespace demo --name api-readers --app java-api-server --principal cluster.local/ns/demo/sa/java-web-client --method GET --path '/api/*' --dry-run"
+      - "--namespace demo --name api-admins --app java-api-server --path '/api/admin/*' --claim roles=admin"
+      - "--namespace demo --name block-actuator --app java-api-server --action DENY --path '/actuator/*' --port 8080"
+    noauto_ex: true
+    x: "An AuthorizationPolicy is the guest list at one door: WHO is on the list (which workload, which user), and WHAT they may do there (read, write, which rooms). The doorman checks the list for every single request."
+    notes:
+      - "Conditions of different kinds must ALL match (from AND to AND when); values of one kind are alternatives (GET OR POST)."
+      - *allow
+      - *mtlsid
+      - "Token conditions (--request-principal, --claim) need a RequestAuthentication for the workload; without it no request has a token identity."
+      - "Paths are matched exactly, or as a prefix or suffix with ONE star at the end or the start. They are compared before any rewrite and are case-sensitive."
+      - *test
+      - *again
+    rel: [get-authorization-policies, describe-authorization-policy, test-authorization-policy, create-default-deny-policy, check-authorization-policies]
+
+  get-authorization-policies:
+    p: List AuthorizationPolicies with action, workload selector and a summary of their rules.
+    list: authorizationpolicies.security.istio.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, ACTION: '={{or .spec.action "ALLOW"}}', WORKLOAD: '={{with .spec.selector}}{{range $k, $v := .matchLabels}}{{$v}} {{end}}{{else}}(all){{end}}', RULES: '={{if .spec.rules}}{{len .spec.rules}}{{else}}0 (matches nothing){{end}}', FROM: '={{range .spec.rules}}{{range .from}}{{range .source.principals}}{{.}} {{end}}{{range .source.namespaces}}ns:{{.}} {{end}}{{range .source.requestPrincipals}}jwt:{{.}} {{end}}{{end}}{{end}}', TO: '={{range .spec.rules}}{{range .to}}{{range .operation.methods}}{{.}} {{end}}{{range .operation.paths}}{{.}} {{end}}{{end}}{{end}}'}
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["An ALLOW policy with 0 rules matches nothing: that is how 'default deny' is written.", "Policies in the Istio root namespace (istio-system) apply to the whole mesh."]
+    rel: [describe-authorization-policy, check-authorization-policies, create-authorization-policy, generate-authorization-report]
+
+  describe-authorization-policy:
+    p: Show one AuthorizationPolicy in full.
+    a: [*name]
+    fmt: text
+    b: |
+      kn get authorizationpolicies.security.istio.io ${name} -o yaml
+    ex: ["--namespace demo --name allow-callers-to-api"]
+    noauto_ex: true
+    rel: [get-authorization-policies, test-authorization-policy, check-authorization-policies]
+
+  delete-authorization-policy:
+    p: Delete an AuthorizationPolicy.
+    a: [*name]
+    op: destroy
+    b: |
+      let? act = tpl '{{or .spec.action "ALLOW"}}' authorizationpolicies.security.istio.io ${name}
+      if act == ALLOW
+        warn "Deleting an ALLOW policy can LOCK callers out: if other ALLOW policies (or a default deny) remain for the workload, requests that only this policy allowed are now refused with HTTP 403."
+      end
+      if act == DENY
+        warn "Deleting a DENY policy OPENS access that it blocked."
+      end
+      destroy "Delete AuthorizationPolicy ${name}" delete authorizationpolicies.security.istio.io ${name}
+    ex: ["--namespace demo --name api-readers --dry-run", "--namespace demo --name api-readers --yes"]
+    noauto_ex: true
+    rel: [get-authorization-policies, test-authorization-policy]
+
+  create-default-deny-policy:
+    p: "Last stage: refuse every request in the namespace that no ALLOW policy permits."
+    a: ["name=default-deny|k8sname|Name of the policy", "force!|Create it even though the namespace has no ALLOW policy yet (everything will be refused)"]
+    op: change
+    b: |
+      guard-namespace ${NS}
+      let? allows = tpl '{{range .items}}{{if and .spec.rules (ne (or .spec.action "ALLOW") "DENY")}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+      if !allows
+        if !force
+          fail 17 "Namespace ${NS} has no ALLOW policy. A default deny now would refuse EVERY request, including the ingress gateway's and health checks from other workloads. Create and test ALLOW rules first (allow-service-account, allow-namespace, ...), or pass --force."
+        end
+        warn "No ALLOW policy exists: every request to workloads in ${NS} will be refused."
+      end
+      confirm "About to refuse every request in namespace ${NS} that no ALLOW policy permits (HTTP 403 'RBAC: access denied')."
+      apply @ap-deny-all
+      if !dry-run
+        note "Default deny is active. Verify at once: test-authorization-policy for each application, check-authorization-policies --namespace ${NS}."
+        note "To undo: delete-authorization-policy --namespace ${NS} --name ${name}"
+      end
+    traits: [kube, ns, change, confirm]
+    ex: ["--namespace demo --dry-run", "--namespace demo --yes"]
+    noauto_ex: true
+    x: "Default deny turns 'everyone may enter unless a rule says no' into 'nobody may enter unless a rule says yes'. It is the last lock you close, after you have checked that every person who needs a key has one."
+    notes:
+      - "The policy is an ALLOW policy with no rules (spec: {}): it matches nothing, so nothing is allowed by it, and with at least one ALLOW policy in force everything unmatched is refused."
+      - "The script refuses to run when the namespace has no ALLOW rule yet (staged roll-out). Kubelet health probes are not affected: Istio rewrites them to bypass the policy check."
+      - "Remember Prometheus: metrics scraping through port 15020 is not subject to these policies; direct scrapes of application ports are."
+      - *test
+    rel: [check-authorization-policies, test-authorization-policy, allow-service-account, allow-namespace, delete-authorization-policy]
+
+  check-authorization-policies:
+    p: Check a namespace's authorization set-up for the usual mistakes (rules that can never match, missing token validation, no default deny).
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Authorization policy check"
+      field "Namespace" "${NS}"
+      show "Mutual TLS mode" fn tk_mtls_effective ${NS}
+      stat "ALLOW policies" allowPolicies count tpl '{{range .items}}{{if and .spec.rules (eq (or .spec.action "ALLOW") "ALLOW")}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+      stat "DENY policies" denyPolicies count tpl '{{range .items}}{{if eq (or .spec.action "ALLOW") "DENY"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+      stat "RequestAuthentications" requestAuthentications count kn get requestauthentications.security.istio.io -o name
+      wcheck "A default deny exists (an ALLOW policy without rules)" nonempty "" 20 "Without a default deny, workloads that no ALLOW policy selects accept every request." "create-default-deny-policy" tpl '{{range .items}}{{if and (not .spec.rules) (not .spec.selector) (eq (or .spec.action "ALLOW") "ALLOW")}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+      let? usesid = tpl '{{range .items}}{{range .spec.rules}}{{range .from}}{{if or .source.principals .source.namespaces}}x{{end}}{{end}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+      if usesid
+        check "Mutual TLS is STRICT (rules use workload identities)" match '^STRICT' 8 "Rules name service accounts or namespaces, but the namespace also accepts plain text. A plain-text caller has no identity: it never matches an ALLOW rule, and it slips past DENY rules that are written on identities." "enable-mtls-strict get-mtls-status" fn tk_mtls_effective ${NS}
+      else
+        skip "Mutual TLS is STRICT (rules use workload identities)" "no rule uses a workload identity"
+      end
+      let? usesjwt = tpl '{{range .items}}{{range .spec.rules}}{{range .from}}{{if .source.requestPrincipals}}x{{end}}{{end}}{{range .when}}x{{end}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+      if usesjwt
+        check "Tokens are validated (rules use token identities or claims)" nonempty "" 8 "Rules need a token identity, but no RequestAuthentication exists in this namespace. No request ever has a token identity, so those rules never match and callers get HTTP 403." "create-request-authentication" kn get requestauthentications.security.istio.io -o name
+      else
+        skip "Tokens are validated (rules use token identities or claims)" "no rule uses a token"
+      end
+      wcheck "No policy allows everyone (an ALLOW rule without any condition)" empty "" 20 "These ALLOW policies contain an empty rule, which matches every request." "describe-authorization-policy" tpl '{{range .items}}{{$n := .metadata.name}}{{if eq (or .spec.action "ALLOW") "ALLOW"}}{{range .spec.rules}}{{if and (not .from) (not .to) (not .when)}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+      evidence "Policies" tpl '{{range .items}}{{.metadata.name}}  action={{or .spec.action "ALLOW"}}  workload={{with .spec.selector}}{{range $k, $v := .matchLabels}}{{$v}}{{end}}{{else}}(all){{end}}  rules={{if .spec.rules}}{{len .spec.rules}}{{else}}0{{end}}{{"\n"}}{{end}}' authorizationpolicies.security.istio.io
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: ["This check reads configuration only. test-authorization-policy sends real requests.", "Order of evaluation in Istio: CUSTOM, then DENY, then ALLOW. One matching DENY refuses the request whatever ALLOW rules say."]
+    rel: [get-authorization-policies, test-authorization-policy, get-mtls-status, diagnose-403, generate-authorization-report]
+
+  test-authorization-policy:
+    p: Send one request from a test pod to a Service and compare the HTTP status with what the policies should produce.
+    a:
+      - "service+|k8sname|Service to call"
+      - "target-namespace|label|Namespace of the Service (default: the namespace of the test pod)"
+      - "port=8080|port|Service port"
+      - "path=/|path-abs|Path to request"
+      - "method=GET|enum:GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS|HTTP method"
+      - "token-file|file|File with a bearer token to send (see get-access-token); never pass tokens as arguments"
+      - "expect-status+|str|Expected result: an HTTP status such as 200, 401 or 403; 000 means 'no HTTP answer' (connection refused or reset)"
+      - *frompod
+      - *maxtime
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      default target-namespace = ${NS}
+      set url = http://${service}.${target-namespace}.svc.${DOMAIN}:${port}${path}
+      report "Authorization policy test"
+      field "From" "pod ${from-pod} in namespace ${NS}"
+      field "Request" "${method} ${url}"
+      if token-file
+        field "Token" "sent (from ${token-file})"
+      else
+        field "Token" "none"
+      end
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-mesh-test-pod (inside the mesh) or deploy-nonmesh-test-pod (outside)." "deploy-mesh-test-pod deploy-nonmesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "The answer is ${expect-status}" eq ${expect-status} 15 "The status differs from what you expect. 403 'RBAC: access denied' = refused by an AuthorizationPolicy; 401 = the token was rejected by RequestAuthentication; 000 = no HTTP answer (mutual TLS refused the connection, or nothing listens); 503 = no healthy backend." "check-authorization-policies get-authorization-policies diagnose-403 diagnose-mtls" fn tk_pod_http ${NS} ${from-pod} ${method} ${url} "${token-file}" ${max-time}
+      endreport
+    ex:
+      - "--namespace demo --service java-api-server --path /api/hello --expect-status 200"
+      - "--namespace demo --service java-api-server --path /api/profile --expect-status 403"
+      - "--namespace demo --service java-api-server --path /api/profile --token-file ./output/user1.token --expect-status 200"
+      - "--namespace demo --from-pod tk-nonmesh-test --service java-api-server --path /api/hello --expect-status 000"
+    noauto_ex: true
+    x: "This is a test visitor: someone you send to a door on purpose to see whether the guard lets them in. Send one who should get in and one who should not - a lock is only proven by the visitor it stops."
+    notes:
+      - "The identity of the caller is the service account of the test pod (default in its namespace). Use --from-pod with another pod to test another identity."
+      - "The token travels to the pod on standard input, not on a command line, and is never printed."
+      - "A passing 200 does not prove mutual TLS. verify-mtls looks at the connection itself."
+    rel: [deploy-mesh-test-pod, deploy-nonmesh-test-pod, get-access-token, check-authorization-policies, test-jwt-authentication, verify-mtls]
+
+  test-jwt-authentication:
+    p: Test token checking on a Service with three requests - no token, a forged token and (optionally) a real token.
+    a:
+      - "service+|k8sname|Service to call"
+      - "target-namespace|label|Namespace of the Service (default: the namespace of the test pod)"
+      - "port=8080|port|Service port"
+      - "path=/|path-abs|Path that needs a token"
+      - "token-file|file|File with a real bearer token (see get-access-token) for the positive test"
+      - "expect-no-token=403|enum:200,401,403|Expected status WITHOUT a token: 403 when a policy requires a token, 200 when tokens are only checked"
+      - *frompod
+      - *maxtime
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      default target-namespace = ${NS}
+      set url = http://${service}.${target-namespace}.svc.${DOMAIN}:${port}${path}
+      render-to ${TMP}/forged.token @bad-token
+      report "JWT authentication test"
+      field "From" "pod ${from-pod} in namespace ${NS}"
+      field "Request" "GET ${url}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-mesh-test-pod." "deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "Without a token the answer is ${expect-no-token}" eq ${expect-no-token} 15 "Unexpected status without a token. 200 means nothing REQUIRES a token here (RequestAuthentication alone does not); 403 means an AuthorizationPolicy requires one." "get-authorization-policies allow-jwt-principal" fn tk_pod_http ${NS} ${from-pod} GET ${url} "" ${max-time}
+      check "A forged token is refused with 401" eq 401 15 "A made-up token was not refused. No RequestAuthentication covers this workload, so tokens are not checked by the mesh at all." "get-request-authentication create-request-authentication" fn tk_pod_http ${NS} ${from-pod} GET ${url} ${TMP}/forged.token ${max-time}
+      if token-file
+        check "A real token is accepted (not 401, not 403)" match '^(2|3)[0-9][0-9]$' 15 "The real token was refused. 401: wrong issuer, wrong audience, expired, or istiod cannot fetch the keys. 403: the token is valid but lacks what a policy asks for (role, path)." "check-oidc-issuer check-jwks decode-jwt diagnose-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${url} ${token-file} ${max-time}
+      else
+        skip "A real token is accepted" "no --token-file given (get one with get-access-token)"
+      end
+      endreport
+    ex:
+      - "--namespace demo --service java-api-server --path /api/profile"
+      - "--namespace demo --service java-api-server --path /api/profile --token-file ./output/user1.token"
+      - "--namespace demo --service java-api-server --path /api/hello --expect-no-token 200"
+    noauto_ex: true
+    notes: ["The forged token is the fixed text 'this.is-not.a-valid-token'; it is not a secret.", "The real token is sent on standard input and never printed. Tokens expire after a few minutes: get a fresh one right before the test."]
+    rel: [get-access-token, create-request-authentication, allow-jwt-principal, test-authorization-policy, diagnose-jwt]
+
+  generate-authorization-report:
+    p: Write a report of every authentication and authorization object of a namespace (for reviews and audits).
+    fmt: markdown,html,text,json,yaml,csv
+    b: |
+      report "Authorization report"
+      field "Namespace" "${NS}"
+      field "Generated" "${NOW}"
+      show "Mutual TLS mode" fn tk_mtls_effective ${NS}
+      stat "PeerAuthentications" peerAuthentications count kn get peerauthentications.security.istio.io -o name
+      stat "RequestAuthentications" requestAuthentications count kn get requestauthentications.security.istio.io -o name
+      stat "AuthorizationPolicies" authorizationPolicies count kn get authorizationpolicies.security.istio.io -o name
+      evidence "PeerAuthentications (name, workload, mode, port exceptions)" tpl '{{range .items}}{{.metadata.name}}  workload={{with .spec.selector}}{{range $k, $v := .matchLabels}}{{$v}}{{end}}{{else}}(all){{end}}  mode={{with .spec.mtls}}{{.mode}}{{end}}  ports={{range $p, $m := .spec.portLevelMtls}}{{$p}}:{{$m.mode}} {{end}}{{"\n"}}{{end}}' peerauthentications.security.istio.io
+      evidence "RequestAuthentications (name, workload, issuer, audiences)" tpl '{{range .items}}{{.metadata.name}}  workload={{with .spec.selector}}{{range $k, $v := .matchLabels}}{{$v}}{{end}}{{else}}(all){{end}}{{range .spec.jwtRules}}  issuer={{.issuer}}  audiences={{range .audiences}}{{.}} {{end}}{{end}}{{"\n"}}{{end}}' requestauthentications.security.istio.io
+      evidence "AuthorizationPolicies (name, action, workload, callers, operations, conditions)" tpl '{{range .items}}{{.metadata.name}}  action={{or .spec.action "ALLOW"}}  workload={{with .spec.selector}}{{range $k, $v := .matchLabels}}{{$v}}{{end}}{{else}}(all){{end}}{{if not .spec.rules}}  (no rules: matches nothing){{end}}{{range .spec.rules}}{{"\n"}}    from:{{range .from}}{{range .source.principals}} {{.}}{{end}}{{range .source.namespaces}} ns:{{.}}{{end}}{{range .source.requestPrincipals}} jwt:{{.}}{{end}}{{end}}  to:{{range .to}}{{range .operation.methods}} {{.}}{{end}}{{range .operation.paths}} {{.}}{{end}}{{range .operation.ports}} port:{{.}}{{end}}{{end}}  when:{{range .when}} {{.key}}={{range .values}}{{.}},{{end}}{{range .notValues}}not:{{.}},{{end}}{{end}}{{end}}{{"\n"}}{{end}}' authorizationpolicies.security.istio.io
+      evidence "Service accounts (the workload identities rules can name)" tpl '{{range .items}}{{.metadata.name}} {{end}}' serviceaccounts
+      endreport
+    ex: ["--namespace demo --output markdown --output-file ./reports/authorization-demo.md", "--namespace demo --output html --output-file ./reports/authorization-demo.html"]
+    noauto_ex: true
+    notes: ["The report lists configuration as stored in the cluster. It contains no secrets and no tokens.", "Mesh-wide policies live in the Istio root namespace (istio-system): run the report for that namespace too."]
+    rel: [get-authorization-policies, check-authorization-policies, generate-mtls-report, generate-security-report]
+
+families:
+  - rows:
+      - kind: service-account
+        title: "calls from named service accounts (workload identities)"
+        tplname: ap-sa
+        opts: ["service-account+*|k8sname|Service account of the caller (repeatable)", "from-namespace|label|Namespace of those service accounts (default: the same namespace)", "trust-domain=cluster.local|host|Trust domain of the mesh"]
+        pre: "default from-namespace = ${NS}"
+        exa: "--service-account java-web-client --service-account java-service-client"
+        sim: "Every pod runs as a service account; with mutual TLS that account becomes a badge nobody can fake (spiffe://cluster.local/ns/demo/sa/java-web-client). This rule lets only named badges through the door."
+        tip: *mtlsid
+      - kind: namespace
+        title: "calls from whole namespaces"
+        tplname: ap-ns
+        opts: ["from-namespace+*|label|Namespace whose workloads may call (repeatable)"]
+        pre: ""
+        exa: "--from-namespace istio-ingress --from-namespace demo"
+        sim: "This rule lets a whole department in: every workload of the named namespaces, whatever its service account."
+        tip: *mtlsid
+      - kind: jwt-principal
+        title: "requests that carry a valid token (optionally of one user, optionally only for some paths)"
+        tplname: ap-jwt
+        opts: [*realm, *issuer, "subject|str|Only this user: the token's sub claim (default: any user of the issuer)", "path*|str|Only these paths (repeatable; default: every path)"]
+        pre: |
+          default issuer = https://${CFG.KEYCLOAK_HOST}/realms/${realm}
+          if subject
+            set request-principal = ${issuer}/${subject}
+          else
+            set request-principal = ${issuer}/*
+          end
+        exa: "--path '/api/products/*'"
+        sim: "This is the rule 'nobody passes this door without a genuine hall pass'. RequestAuthentication only recognises forged passes; THIS rule is what sends students without any pass away."
+        tip: "The token identity is ISSUER/SUBJECT. It only exists when a RequestAuthentication validated the token: create that first (create-request-authentication)."
+      - kind: jwt-role
+        title: "requests whose token carries one of the given roles"
+        tplname: ap-role
+        opts: ["role+*|str|Role the token must contain (repeatable; any one is enough)", "claim=roles|str|Token claim that lists the roles; dots reach into nested claims, for example realm_access.roles", "path*|str|Only these paths (repeatable; default: every path)"]
+        pre: |
+          set claim-key = ""
+          sh: OPT_CLAIM_KEY="request.auth.claims[${OPT_CLAIM//./][}]"
+          ps: $global:TkOpt['claim-key'] = 'request.auth.claims[' + ([string]$global:TkOpt['claim']).Replace('.', '][') + ']'
+        exa: "--role admin --path '/api/admin/*'"
+        sim: "Now the hall pass is not only genuine, it must also say 'teacher'. Roles are written into the token by Keycloak; the door reads them and decides."
+        tip: "Keycloak writes realm roles into the nested claim realm_access.roles; the toolkit's realm ALSO adds a flat claim 'roles' (a protocol mapper), which is the default here. Istio matches a value inside a list claim, so roles=[user,admin] matches --role admin."
+      - kind: http-method
+        title: "requests with the given HTTP methods (from any caller)"
+        tplname: ap-op
+        opts: ["method+*|enum:GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS|Allowed HTTP method (repeatable)"]
+        pre: |
+          set action = ALLOW
+          set path = ""
+        exa: "--method GET --method HEAD"
+        sim: "This rule makes a door read-only: visitors may look (GET) but not change anything (POST, PUT, DELETE)."
+        tip: "The rule says nothing about WHO calls. Combine it with identity rules through create-authorization-policy when both must hold in ONE rule; separate ALLOW policies are alternatives, not additions."
+      - kind: http-path
+        title: "requests for the given paths (from any caller)"
+        tplname: ap-op
+        opts: ["path+*|str|Allowed path; a trailing * matches a prefix (repeatable)"]
+        pre: |
+          set action = ALLOW
+          set method = ""
+        exa: "--path /api/hello"
+        sim: "This rule opens some rooms to everyone, like the lobby of a building, while the other rooms keep their own lists."
+        tip: "Use it for endpoints that are public on purpose, such as /api/hello. A trailing * is a plain prefix: '/api/hello*' would also match /api/hello-admin. To open a path and everything below it write both '/docs' and '/docs/*'."
+    tasks:
+      "allow-<<kind>>":
+        p: "Create or update an ALLOW policy for <<title>>."
+        a: [*name, *appreq, "<<opts>>"]
+        op: change
+        b: |
+          <<pre>>
+          apply @<<tplname>>
+          if !dry-run
+            note "From now on the workload '${app}' refuses every request that NO ALLOW policy matches. Test: test-authorization-policy --namespace ${NS} --service ${app} ..."
+          end
+        ex:
+          - "--namespace demo --name allow-<<kind>> --app java-api-server <<exa>> --dry-run"
+          - "--namespace demo --name allow-<<kind>> --app java-api-server <<exa>>"
+        noauto_ex: true
+        x: "<<sim>>"
+        notes: ["<<tip>>", *allow, *test, *own, *again]
+        rel: [get-authorization-policies, test-authorization-policy, check-authorization-policies, create-authorization-policy, create-default-deny-policy]
+
+  - rows:
+      - kind: http-path
+    tasks:
+      "deny-<<kind>>":
+        p: Create or update a DENY policy that refuses the given paths for everyone (for example administrative endpoints).
+        a: [*name, *appreq, "path+*|str|Path to refuse; a trailing * matches a prefix (repeatable)", "method*|enum:GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS|Only refuse these methods (default: all)"]
+        op: change
+        b: |
+          set action = DENY
+          warn "DENY policies win over every ALLOW policy. Make sure the paths are exactly the ones you mean."
+          apply @ap-op
+        ex:
+          - "--namespace demo --name deny-actuator --app java-api-server --path '/actuator/*' --dry-run"
+          - "--namespace demo --name deny-admin-writes --app java-admin --path '/admin/*' --method POST --method DELETE"
+        noauto_ex: true
+        x: "A DENY rule is a 'staff only - no entry' sign that no guest list can override. Use it for the few doors that must stay shut whoever asks."
+        notes:
+          - "Typical use: keep management endpoints (/actuator/*) and administration paths away from the application port."
+          - "Evaluation order in Istio: DENY first, then ALLOW. A request that matches a DENY rule is refused with HTTP 403 even when an ALLOW rule matches too."
+          - "Paths are compared as sent by the client, case-sensitive. Normalisation of odd paths (//, %2F) is a mesh-wide setting; test the exact paths you worry about."
+          - *test
+          - *own
+          - *again
+        rel: [get-authorization-policies, test-authorization-policy, allow-http-path, create-authorization-policy]

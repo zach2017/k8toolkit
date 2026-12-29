@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Security Best Practices - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="security-best-practices">Security Best Practices</h1>
+<blockquote>
+<p>The rules the toolkit follows, and the checks that tell you how your
+namespace is doing.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Security here means a few plain habits: give everyone the smallest
+rights that work, never show or type secrets, encrypt traffic, close
+doors that need not be open, and ask before deleting.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Most incidents are not clever attacks. They are a password in a
+script, a dashboard open to the internet, a pod running as root, a
+"temporary" exception nobody removed.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The toolkit builds the habits into the scripts: secrets are read from
+prompts or protected files and stored only as Kubernetes Secrets;
+deletions need <code>--yes</code>; system namespaces are protected;
+images are pinned; containers run without root.</p>
+<p>The security scripts read your namespace and report what does not
+follow the rules, with the exact objects.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be?</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Security checks are like the caretaker's evening round: are the doors
+locked and the windows shut?</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Role-based authorization</strong></p>
+<figure><img src="img/role-based-authorization.png" alt="Diagram: Role-based authorization"><figcaption>Role-based authorization</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> with read access to the namespace.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Get the overview: <code>check-namespace-security</code>.</li>
+<li>Look at pods: <code>check-pod-security-standards</code>,
+<code>get-root-containers</code>, <code>get-privileged-pods</code>.</li>
+<li>Look at the network: <code>check-network-isolation</code> and
+<code>check-public-services</code>.</li>
+<li>Look at rights: <code>get-effective-permissions</code>.</li>
+<li>Write it down: <code>generate-security-report</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PROTECTED_NAMESPACES</code></td>
+<td><code>default,kube-system,kube-public,kube-node-lease,istio-system,aks-istio-system,gatekeeper-system,calico-system,tigera-operator</code></td>
+<td>Namespaces the toolkit refuses to delete or clean.</td>
+</tr>
+<tr class="even">
+<td><code>PROTECTED_CONTEXTS</code></td>
+<td><code>*prod*,*production*</code></td>
+<td>Contexts in which destructive scripts refuse to run.</td>
+</tr>
+<tr class="odd">
+<td><code>MTLS_MODE</code></td>
+<td><code>STRICT</code></td>
+<td>The mTLS mode the demonstration aims for.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Review the security settings of one namespace (pod security, network
+isolation, quotas, service accounts, plain-text secrets)</td>
+<td><code>./scripts/41-security/check-namespace-security.sh --namespace demo</code></td>
+<td><code>scripts\41-security\check-namespace-security.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Compare the pods of a namespace with the Kubernetes Pod Security
+Standards (baseline and restricted)</td>
+<td><code>./scripts/41-security/check-pod-security-standards.sh --namespace demo</code></td>
+<td><code>scripts\41-security\check-pod-security-standards.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Review how well a namespace is isolated on the network
+(NetworkPolicies, Istio mTLS and authorization, exposed Services)</td>
+<td><code>./scripts/41-security/check-network-isolation.sh --namespace demo</code></td>
+<td><code>scripts\41-security\check-network-isolation.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List everything that is reachable from outside the cluster (load
+balancers, node ports, Ingress and gateway hosts)</td>
+<td><code>./scripts/41-security/check-public-services.sh --all-namespaces</code></td>
+<td><code>scripts\41-security\check-public-services.bat --all-namespaces</code></td>
+</tr>
+<tr class="odd">
+<td>List containers that are allowed to run as the root user</td>
+<td><code>./scripts/41-security/get-root-containers.sh --namespace demo</code></td>
+<td><code>scripts\41-security\get-root-containers.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List containers that run in privileged mode (full access to the
+node)</td>
+<td><code>./scripts/41-security/get-privileged-pods.sh --namespace demo</code></td>
+<td><code>scripts\41-security\get-privileged-pods.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List containers that lack CPU or memory requests or a memory
+limit</td>
+<td><code>./scripts/41-security/get-pods-without-limits.sh --namespace demo</code></td>
+<td><code>scripts\41-security\get-pods-without-limits.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List pods that mount a folder of the node's own file system
+(hostPath)</td>
+<td><code>./scripts/41-security/get-host-path-volumes.sh --namespace demo</code></td>
+<td><code>scripts\41-security\get-host-path-volumes.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List everything you (or an impersonated user or service account) may
+do in a namespace</td>
+<td><code>./scripts/15-rbac/get-effective-permissions.sh --namespace demo</code></td>
+<td><code>scripts\15-rbac\get-effective-permissions.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Install one of the toolkit's ready-made least-privilege Roles into a
+namespace</td>
+<td><code>./scripts/15-rbac/apply-rbac-persona.sh --namespace demo --persona read-only-developer</code></td>
+<td><code>scripts\15-rbac\apply-rbac-persona.bat --namespace demo --persona read-only-developer</code></td>
+</tr>
+<tr class="odd">
+<td>Produce one security report for the whole cluster (risky workloads,
+RBAC, exposure, isolation)</td>
+<td><code>./scripts/41-security/generate-security-report.sh</code></td>
+<td><code>scripts\41-security\generate-security-report.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3
+id="check-namespace-security"><code>check-namespace-security</code></h3>
+<p>Review the security settings of one namespace (pod security, network
+isolation, quotas, service accounts, plain-text secrets).</p>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be? This script inspects the security settings and tells you PASS or
+FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get networkpolicies -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get resourcequotas -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/check-namespace-security.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="check-pod-security-standards"><code>check-pod-security-standards</code></h3>
+<p>Compare the pods of a namespace with the Kubernetes Pod Security
+Standards (baseline and restricted).</p>
+<p>The Pod Security Standards are three levels of house rules for pods:
+privileged (anything goes), baseline (no obviously dangerous settings)
+and restricted (current best practice). A namespace can enforce a level
+with a label, and Kubernetes then refuses pods that break the rules.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl label --dry-run=server --overwrite namespace &lt;ns&gt; pod-security.kubernetes.io/enforce=&lt;level&gt;</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/check-pod-security-standards.sh --namespace demo --level baseline</code></li>
+</ul>
+<h3
+id="check-network-isolation"><code>check-network-isolation</code></h3>
+<p>Review how well a namespace is isolated on the network
+(NetworkPolicies, Istio mTLS and authorization, exposed Services).</p>
+<p>A NetworkPolicy is like a staff-only sign on a door: it says who may
+walk through and who may not. This script inspects the network policies
+and tells you PASS or FAIL for each thing it looked at. It only looks;
+it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get networkpolicies -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get peerauthentications.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get authorizationpolicies.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/check-network-isolation.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="check-public-services"><code>check-public-services</code></h3>
+<p>List everything that is reachable from outside the cluster (load
+balancers, node ports, Ingress and gateway hosts).</p>
+<p>A Service is like the phone number of a department: you call one
+number and whoever is on duty answers. This script inspects the services
+and tells you PASS or FAIL for each thing it looked at. It only looks;
+it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get services -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get ingresses -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get gateways.networking.istio.io -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/check-public-services.sh --namespace istio-ingress</code></li>
+</ul>
+<h3 id="get-root-containers"><code>get-root-containers</code></h3>
+<p>List containers that are allowed to run as the root user.</p>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be? This script reads the current security settings and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/get-root-containers.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-privileged-pods"><code>get-privileged-pods</code></h3>
+<p>List containers that run in privileged mode (full access to the
+node).</p>
+<p>A privileged container is an employee with the master key to the
+whole building, not only to their own counter. A few infrastructure pods
+truly need it (network plugins, storage drivers). An ordinary
+application never does.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/get-privileged-pods.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="get-pods-without-limits"><code>get-pods-without-limits</code></h3>
+<p>List containers that lack CPU or memory requests or a memory
+limit.</p>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be? This script reads the current security settings and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/get-pods-without-limits.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-host-path-volumes"><code>get-host-path-volumes</code></h3>
+<p>List pods that mount a folder of the node's own file system
+(hostPath).</p>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be? This script reads the current security settings and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/get-host-path-volumes.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="get-effective-permissions"><code>get-effective-permissions</code></h3>
+<p>List everything you (or an impersonated user or service account) may
+do in a namespace.</p>
+<p>RBAC is like the job descriptions of the store: a cashier may open
+the till, only the manager may open the safe. This script reads the
+current permission rules and shows them, so you can see what exists and
+how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl auth can-i --list --as=&lt;as-sa&gt;</code></li>
+<li><code>kubectl auth can-i --list [--as=&lt;user&gt;] [--as-group=&lt;_&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/15-rbac/get-effective-permissions.sh --namespace demo --user jane@example.com</code></li>
+</ul>
+<h3 id="apply-rbac-persona"><code>apply-rbac-persona</code></h3>
+<p>Install one of the toolkit's ready-made least-privilege Roles into a
+namespace.</p>
+<p>Instead of writing a job description from scratch, pick one from the
+folder of standard ones: 'may look but not touch', 'may restart and
+scale', 'runs the backups'. Each is written to allow only what that job
+needs.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;root&gt;/manifests/rbac/&lt;persona&gt;.yaml --field-manager=k8s-platform-toolkit (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/15-rbac/apply-rbac-persona.sh --namespace demo --persona deployment-automation --dry-run</code></li>
+</ul>
+<h3
+id="generate-security-report"><code>generate-security-report</code></h3>
+<p>Produce one security report for the whole cluster (risky workloads,
+RBAC, exposure, isolation).</p>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page. This script collects information about
+the reports and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get clusterrolebindings -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get clusterroles -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get services -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get peerauthentications.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/generate-security-report.sh --output html --output-file ./output/security-report.html</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-namespace-security</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-pod-security-standards</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-network-isolation</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-public-services</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-root-containers</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, POD, CONTAINER,
+RUN-AS-USER, POD-RUN-AS-USER, WHY. With --output json, yaml, csv,
+markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>get-privileged-pods</code></td>
+<td>One row per privileged container, including init containers. 'No
+resources found' is the good answer for application namespaces.</td>
+</tr>
+<tr class="odd">
+<td><code>get-pods-without-limits</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, POD, CONTAINER,
+CPU-REQUEST, MEMORY-REQUEST, CPU-LIMIT, MEMORY-LIMIT, QOS. With --output
+json, yaml, csv, markdown or html the same rows are printed in that
+format.</td>
+</tr>
+<tr class="even">
+<td><code>get-host-path-volumes</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, POD, VOLUME,
+HOST-PATH, TYPE, NODE. With --output json, yaml, csv, markdown or html
+the same rows are printed in that format.</td>
+</tr>
+<tr class="odd">
+<td><code>get-effective-permissions</code></td>
+<td>The table printed by 'kubectl auth can-i --list': resources,
+non-resource URLs, resource names and verbs.</td>
+</tr>
+<tr class="even">
+<td><code>apply-rbac-persona</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>generate-security-report</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/41-security/check-namespace-security.sh --namespace demo</code>
+- Review the security settings of one namespace (pod security, network
+isolation, quotas, service accounts, plain-text secrets).</li>
+<li><code>./scripts/41-security/check-pod-security-standards.sh --namespace demo</code>
+- Compare the pods of a namespace with the Kubernetes Pod Security
+Standards (baseline and restricted).</li>
+<li><code>./scripts/41-security/check-network-isolation.sh --namespace demo</code>
+- Review how well a namespace is isolated on the network
+(NetworkPolicies, Istio mTLS and authorization, exposed Services).</li>
+<li><code>./scripts/42-testing/run-security-tests.sh --namespace demo</code>
+- Test the security of an installed demonstration - namespace hardening,
+policies, token checks at the mesh and at the API.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Believing base64 in a Secret is encryption.</td>
+<td>It is only an encoding. Limit who may read Secrets, encrypt etcd, or
+use an external secret store.</td>
+</tr>
+<tr class="even">
+<td>A password as a command-line option.</td>
+<td>Options show up in the process list and the shell history. Use a
+prompt or a protected file.</td>
+</tr>
+<tr class="odd">
+<td>The cluster-admin role for everyday work.</td>
+<td>Use the ready-made roles in <code>manifests/rbac/</code>:
+<code>apply-rbac-persona</code>.</td>
+</tr>
+<tr class="even">
+<td>Disabling a check to make something pass.</td>
+<td>Fix the workload. If you really need an exception, write down why
+and for how long.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A pod is rejected by Pod Security.</td>
+<td><code>check-pod-security-standards</code></td>
+</tr>
+<tr class="even">
+<td>You do not know who may do what.</td>
+<td><code>get-effective-permissions</code></td>
+</tr>
+<tr class="odd">
+<td>Something is reachable from outside and should not be.</td>
+<td><code>check-public-services</code></td>
+</tr>
+<tr class="even">
+<td>You need a summary for a review.</td>
+<td><code>generate-security-report</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Secrets: never printed, never on a command line, never committed. An
+external secret store (for example Azure Key Vault) is supported.</li>
+<li>Access: least privilege, separate roles for reading, deploying and
+administrating.</li>
+<li>Network: mTLS in the mesh, network policies per namespace,
+dashboards not published.</li>
+<li>Supply chain: pinned versions, no <code>latest</code>, official
+sources, checksums for offline bundles.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>The checks only read. Roles created with
+<code>apply-rbac-persona</code> are removed with
+<code>kubectl delete -f</code> on the same file, or by deleting the
+namespace.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/concepts/configuration/secret/#information-security-for-secrets">https://kubernetes.io/docs/concepts/configuration/secret/#information-security-for-secrets</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/">https://kubernetes.io/docs/concepts/security/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/pod-security-standards/">https://kubernetes.io/docs/concepts/security/pod-security-standards/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/pod-security-admission/">https://kubernetes.io/docs/concepts/security/pod-security-admission/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/security-checklist/">https://kubernetes.io/docs/concepts/security/security-checklist/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">https://kubernetes.io/docs/reference/access-authn-authz/rbac/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/access-authn-authz/authorization/">https://kubernetes.io/docs/reference/access-authn-authz/authorization/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/rbac-good-practices/">https://kubernetes.io/docs/concepts/security/rbac-good-practices/</a></li>
+<li><a
+href="https://www.shellcheck.net/wiki/Home">https://www.shellcheck.net/wiki/Home</a></li>
+<li><a
+href="https://bats-core.readthedocs.io/en/stable/">https://bats-core.readthedocs.io/en/stable/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="33-Troubleshooting.html">Troubleshooting</a> - Back to
+the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

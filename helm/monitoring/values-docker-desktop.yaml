@@ -1,0 +1,3 @@
+# Docker Desktop Kubernetes: defaults, with the PostgreSQL exporter when it is installed.
+selectorLabels:
+  release: monitoring

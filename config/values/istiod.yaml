@@ -1,0 +1,31 @@
+# Istio control plane (chart "istiod" 1.32.2).
+pilot:
+  autoscaleEnabled: false
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+meshConfig:
+  # Envoy access log on standard output: get-istio-proxy-logs, diagnose-503 ...
+  # read it (response flags such as UF, UH, NR, UT explain failures).
+  accessLogFile: /dev/stdout
+  # Application metrics are served together with the sidecar's on port 15020.
+  enablePrometheusMerge: true
+  defaultConfig:
+    # Start the application only when its sidecar is ready.
+    holdApplicationUntilProxyStarts: true
+  # Tracing backend used by enable-istio-tracing (a Telemetry resource selects it).
+  extensionProviders:
+    - name: otel-tracing
+      opentelemetry:
+        service: jaeger.monitoring.svc.cluster.local
+        port: 4317
+global:
+  proxy:
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+      limits:
+        memory: 256Mi

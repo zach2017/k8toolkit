@@ -1,0 +1,340 @@
+category: 37-tracing
+title: Distributed tracing (Jaeger and OpenTelemetry)
+concept: tracing
+doc: docs/29-Kiali-and-Tracing.md
+nskey: MONITORING_NAMESPACE
+about: |
+  Follow one request on its way through the platform: from the ingress
+  gateway, through each sidecar, into each Java service.
+
+  The words:
+    trace       the whole journey of one request. It has a trace ID.
+    span        one step of the journey (one service handling the request).
+                Each span has a span ID and knows its parent span.
+    propagation passing the trace ID on with every outgoing call, in the HTTP
+                header "traceparent" (the W3C Trace Context standard).
+    sampling    recording only a share of all requests, to save resources.
+
+  Who creates spans here:
+    - The Istio sidecars and the gateway (enable-istio-tracing). They see
+      every request, but cannot know which outgoing call belongs to which
+      incoming request - only the application knows that.
+    - The Java applications (configure-java-tracing), through the
+      OpenTelemetry Java agent that the OpenTelemetry Operator injects. The
+      agent passes the trace headers on, which joins the sidecar spans of
+      several services into ONE trace.
+
+  All spans are sent to Jaeger (OTLP, port 4317 or 4318), where you can
+  search and read them (port-forward-jaeger).
+
+  The demonstration Jaeger keeps traces in memory only. It is a teaching
+  tool, not a production tracing backend.
+docs:
+  - https://www.jaegertracing.io/docs/latest/
+  - https://opentelemetry.io/docs/platforms/kubernetes/operator/automatic/
+  - https://istio.io/latest/docs/tasks/observability/distributed-tracing/opentelemetry/
+  - https://www.w3.org/TR/trace-context/
+
+x-args:
+  n:
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+    memory: &memory "The demonstration Jaeger stores traces in memory: they are gone when its pod restarts, and old traces are dropped when memory fills up."
+
+tpl:
+  telemetry: |
+    apiVersion: telemetry.istio.io/v1
+    kind: Telemetry
+    metadata:
+      name: %{tname}
+      namespace: %{tns}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      tracing:
+        - providers:
+            - name: %{provider}
+          randomSamplingPercentage: %{sampling|int}
+  instrumentation: |
+    apiVersion: opentelemetry.io/v1alpha1
+    kind: Instrumentation
+    metadata:
+      name: %{instrumentation}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      exporter:
+        endpoint: %{endpoint|q}
+      propagators:
+        - tracecontext
+        - baggage
+      sampler:
+        type: parentbased_traceidratio
+        argument: %{ratio|q}
+      java:
+        image: %{agent-image} #?agent-image
+        env:
+          - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf}
+          - {name: OTEL_METRICS_EXPORTER, value: none}
+          - {name: OTEL_LOGS_EXPORTER, value: none}
+  inject-patch: |
+    {"spec": {"template": {"metadata": {"annotations": {"instrumentation.opentelemetry.io/inject-java": %{inject|q}}}}}}
+  not-ready: '{{if not .items}}no Deployment found{{"\n"}}{{end}}{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}'
+  svc-ports: '{{range .items}}{{range .spec.ports}}{{.port}}{{"\n"}}{{end}}{{end}}'
+
+tasks:
+  install-jaeger:
+    p: Install Jaeger (version 2, all-in-one, traces kept in memory) for the tracing demonstration.
+    op: change
+    traits: [kube, nons, change, timeout]
+    b: |
+      censure "Namespace ${CFG.MONITORING_NAMESPACE}" namespace ${CFG.MONITORING_NAMESPACE}
+      helm-component jaeger
+      if !dry-run
+        note "Next: get-jaeger-status, enable-istio-tracing, configure-java-tracing, then port-forward-jaeger."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    x: "Jaeger is the store's parcel tracker: every request gets a tracking number (the trace ID), and each station it passes stamps the time. Afterwards you can read the whole route and see where it waited."
+    notes: [*memory, "Settings: config/values/jaeger.yaml. Without a 'userconfig' Jaeger 2 runs its built-in all-in-one configuration.", "Jaeger receives spans on port 4317 (OTLP over gRPC) and 4318 (OTLP over HTTP) and serves its user interface on port 16686.", "Not exposed outside the cluster. The user interface has no sign-in: reach it only with port-forward-jaeger."]
+    rel: [get-jaeger-status, enable-istio-tracing, configure-java-tracing, port-forward-jaeger, uninstall-jaeger]
+
+  uninstall-jaeger:
+    p: Remove Jaeger (all stored traces are lost).
+    op: destroy
+    traits: [kube, nons, confirm]
+    b: |
+      helm-uninstall ${VER.jaeger.release} ${CFG.MONITORING_NAMESPACE}
+      if !dry-run
+        note "Sidecars and Java agents still try to send spans. Switch that off too: disable-istio-tracing, configure-java-tracing --disable."
+      end
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    rel: [install-jaeger, disable-istio-tracing, configure-java-tracing]
+
+  get-jaeger-status:
+    p: Show the state of Jaeger - pods, Service ports and whether the mesh is configured to send traces to it.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      let? svc = kn get services --selector=app.kubernetes.io/name=jaeger -o name
+      report "Jaeger status"
+      field "Namespace" "${NS}"
+      check "Jaeger is installed and every replica is ready" empty "" 15 "Jaeger is missing or not ready." "install-jaeger get-jaeger-logs describe-pod" tpl @not-ready deployments --selector=app.kubernetes.io/name=jaeger
+      show "Image" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{.image}} {{end}}{{end}}' deployments --selector=app.kubernetes.io/name=jaeger
+      show "Services (name type ports)" tpl '{{range .items}}{{.metadata.name}} {{.spec.type}} {{range .spec.ports}}{{.port}} {{end}}{{"\n"}}{{end}}' services --selector=app.kubernetes.io/name=jaeger
+      check "A Jaeger Service offers port 4317 (OTLP over gRPC, used by the sidecars)" match '^4317$' 8 "No Jaeger Service exposes port 4317, so the Istio sidecars cannot deliver spans. Add the port with the chart value 'jaeger.service.extraPorts' in config/values/jaeger.yaml and run install-jaeger again." "install-jaeger" tpl @svc-ports services --selector=app.kubernetes.io/name=jaeger
+      wcheck "A Jaeger Service offers port 4318 (OTLP over HTTP, used by the Java agent)" match '^4318$' 20 "No Jaeger Service exposes port 4318. Point configure-java-tracing at a port that exists (--endpoint), or add the port in config/values/jaeger.yaml." "configure-java-tracing" tpl @svc-ports services --selector=app.kubernetes.io/name=jaeger
+      if svc
+        check "Jaeger is not exposed outside the cluster by its Service" empty "" 8 "A Jaeger Service is of type NodePort or LoadBalancer. Its user interface has no sign-in." "get-service-status" tpl '{{range .items}}{{if ne .spec.type "ClusterIP"}}{{.metadata.name}} ({{.spec.type}}){{"\n"}}{{end}}{{end}}' services --selector=app.kubernetes.io/name=jaeger
+      else
+        skip "Jaeger is not exposed outside the cluster by its Service" "No Jaeger Service was found (label app.kubernetes.io/name=jaeger), so there is nothing to judge."
+      end
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: [*memory]
+    rel: [install-jaeger, check-distributed-tracing, get-jaeger-logs, port-forward-jaeger]
+
+  port-forward-jaeger:
+    p: Forward a local port to the Jaeger user interface (for your eyes only).
+    a: ["local-port=16686|port|Port on this computer", "address=127.0.0.1|str|Local address to listen on"]
+    op: local
+    stream: true
+    fmt: text
+    b: |
+      let? dep = first 1 kn get deployments --selector=app.kubernetes.io/name=jaeger -o name
+      if !dep
+        fail 6 "No Jaeger Deployment (label app.kubernetes.io/name=jaeger) in namespace ${NS}. Is Jaeger installed? See get-jaeger-status."
+      end
+      if address == 0.0.0.0
+        warn "Listening on 0.0.0.0 opens Jaeger to every computer on your network. It has no sign-in: anyone can read every trace."
+      end
+      note "Forwarding http://localhost:${local-port} to ${dep} port 16686 in namespace ${NS}. Stop with Ctrl+C."
+      note "In the user interface choose a Service (for example java-api-server or istio-ingressgateway.istio-ingress) and press 'Find Traces'."
+      kstream port-forward --namespace=${NS} --address=${address} ${dep} ${local-port}:16686
+    ex: ["", "--local-port 26686"]
+    noauto_ex: true
+    notes: ["Traces can contain addresses, user names and other request details. Treat the user interface as internal."]
+    rel: [get-jaeger-status, check-distributed-tracing, port-forward-kiali, port-forward-grafana]
+
+  install-opentelemetry:
+    p: Install the OpenTelemetry Operator, which can add the OpenTelemetry Java agent to pods without changing their image.
+    op: change
+    admin: yes
+    traits: [kube, nons, change, timeout]
+    b: |
+      censure "Namespace ${CFG.MONITORING_NAMESPACE}" namespace ${CFG.MONITORING_NAMESPACE}
+      helm-component opentelemetry
+      if !dry-run
+        note "Next: get-opentelemetry-status, then configure-java-tracing for each Java Deployment."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    notes: ["Settings: config/values/opentelemetry.yaml - the chart generates the certificate of its admission webhook itself, so cert-manager is not required.", "The operator installs CRDs (Instrumentation, OpenTelemetryCollector ...) and an admission webhook that changes pods ONLY when they carry an 'instrumentation.opentelemetry.io/inject-...' annotation.", "The webhook's failure policy for pods is 'Ignore': if the operator is down, pods still start - without the agent."]
+    rel: [get-opentelemetry-status, configure-java-tracing, install-jaeger, uninstall-opentelemetry]
+
+  uninstall-opentelemetry:
+    p: Remove the OpenTelemetry Operator (pods keep an already injected agent until they restart).
+    op: destroy
+    admin: yes
+    traits: [kube, nons, confirm]
+    b: |
+      helm-uninstall ${VER.opentelemetry.release} ${CFG.MONITORING_NAMESPACE}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    notes: ["Remove the injection annotation from your Deployments first (configure-java-tracing --disable), otherwise the next pod restart silently starts without an agent."]
+    rel: [install-opentelemetry, configure-java-tracing, get-opentelemetry-status]
+
+  get-opentelemetry-status:
+    p: Show the state of the OpenTelemetry Operator and list the Instrumentation objects and the workloads that use them.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "OpenTelemetry status"
+      field "Namespace of the operator" "${NS}"
+      check "The Instrumentation CRD is installed" ok "" 6 "The OpenTelemetry Operator is not installed." "install-opentelemetry" k get customresourcedefinition instrumentations.opentelemetry.io -o name
+      check "The operator is installed and every replica is ready" empty "" 15 "The operator is missing or not ready: new pods start WITHOUT the agent." "install-opentelemetry get-pod-logs" tpl @not-ready deployments --selector=app.kubernetes.io/name=opentelemetry-operator
+      evidence "Instrumentation objects (namespace/name -> endpoint, sampler)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}} -> {{.spec.exporter.endpoint}}, {{.spec.sampler.type}} {{.spec.sampler.argument}}{{"\n"}}{{end}}' instrumentations.opentelemetry.io --all-namespaces
+      evidence "Deployments that ask for the Java agent (namespace/name: annotation)" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{with .spec.template.metadata.annotations}}{{with index . "instrumentation.opentelemetry.io/inject-java"}}{{if ne . "false"}}{{$n}}: {{.}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' deployments --all-namespaces
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    rel: [install-opentelemetry, configure-java-tracing, check-distributed-tracing]
+
+  enable-istio-tracing:
+    p: Tell the Istio sidecars (of one namespace, or the whole mesh) to record traces and send them to the tracing backend.
+    a: ["sampling=10|int|Share of requests to record, in percent (0-100)", "provider=otel-tracing|str|Name of the tracing provider in Istio's mesh configuration", "mesh-wide!|Apply to the whole mesh instead of one namespace"]
+    op: change
+    nskey: DEMO_NAMESPACE
+    b: |
+      limit ${sampling} --sampling 100 0
+      let? hit = grep 'name: *${provider}( |$)' ctpl '{{.data.mesh}}' configmap istio --namespace=${CFG.ISTIO_NAMESPACE}
+      if !hit
+        fail 6 "Istio's mesh configuration has no tracing provider named '${provider}' (ConfigMap istio in namespace ${CFG.ISTIO_NAMESPACE}). The toolkit defines it in config/values/istiod.yaml: run upgrade-istiod, then try again."
+      end
+      set tns = ${NS}
+      set tname = tracing
+      if mesh-wide
+        set tns = ${CFG.ISTIO_NAMESPACE}
+        set tname = mesh-default
+      end
+      capply @telemetry
+      if !dry-run
+        note "Sidecars pick the setting up within seconds; no restart is needed. Send a few requests, then look: check-distributed-tracing, port-forward-jaeger."
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo --sampling 100", "--mesh-wide --sampling 1"]
+    noauto_ex: true
+    notes:
+      - "This creates an Istio Telemetry object: 'tracing' in the chosen namespace, or 'mesh-default' in the Istio root namespace with --mesh-wide."
+      - "Sampling 100 records every request: fine for a demonstration, expensive in production. Start with 1 on busy systems."
+      - "Sidecars alone give you one short trace per hop. Only the application can connect them, by passing the 'traceparent' header on with its outgoing calls: configure-java-tracing does that for the Java applications."
+      - "On AKS with the Istio add-on the mesh configuration lives in the ConfigMap istio-shared-configmap-REVISION; define the provider there as Microsoft documents."
+      - *own
+    rel: [disable-istio-tracing, configure-java-tracing, check-distributed-tracing, install-jaeger, upgrade-istiod]
+
+  disable-istio-tracing:
+    p: Stop the Istio sidecars (of one namespace, or the whole mesh) from recording traces - removes the Telemetry object that enable-istio-tracing made.
+    a: ["mesh-wide!|Remove the mesh-wide setting instead of one namespace's"]
+    op: change
+    nskey: DEMO_NAMESPACE
+    b: |
+      set tns = ${NS}
+      set tname = tracing
+      if mesh-wide
+        set tns = ${CFG.ISTIO_NAMESPACE}
+        set tname = mesh-default
+      end
+      let? own = ctpl '{{with .metadata.labels}}{{with index . "app.kubernetes.io/managed-by"}}{{.}}{{end}}{{end}}' telemetries.telemetry.istio.io ${tname} --namespace=${tns}
+      if !ok k get telemetries.telemetry.istio.io ${tname} --namespace=${tns} -o name
+        note "No Telemetry object ${tns}/${tname}. Tracing was not enabled by this toolkit there; nothing to do."
+      else
+        if own != k8s-platform-toolkit
+          fail 16 "Telemetry ${tns}/${tname} was not created by this toolkit (label app.kubernetes.io/managed-by is '${own}'). Not deleting it; it may also configure metrics or access logs."
+        end
+        cmutate "Delete Telemetry ${tns}/${tname}" delete telemetries.telemetry.istio.io ${tname} --namespace=${tns}
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo", "--mesh-wide"]
+    noauto_ex: true
+    rel: [enable-istio-tracing, check-distributed-tracing]
+
+  configure-java-tracing:
+    p: Switch tracing on (or off) for a Java Deployment by letting the OpenTelemetry Operator inject the Java agent.
+    a:
+      - "deployment+|k8sname|Deployment of the Java application"
+      - "endpoint|url|Where the agent sends spans (default: the toolkit's Jaeger, OTLP over HTTP)"
+      - "ratio=1|str|Share of new traces to record, between 0 and 1 (1 = all, 0.1 = ten percent)"
+      - "instrumentation=toolkit-java|k8sname|Name of the Instrumentation object in the namespace"
+      - "agent-image|image|Java agent image, for clusters without access to ghcr.io"
+      - "disable!|Switch tracing off for the Deployment"
+    op: change
+    nskey: DEMO_NAMESPACE
+    b: |
+      if !ok kn get deployment ${deployment} -o name
+        fail 6 "Deployment ${deployment} was not found in namespace ${NS}."
+      end
+      if disable
+        set inject = false
+        render-to ${TMP}/inject.json @inject-patch
+        mutate "Switch the Java agent OFF for deployment/${deployment} (its pods restart one by one)" patch deployment ${deployment} --type=merge --patch-file=${TMP}/inject.json
+      else
+        if !ok k get customresourcedefinition instrumentations.opentelemetry.io -o name
+          fail 6 "The OpenTelemetry Operator is not installed (no Instrumentation CRD). Run install-opentelemetry first."
+        end
+        if !ok fn tk_ratio_ok ${ratio}
+          fail 2 "--ratio must be a number between 0 and 1, for example 1, 0.5 or 0.01 (got '${ratio}')."
+        end
+        default endpoint = http://jaeger.${CFG.MONITORING_NAMESPACE}.svc.${DOMAIN}:4318
+        if agent-image
+          if !ok fn tk_image_pinned ${agent-image}
+            fail 8 "The image '${agent-image}' has no fixed tag or digest. Pin it, never 'latest'."
+          end
+        end
+        apply @instrumentation
+        set inject = ${instrumentation}
+        render-to ${TMP}/inject.json @inject-patch
+        mutate "Switch the Java agent ON for deployment/${deployment} (its pods restart one by one)" patch deployment ${deployment} --type=merge --patch-file=${TMP}/inject.json
+        if !dry-run
+          note "New pods start with the agent. Check: get-opentelemetry-status, then send requests and run check-distributed-tracing."
+        end
+      end
+    ex: ["--namespace demo --deployment java-api-server --dry-run", "--namespace demo --deployment java-api-server", "--namespace demo --deployment java-api-server --ratio 0.1", "--namespace demo --deployment java-api-server --disable"]
+    noauto_ex: true
+    downtime: "The Deployment's pods are replaced one after another (a rolling restart). With one replica there is a short interruption."
+    x: "The agent is a courier who rides along inside the application: it notes every incoming and outgoing call and copies the tracking number (trace ID) onto every parcel the application sends on."
+    notes:
+      - "How it works: an Instrumentation object says where spans go and how many to record; the annotation instrumentation.opentelemetry.io/inject-java on the pod template asks the operator to add the agent when a pod starts. The application image is not changed."
+      - "The agent propagates W3C Trace Context ('traceparent') and baggage headers, so sidecar spans and application spans join into one trace."
+      - "Only traces are exported; the agent's metrics and logs exporters are switched off (Prometheus already collects the metrics)."
+      - "The agent adds start-up time and some memory (plan for about 100 MiB more). Raise the memory limit of small pods if they restart."
+      - "Use --ratio below 1 for busy services; the decision is made once at the start of a trace and inherited by every service behind it."
+      - *own
+    rel: [install-opentelemetry, get-opentelemetry-status, enable-istio-tracing, check-distributed-tracing, restart-java-application]
+
+  check-distributed-tracing:
+    p: Check the whole tracing chain - backend, mesh configuration, application agents - and show which services have delivered traces.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      let? pod = first 1 tpl '{{range .items}}{{if eq .status.phase "Running"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' pods --selector=app.kubernetes.io/name=jaeger
+      report "Distributed tracing check"
+      field "Namespace of the tracing backend" "${NS}"
+      check "Jaeger is installed and ready" empty "" 15 "Jaeger is missing or not ready: nobody receives the spans." "install-jaeger get-jaeger-status" tpl @not-ready deployments --selector=app.kubernetes.io/name=jaeger
+      check "A Jaeger Service offers the OTLP port 4317" match '^4317$' 8 "The sidecars send spans to port 4317 of the Jaeger Service, which does not offer it." "get-jaeger-status" tpl @svc-ports services --selector=app.kubernetes.io/name=jaeger
+      check "Istio knows a tracing provider (mesh configuration)" nonempty "" 6 "Istio's mesh configuration defines no OpenTelemetry tracing provider. See config/values/istiod.yaml and run upgrade-istiod." "upgrade-istiod enable-istio-tracing" grep 'opentelemetry:' ctpl '{{.data.mesh}}' configmap istio --namespace=${CFG.ISTIO_NAMESPACE}
+      check "At least one Telemetry object switches tracing on" nonempty "" 6 "No Istio Telemetry object enables tracing: the sidecars record nothing." "enable-istio-tracing" ctpl '{{range .items}}{{if .spec.tracing}}{{.metadata.namespace}}/{{.metadata.name}} sampling={{range .spec.tracing}}{{.randomSamplingPercentage}}%{{end}}{{"\n"}}{{end}}{{end}}' telemetries.telemetry.istio.io --all-namespaces
+      if ok k get customresourcedefinition instrumentations.opentelemetry.io -o name
+        wcheck "At least one Deployment asks for the Java agent" nonempty "" 20 "No Deployment carries the injection annotation. Sidecar spans exist, but each hop is its own short trace: the applications do not pass the trace headers on." "configure-java-tracing" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{with .spec.template.metadata.annotations}}{{with index . "instrumentation.opentelemetry.io/inject-java"}}{{if ne . "false"}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' deployments --all-namespaces
+      else
+        skip "At least one Deployment asks for the Java agent" "The OpenTelemetry Operator is not installed (install-opentelemetry). Sidecar spans still work; they are not joined across services."
+      end
+      if pod
+        evidence "Services that have delivered traces to Jaeger (answer of its API)" k get --raw=/api/v1/namespaces/${NS}/pods/${pod}:16686/proxy/api/services
+      else
+        skip "Services that have delivered traces to Jaeger" "No running Jaeger pod to ask."
+      end
+      endreport
+    ex: ["", "--output markdown"]
+    noauto_ex: true
+    notes:
+      - "Read the last line like this: {\"data\":[\"java-api-server\",\"istio-ingressgateway.istio-ingress\", ...]} lists every service Jaeger has spans from. An empty list (\"data\":null or []) after you sent requests means spans do not arrive - check the steps above it."
+      - "To follow ONE request: send it with a known ID, for example curl -H 'traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01' URL, then search that trace ID (the 32 characters after '00-') in the Jaeger user interface. The last two digits '01' ask for the trace to be recorded regardless of sampling."
+      - "The Jaeger API is read through the API server's pod proxy; needs the permission 'get pods/proxy' in the monitoring namespace."
+      - *memory
+    rel: [get-jaeger-status, enable-istio-tracing, configure-java-tracing, get-opentelemetry-status, port-forward-jaeger]

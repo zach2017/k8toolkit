@@ -1,0 +1,11 @@
+# Kind and Docker Desktop hide the control-plane components behind localhost,
+# so their scrape targets would be shown as DOWN. Switch those monitors off
+# rather than teach people to ignore red targets.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

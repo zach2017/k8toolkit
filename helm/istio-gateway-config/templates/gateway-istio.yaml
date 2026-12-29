@@ -1,0 +1,47 @@
+{{- include "istio-gateway-config.validate" . -}}
+{{- if eq .Values.api "istio" }}
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Values.gatewayName }}
+  labels:
+    {{- include "istio-gateway-config.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- toYaml .Values.selector | nindent 4 }}
+  servers:
+    {{- if .Values.http.enabled }}
+    - port:
+        number: {{ .Values.http.port }}
+        name: http
+        protocol: HTTP
+      hosts:
+        {{- toYaml .Values.hosts | nindent 8 }}
+      {{- if and .Values.http.redirectToHttps .Values.https.enabled }}
+      tls:
+        httpsRedirect: true
+      {{- end }}
+    {{- end }}
+    {{- if .Values.https.enabled }}
+    - port:
+        number: {{ .Values.https.port }}
+        name: https
+        protocol: HTTPS
+      hosts:
+        {{- toYaml .Values.hosts | nindent 8 }}
+      tls:
+        mode: SIMPLE
+        credentialName: {{ .Values.https.credentialName }}
+        minProtocolVersion: {{ .Values.https.minProtocolVersion }}
+    {{- end }}
+    {{- if and .Values.passthrough.enabled .Values.passthrough.hosts }}
+    - port:
+        number: {{ .Values.passthrough.port }}
+        name: tls-passthrough
+        protocol: TLS
+      hosts:
+        {{- toYaml .Values.passthrough.hosts | nindent 8 }}
+      tls:
+        mode: PASSTHROUGH
+    {{- end }}
+{{- end }}

@@ -1,0 +1,605 @@
+category: 02-cluster
+title: Cluster Management
+concept: cluster
+doc: docs/02-Kubernetes-Basics.md
+about: |
+  Read-only views of the whole cluster: health, version, capacity, events and
+  the control plane. On managed platforms such as AKS the provider runs etcd,
+  the scheduler and the controller manager; checks that cannot see them report
+  UNKNOWN or "managed" - never FAIL.
+docs:
+  - https://kubernetes.io/docs/concepts/overview/components/
+  - https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  - https://kubernetes.io/docs/reference/using-api/health-checks/
+
+tpl:
+  one-per-item: '{{range .items}}x{{"\n"}}{{end}}'
+  ready-nodes: '{{range .items}}{{range .status.conditions}}{{if and (eq .type "Ready") (eq .status "True")}}x{{"\n"}}{{end}}{{end}}{{end}}'
+  notready-nodes: '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}'
+  restarting: '{{range $p := .items}}{{range .status.containerStatuses}}{{if gt .restartCount 3}}{{$p.metadata.namespace}}/{{$p.metadata.name}} ({{.name}}: {{.restartCount}} restarts){{"\n"}}{{end}}{{end}}{{end}}'
+  node-capacity: '{{range .items}}{{.metadata.name}}: cpu {{.status.capacity.cpu}}, memory {{.status.capacity.memory}}, pods {{.status.capacity.pods}}{{"\n"}}{{end}}'
+  pv-status: '{{range .items}}{{.metadata.name}} {{.status.phase}} {{.spec.capacity.storage}}{{"\n"}}{{end}}'
+  pv-bad: '{{range .items}}{{if and (ne .status.phase "Bound") (ne .status.phase "Available")}}{{.metadata.name}} {{.status.phase}}{{"\n"}}{{end}}{{end}}'
+  warn-events: '{{range .items}}{{.metadata.namespace}} {{.involvedObject.kind}}/{{.involvedObject.name}} {{.reason}}: {{printf "%.120s" .message}}{{"\n"}}{{end}}'
+  apiservices-bad: '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Available") (ne .status "True")}}{{$n}}: {{.reason}}{{"\n"}}{{end}}{{end}}{{end}}'
+  cp-pods: '{{range .items}}{{.metadata.name}} {{.status.phase}}{{"\n"}}{{end}}'
+  lease: '{{.spec.holderIdentity}} (renewed {{.spec.renewTime}})'
+  deploy-unavailable: '{{range .items}}{{if ne (or .status.availableReplicas 0) (or .spec.replicas 0)}}{{.metadata.namespace}}/{{.metadata.name}} {{or .status.availableReplicas 0}}/{{or .spec.replicas 0}}{{"\n"}}{{end}}{{end}}'
+
+cols:
+  events: &evcols
+    NAMESPACE: .metadata.namespace
+    "LAST-SEEN:age": '={{or .lastTimestamp .eventTime}}'
+    TYPE: .type
+    REASON: .reason
+    OBJECT: '={{.involvedObject.kind}}/{{.involvedObject.name}}'
+    COUNT: .count
+    "MESSAGE:unq": '={{printf "%q" .message}}'
+
+tasks:
+  get-cluster-status:
+    p: Show a one-screen summary of the cluster (version, nodes, workloads, pods and warnings).
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster status"
+      show "Cluster address" fn tk_server_url
+      stat "Kubernetes version" kubernetesVersion fn tk_k8s_server_version
+      stat "Nodes" nodes count ctpl @one-per-item nodes
+      stat "Ready nodes" readyNodes count ctpl @ready-nodes nodes
+      stat "Namespaces" namespaces count ctpl @one-per-item namespaces
+      stat "Deployments" deployments count ctpl @one-per-item deployments --all-namespaces
+      stat "Running pods" runningPods count ctpl @one-per-item pods --all-namespaces --field-selector=status.phase=Running
+      stat "Pending pods" pendingPods count ctpl @one-per-item pods --all-namespaces --field-selector=status.phase=Pending
+      stat "Failed pods" failedPods count ctpl @one-per-item pods --all-namespaces --field-selector=status.phase=Failed
+      stat "Warning events (last hour)" warningEvents count ctpl @one-per-item events --all-namespaces --field-selector=type=Warning
+      wcheck "All nodes are Ready" empty "" 15 "At least one node is not Ready. Pods on it may be unreachable or get rescheduled." "get-not-ready-nodes diagnose-node" ctpl @notready-nodes nodes
+      wcheck "No pods are Pending" eq 0 15 "Pending pods are waiting for a node, a volume or an image." "get-pending-pods diagnose-pending-pod" count ctpl @one-per-item pods --all-namespaces --field-selector=status.phase=Pending
+      wcheck "No pods are Failed" eq 0 15 "Failed pods stopped with an error." "get-failed-pods get-pod-errors" count ctpl @one-per-item pods --all-namespaces --field-selector=status.phase=Failed
+      endreport
+    ex: ["--context kind-demo-cluster", "--output json"]
+    noauto_ex: true
+    rel: [get-cluster-health, generate-cluster-report, get-nodes, get-unhealthy-pods]
+
+  get-cluster-info:
+    p: Show the addresses of the control plane and core services.
+    fmt: text
+    b: k cluster-info
+    expect: ["The URL of the Kubernetes control plane and of core add-ons such as CoreDNS."]
+    rel: [get-cluster-endpoints, get-cluster-version, get-current-context]
+
+  get-cluster-version:
+    p: Show the kubectl client version and the cluster (server) version.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster version"
+      stat "Client (kubectl)" clientVersion fn tk_tool_version kubectl
+      stat "Server (cluster)" serverVersion fn tk_k8s_server_version
+      wcheck "Client and server are within one minor version" ok "" 8 "Outside the Kubernetes version skew policy; some commands may fail in odd ways." "check-version-compatibility install-local-tool" fn tk_k8s_skew
+      wcheck "Server version is inside the tested range" ok "" 8 "The pinned Istio, KEDA and cert-manager versions document support for this range only." "check-version-compatibility" fn tk_k8s_in_tested_range
+      endreport
+    rel: [check-version-compatibility, get-node-versions, get-aks-cluster-version]
+
+  get-cluster-health:
+    p: Check the health endpoints of the API server, the nodes and the core add-ons.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster health"
+      check "API server is ready (/readyz)" ok "" 15 "The API server reports that it is not ready." "check-api-server" k get --raw=/readyz
+      check "API server is alive (/livez)" ok "" 15 "The API server liveness check failed." "check-api-server" k get --raw=/livez
+      evidence "API server checks that are not ok" fn tk_readyz_failures
+      check "All nodes are Ready" empty "" 15 "At least one node is not Ready." "get-not-ready-nodes diagnose-node" ctpl @notready-nodes nodes
+      wcheck "All aggregated APIs are available" empty "" 15 "An aggregated API (for example metrics.k8s.io) is registered but not answering. kubectl may be slow and some lists fail." "check-metrics-server get-cluster-api-resources" ctpl @apiservices-bad apiservices
+      wcheck "CoreDNS deployment is available" nomatch " 0/" 15 "Cluster DNS is down or not found by its usual label; pods cannot resolve service names." "check-core-dns diagnose-dns" fn tk_ready_summary kube-system deployments k8s-app=kube-dns
+      wcheck "No deployments are missing replicas" empty "" 15 "Some deployments have fewer available replicas than requested." "get-deployments diagnose-deployment" ctpl @deploy-unavailable deployments --all-namespaces
+      wcheck "No containers restart frequently" empty "" 15 "Containers with more than 3 restarts are usually crashing or being killed." "get-pod-restarts get-crashloop-pods" ctpl @restarting pods --all-namespaces
+      endreport
+    rel: [get-cluster-status, get-control-plane-status, watch-cluster-health, diagnose-cluster]
+
+  get-cluster-capacity:
+    p: List CPU, memory and pod capacity of every node, and what is left for workloads.
+    concept: node
+    clist: nodes
+    cols:
+      NODE: .metadata.name
+      CPU: .status.capacity.cpu
+      CPU-ALLOCATABLE: .status.allocatable.cpu
+      MEMORY: .status.capacity.memory
+      MEMORY-ALLOCATABLE: .status.allocatable.memory
+      PODS: .status.capacity.pods
+      EPHEMERAL-STORAGE: '={{index .status.capacity "ephemeral-storage"}}'
+    notes: ["Capacity is what the machine has. Allocatable is what Kubernetes may hand out to pods after reserving a share for the system."]
+    rel: [get-cluster-usage, get-node-capacity, get-cluster-pod-capacity, get-cluster-resource-quotas]
+
+  get-cluster-usage:
+    p: Show current CPU and memory use of every node.
+    b: k top nodes
+    perms: ["get, list nodes in metrics.k8s.io (needs Metrics Server)"]
+    errors: ["Metrics API not available: install Metrics Server (install-metrics-server) or use the provider's built-in one."]
+    expect: ["One row per node with CPU cores, CPU percent, memory and memory percent."]
+    rel: [get-cluster-capacity, get-node-usage, check-metrics-server, get-pod-cpu]
+
+  get-cluster-endpoints:
+    p: Show the API server address and the endpoints behind the built-in kubernetes Service.
+    b: |
+      say "API server (from kubeconfig): ${SERVER}"
+      table "ADDRESSES,PORTS" ctpl @eps endpointslices --namespace=default --selector=kubernetes.io/service-name=kubernetes
+    tpl:
+      eps: '{{range .items}}{{range .endpoints}}{{range .addresses}}{{.}},{{end}}{{end}}{{"\t"}}{{range .ports}}{{.name}}:{{.port}}/{{.protocol}} {{end}}{{"\n"}}{{end}}'
+    traits: [nons]
+    fmt: table,text,json,yaml,csv,markdown,html
+    rel: [get-cluster-info, check-api-server, get-service-endpoints]
+
+  get-cluster-events:
+    traits: [nons]
+    p: List recent events from every namespace, oldest first.
+    concept: events
+    list: events
+    selector: false
+    pre: set all-namespaces = true
+    sel: "--sort-by=.lastTimestamp [--field-selector=type=${type}]"
+    a: ["type|enum:Normal,Warning|Only events of this type"]
+    cols: *evcols
+    notes: ["Kubernetes keeps events for about one hour by default."]
+    ex: ["--type Warning", "--output json"]
+    noauto_ex: true
+    rel: [get-cluster-warnings, get-namespace-events, get-pod-events, export-events]
+
+  get-cluster-errors:
+    p: List Warning events and containers in an error state across the whole cluster.
+    concept: error
+    fmt: table,text
+    b: |
+      set all-namespaces = true
+      heading "Warning events"
+      list "NAMESPACE,LAST-SEEN:age,REASON,OBJECT,COUNT,MESSAGE:unq" @warn events --field-selector=type=Warning --sort-by=.lastTimestamp
+      heading "Containers waiting or terminated with an error"
+      list "NAMESPACE,POD,CONTAINER,STATE,REASON,RESTARTS" @bad pods
+    tpl:
+      warn: '{{range .items}}{{.metadata.namespace}}{{"\t"}}{{or .lastTimestamp .eventTime}}{{"\t"}}{{.reason}}{{"\t"}}{{.involvedObject.kind}}/{{.involvedObject.name}}{{"\t"}}{{.count}}{{"\t"}}{{printf "%q" .message}}{{"\n"}}{{end}}'
+      bad: '{{range $p := .items}}{{range .status.containerStatuses}}{{if or (and .state.waiting (ne .state.waiting.reason "ContainerCreating") (ne .state.waiting.reason "PodInitializing")) (and .state.terminated (ne .state.terminated.reason "Completed"))}}{{$p.metadata.namespace}}{{"\t"}}{{$p.metadata.name}}{{"\t"}}{{.name}}{{"\t"}}{{if .state.waiting}}Waiting{{"\t"}}{{.state.waiting.reason}}{{else}}Terminated{{"\t"}}{{.state.terminated.reason}}{{end}}{{"\t"}}{{.restartCount}}{{"\n"}}{{end}}{{end}}{{end}}'
+    traits: [nons]
+    rel: [get-cluster-warnings, get-pod-errors, summarize-errors, diagnose-cluster]
+
+  get-cluster-warnings:
+    traits: [nons]
+    p: List Warning events from every namespace, oldest first.
+    concept: events
+    list: events
+    selector: false
+    pre: set all-namespaces = true
+    sel: "--field-selector=type=Warning --sort-by=.lastTimestamp"
+    cols: *evcols
+    rel: [get-cluster-events, get-warning-events, get-cluster-errors]
+
+  get-cluster-resources:
+    p: Count the main kinds of resources in the cluster.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster resource counts"
+      stat "Nodes" nodes count ctpl @one-per-item nodes
+      stat "Namespaces" namespaces count ctpl @one-per-item namespaces
+      stat "Deployments" deployments count ctpl @one-per-item deployments --all-namespaces
+      stat "StatefulSets" statefulSets count ctpl @one-per-item statefulsets --all-namespaces
+      stat "DaemonSets" daemonSets count ctpl @one-per-item daemonsets --all-namespaces
+      stat "Jobs" jobs count ctpl @one-per-item jobs --all-namespaces
+      stat "CronJobs" cronJobs count ctpl @one-per-item cronjobs --all-namespaces
+      stat "Pods" pods count ctpl @one-per-item pods --all-namespaces
+      stat "Services" services count ctpl @one-per-item services --all-namespaces
+      stat "Ingresses" ingresses count ctpl @one-per-item ingresses --all-namespaces
+      stat "ConfigMaps" configMaps count ctpl @one-per-item configmaps --all-namespaces
+      stat "Secrets (count only)" secrets count ctpl @one-per-item secrets --all-namespaces
+      stat "PersistentVolumeClaims" persistentVolumeClaims count ctpl @one-per-item persistentvolumeclaims --all-namespaces
+      stat "PersistentVolumes" persistentVolumes count ctpl @one-per-item persistentvolumes
+      stat "StorageClasses" storageClasses count ctpl @one-per-item storageclasses
+      stat "CustomResourceDefinitions" customResourceDefinitions count ctpl @one-per-item customresourcedefinitions
+      endreport
+    notes: ["A kind you may not list is shown as UNKNOWN, not as zero."]
+    rel: [get-cluster-inventory, get-cluster-api-resources, get-namespace-resources]
+
+  get-cluster-api-resources:
+    p: List every resource type the cluster serves (built-in and custom).
+    b: k api-resources [--api-group=${api-group}] ?namespaced:--namespaced=true --sort-by=name
+    a: ["api-group|str|Only this API group, for example networking.istio.io", "namespaced!|Only namespaced resource types"]
+    expect: ["One row per resource type: name, short names, API version, namespaced or not, kind."]
+    perms: ["API discovery (allowed for every authenticated user by default)."]
+    ex: ["--api-group networking.istio.io", "--namespaced"]
+    rel: [get-cluster-api-versions, get-cluster-crds]
+
+  get-cluster-api-versions:
+    p: List the API groups and versions the cluster serves.
+    b: k api-versions
+    expect: ["One group/version per line, for example apps/v1 or networking.istio.io/v1."]
+    perms: ["API discovery (allowed for every authenticated user by default)."]
+    rel: [get-cluster-api-resources, get-cluster-crds]
+
+  get-cluster-crds:
+    p: List the CustomResourceDefinitions installed in the cluster.
+    clist: customresourcedefinitions
+    cols:
+      NAME: .metadata.name
+      GROUP: .spec.group
+      KIND: .spec.names.kind
+      SCOPE: .spec.scope
+      VERSIONS: .spec.versions[].name
+      "AGE:age": .metadata.creationTimestamp
+    ex: ["--selector app.kubernetes.io/part-of=istio", "--output csv"]
+    rel: [get-istio-crds, get-keda-crds, get-cluster-api-resources]
+
+  get-cluster-addons:
+    p: List the system add-ons running in kube-system and say which platform components are present.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster add-ons"
+      evidence "Deployments in kube-system (name ready/desired)" fn tk_ready_summary kube-system deployments ""
+      evidence "DaemonSets in kube-system (name ready/desired)" fn tk_ready_summary kube-system daemonsets ""
+      show "Metrics Server" fn tk_component_state metrics-server
+      show "Gateway API" fn tk_component_state gateway-api
+      show "cert-manager" fn tk_component_state cert-manager
+      show "Istio" fn tk_component_state istio
+      show "KEDA" fn tk_component_state keda
+      show "Monitoring" fn tk_component_state monitoring
+      endreport
+    rel: [get-aks-addons, detect-istio-installation, detect-keda-installation, check-metrics-server]
+
+  get-cluster-dns-status:
+    p: Check the cluster DNS deployment, its Service and its endpoints.
+    concept: network
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster DNS status"
+      show "DNS deployments (name ready/desired)" fn tk_ready_summary kube-system deployments k8s-app=kube-dns
+      check "A DNS deployment with label k8s-app=kube-dns exists" nonempty "" 15 "No CoreDNS/kube-dns deployment was found in kube-system. Some platforms name it differently; then check your provider's documentation." "check-core-dns" fn tk_ready_summary kube-system deployments k8s-app=kube-dns
+      check "DNS pods are ready" nomatch " 0/" 15 "The DNS deployment exists but has no ready pods. Service names cannot be resolved." "get-pod-logs diagnose-dns" fn tk_ready_summary kube-system deployments k8s-app=kube-dns
+      show "DNS Service cluster IP" k get service kube-dns --namespace=kube-system -o jsonpath={.spec.clusterIP}
+      check "The DNS Service has endpoints" nonempty "" 15 "The kube-dns Service has no ready endpoints." "get-service-endpoints diagnose-dns" k get endpointslices --namespace=kube-system --selector=kubernetes.io/service-name=kube-dns -o jsonpath={.items[*].endpoints[*].addresses[*]}
+      show "Cluster DNS domain (from the profile)" fn tk_value CFG.CLUSTER_DNS_DOMAIN
+      endreport
+    rel: [check-core-dns, check-dns-resolution, diagnose-dns, deploy-dns-test-pod]
+
+  get-cluster-metrics:
+    p: Show whether the metrics API works and the current use of nodes.
+    concept: prometheus
+    b: |
+      note "Metrics API (metrics.k8s.io):"
+      k get apiservice v1beta1.metrics.k8s.io
+      note ""
+      note "Node usage:"
+      k top nodes
+    perms: ["get apiservices", "get, list nodes in metrics.k8s.io"]
+    errors: ["NotFound: the metrics API is not registered. Install Metrics Server (install-metrics-server)."]
+    rel: [check-metrics-server, get-cluster-usage, get-resource-metrics, get-prometheus-status]
+
+  get-cluster-resource-quotas:
+    traits: [nons]
+    p: List ResourceQuotas in every namespace with their limits and current use.
+    concept: namespace
+    list: resourcequotas
+    pre: set all-namespaces = true
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      HARD: '={{range $k, $v := .status.hard}}{{$k}}={{$v}} {{end}}'
+      USED: '={{range $k, $v := .status.used}}{{$k}}={{$v}} {{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    rel: [get-namespace-quota, set-namespace-quota, get-cluster-limit-ranges]
+
+  get-cluster-limit-ranges:
+    traits: [nons]
+    p: List LimitRanges in every namespace (default requests and limits for containers).
+    concept: namespace
+    list: limitranges
+    pre: set all-namespaces = true
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      TYPE: .spec.limits[].type
+      DEFAULT-REQUEST: '={{range .spec.limits}}{{range $k, $v := .defaultRequest}}{{$k}}={{$v}} {{end}}{{end}}'
+      DEFAULT-LIMIT: '={{range .spec.limits}}{{range $k, $v := .default}}{{$k}}={{$v}} {{end}}{{end}}'
+      MAX: '={{range .spec.limits}}{{range $k, $v := .max}}{{$k}}={{$v}} {{end}}{{end}}'
+    rel: [set-namespace-limit-range, get-cluster-resource-quotas, get-pods-without-limits]
+
+  get-cluster-pod-capacity:
+    p: Show how many pods each node can hold.
+    concept: node
+    clist: nodes
+    cols:
+      NODE: .metadata.name
+      POD-CAPACITY: .status.capacity.pods
+      POD-ALLOCATABLE: .status.allocatable.pods
+      POD-CIDR: .spec.podCIDR
+      UNSCHEDULABLE: .spec.unschedulable
+    notes: ["Use get-node-pods --node NAME to count the pods that are on a node right now."]
+    rel: [get-cluster-capacity, get-node-pods, get-pending-pods]
+
+  get-cluster-network-info:
+    p: Show what can be read about the cluster network (DNS, pod ranges, network plugin).
+    concept: network
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster network information"
+      show "DNS Service cluster IP" k get service kube-dns --namespace=kube-system -o jsonpath={.spec.clusterIP}
+      show "API Service cluster IP" k get service kubernetes --namespace=default -o jsonpath={.spec.clusterIP}
+      show "Cluster DNS domain (from the profile)" fn tk_value CFG.CLUSTER_DNS_DOMAIN
+      evidence "Pod address range per node" ctpl '{{range .items}}{{.metadata.name}}: {{or .spec.podCIDR "(not set on the Node object)"}}{{"\n"}}{{end}}' nodes
+      evidence "DaemonSets in kube-system (network plugin and proxy usually appear here)" fn tk_ready_summary kube-system daemonsets ""
+      evidence "IngressClasses" ctpl '{{range .items}}{{.metadata.name}} ({{.spec.controller}}){{"\n"}}{{end}}' ingressclasses
+      show "Gateway API" fn tk_component_state gateway-api
+      show "Istio" fn tk_component_state istio
+      endreport
+    notes: ["The Service address range is a setting of the API server and is not exposed as a resource; the Service IPs above show a sample from it."]
+    rel: [get-network-summary, get-network-policies, get-aks-network-profile, get-cluster-dns-status]
+
+  get-cluster-storage-info:
+    p: Show storage classes, CSI drivers and the state of persistent volumes.
+    concept: storage
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster storage information"
+      evidence "StorageClasses (name, provisioner, default?)" ctpl '{{range .items}}{{.metadata.name}} {{.provisioner}} {{with .metadata.annotations}}{{if eq (index . "storageclass.kubernetes.io/is-default-class") "true"}}(default){{end}}{{end}}{{"\n"}}{{end}}' storageclasses
+      wcheck "A default StorageClass exists" nonempty "" 15 "Without a default StorageClass, claims that do not name a class stay Pending." "get-storage-classes" ctpl '{{range .items}}{{with .metadata.annotations}}{{if eq (index . "storageclass.kubernetes.io/is-default-class") "true"}}x{{end}}{{end}}{{end}}' storageclasses
+      evidence "CSI drivers" ctpl '{{range .items}}{{.metadata.name}}{{"\n"}}{{end}}' csidrivers
+      stat "PersistentVolumes" persistentVolumes count ctpl @one-per-item persistentvolumes
+      stat "PersistentVolumeClaims" persistentVolumeClaims count ctpl @one-per-item persistentvolumeclaims --all-namespaces
+      wcheck "No PersistentVolume is Released, Failed or Pending" empty "" 15 "These volumes are not usable right now." "get-persistent-volumes get-unbound-volumes" ctpl @pv-bad persistentvolumes
+      show "Volume snapshot support" fn tk_snapshot_support
+      endreport
+    rel: [get-storage-classes, get-persistent-volumes, get-unbound-volumes, check-storage-capacity]
+
+  get-cluster-security-summary:
+    p: Summarise cluster-wide security settings that can be read through the API.
+    concept: security
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster security summary"
+      evidence "Pod Security Admission level per namespace (enforce label)" ctpl '{{range .items}}{{.metadata.name}}: {{with .metadata.labels}}{{or (index . "pod-security.kubernetes.io/enforce") "(none - privileged allowed)"}}{{else}}(none - privileged allowed){{end}}{{"\n"}}{{end}}' namespaces
+      evidence "Subjects bound to cluster-admin" ctpl '{{range .items}}{{if eq .roleRef.name "cluster-admin"}}{{$b := .metadata.name}}{{range .subjects}}{{$b}}: {{.kind}} {{.name}}{{"\n"}}{{end}}{{end}}{{end}}' clusterrolebindings
+      stat "Privileged containers" privilegedContainers count ctpl '{{range $p := .items}}{{range .spec.containers}}{{with .securityContext}}{{if .privileged}}x{{"\n"}}{{end}}{{end}}{{end}}{{end}}' pods --all-namespaces
+      stat "Pods using the host network" hostNetworkPods count ctpl '{{range .items}}{{if .spec.hostNetwork}}x{{"\n"}}{{end}}{{end}}' pods --all-namespaces
+      stat "NetworkPolicies" networkPolicies count ctpl @one-per-item networkpolicies --all-namespaces
+      stat "Services of type LoadBalancer or NodePort" exposedServices count ctpl '{{range .items}}{{if or (eq .spec.type "LoadBalancer") (eq .spec.type "NodePort")}}x{{"\n"}}{{end}}{{end}}' services --all-namespaces
+      show "Istio (mesh mTLS and authorization)" fn tk_component_state istio
+      endreport
+    notes: ["System namespaces (kube-system and similar) legitimately run privileged and host-network pods."]
+    rel: [generate-security-report, check-pod-security-standards, get-privileged-pods, check-public-services]
+
+  get-cluster-inventory:
+    traits: [nons]
+    p: List every workload controller in the cluster with replicas and images.
+    concept: workload
+    list: deployments,statefulsets,daemonsets
+    pre: set all-namespaces = true
+    cols:
+      KIND: .kind
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      DESIRED: '={{if eq .kind "DaemonSet"}}{{.status.desiredNumberScheduled}}{{else}}{{.spec.replicas}}{{end}}'
+      READY: '={{if eq .kind "DaemonSet"}}{{.status.numberReady}}{{else}}{{or .status.readyReplicas 0}}{{end}}'
+      IMAGES: .spec.template.spec.containers[].image
+      "AGE:age": .metadata.creationTimestamp
+    ex: ["--output csv --output-file ./reports/inventory.csv", "--selector app.kubernetes.io/managed-by=Helm"]
+    noauto_ex: true
+    rel: [get-cluster-resources, get-deployments, list-helm-releases, generate-cluster-report]
+
+  get-control-plane-status:
+    p: Show what can be seen of the control plane and say clearly when the platform manages it.
+    concept: control-plane
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Control plane status"
+      field "Platform" "${CFG.PLATFORM}"
+      check "API server is ready" ok "" 15 "The API server reports not ready." "check-api-server" k get --raw=/readyz
+      wcheck "etcd answers the API server (/readyz/etcd)" ok "" 15 "The API server cannot reach etcd. This check is unavailable on some managed platforms." "check-etcd-status" k get --raw=/readyz/etcd
+      show "Scheduler leader (lease)" ctpl @lease lease kube-scheduler --namespace=kube-system
+      show "Controller manager leader (lease)" ctpl @lease lease kube-controller-manager --namespace=kube-system
+      let? cp = ctpl @cp-pods pods --namespace=kube-system --selector=tier=control-plane
+      if cp
+        evidence "Control plane pods in kube-system" ctpl @cp-pods pods --namespace=kube-system --selector=tier=control-plane
+      else
+        skip "Control plane pods" "none are visible in kube-system: the platform manages them (normal on AKS and other managed services) or they run outside the cluster"
+      end
+      endreport
+    traits: [nons]
+    notes: ["On AKS, Microsoft runs the API server, etcd, scheduler and controller manager. They are not visible as pods; that is reported as managed, not as a failure."]
+    rel: [check-api-server, check-scheduler, check-controller-manager, check-etcd-status]
+
+  check-api-server:
+    p: Check that the Kubernetes API server is reachable, ready and answering requests.
+    concept: control-plane
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "API server check"
+      field "Context" "${CTX}"
+      show "Address" fn tk_server_url
+      check "The API server answers /readyz" ok "" 4 "No answer, or the server says it is not ready." "check-cluster-connectivity check-kubeconfig" k get --raw=/readyz
+      check "The API server answers /livez" ok "" 4 "The liveness endpoint failed." "check-cluster-connectivity" k get --raw=/livez
+      evidence "Individual readiness checks that are not ok" fn tk_readyz_failures
+      show "Version" fn tk_k8s_server_version
+      check "A simple read works (list namespaces, limit 1)" ok "" 5 "The server is up but this read failed; see the evidence for the reason." "check-user-permission" k get --raw /api/v1/namespaces?limit=1
+      endreport
+    rel: [check-cluster-access, get-control-plane-status, check-cluster-connectivity]
+
+  check-scheduler:
+    p: Check that a scheduler is active by looking at its leader lease and at unscheduled pods.
+    concept: control-plane
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Scheduler check"
+      field "Platform" "${CFG.PLATFORM}"
+      wcheck "The scheduler holds its leader lease" nonempty "" 15 "No kube-scheduler lease was found in kube-system. Some platforms keep it elsewhere; then this is not a failure." "get-control-plane-status" k get lease kube-scheduler --namespace=kube-system -o jsonpath={.spec.holderIdentity}
+      show "Lease last renewed" k get lease kube-scheduler --namespace=kube-system -o jsonpath={.spec.renewTime}
+      let? cp = ctpl @cp-pods pods --namespace=kube-system --selector=component=kube-scheduler
+      if cp
+        evidence "Scheduler pods" ctpl @cp-pods pods --namespace=kube-system --selector=component=kube-scheduler
+      else
+        skip "Scheduler pod" "not visible: managed by the platform or running outside the cluster"
+      end
+      wcheck "No pod has been unscheduled for long" empty "" 15 "Pods without a node. A stopped scheduler is one possible cause; lack of capacity or taints is more common." "get-pending-pods diagnose-pending-pod" ctpl '{{range .items}}{{if not .spec.nodeName}}{{.metadata.namespace}}/{{.metadata.name}}{{"\n"}}{{end}}{{end}}' pods --all-namespaces --field-selector=status.phase=Pending
+      endreport
+    traits: [nons]
+    rel: [get-control-plane-status, get-pending-pods, check-controller-manager]
+
+  check-controller-manager:
+    p: Check that the controller manager is active by looking at its leader lease.
+    concept: control-plane
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Controller manager check"
+      field "Platform" "${CFG.PLATFORM}"
+      wcheck "The controller manager holds its leader lease" nonempty "" 15 "No kube-controller-manager lease was found in kube-system. Some platforms keep it elsewhere; then this is not a failure." "get-control-plane-status" k get lease kube-controller-manager --namespace=kube-system -o jsonpath={.spec.holderIdentity}
+      show "Lease last renewed" k get lease kube-controller-manager --namespace=kube-system -o jsonpath={.spec.renewTime}
+      let? cp = ctpl @cp-pods pods --namespace=kube-system --selector=component=kube-controller-manager
+      if cp
+        evidence "Controller manager pods" ctpl @cp-pods pods --namespace=kube-system --selector=component=kube-controller-manager
+      else
+        skip "Controller manager pod" "not visible: managed by the platform or running outside the cluster"
+      end
+      wcheck "Deployments have the replicas they ask for" empty "" 15 "Deployments with missing replicas. A stopped controller manager is one possible cause; failing pods are more common." "get-deployments diagnose-deployment" ctpl @deploy-unavailable deployments --all-namespaces
+      endreport
+    traits: [nons]
+    rel: [get-control-plane-status, check-scheduler, get-deployments]
+
+  check-etcd-status:
+    p: Check etcd health through the API server, and directly only where the platform allows it.
+    concept: control-plane
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "etcd check"
+      field "Platform" "${CFG.PLATFORM}"
+      wcheck "The API server can reach etcd (/readyz/etcd)" ok "" 15 "The API server reports a problem talking to etcd. On managed platforms contact the provider." "get-control-plane-status check-api-server" k get --raw=/readyz/etcd
+      wcheck "etcd readiness for reads (/readyz/etcd-readiness)" ok "" 15 "The etcd readiness check failed or is not exposed on this platform." "check-api-server" k get --raw=/readyz/etcd-readiness
+      let? cp = ctpl @cp-pods pods --namespace=kube-system --selector=component=etcd
+      if cp
+        evidence "etcd pods" ctpl @cp-pods pods --namespace=kube-system --selector=component=etcd
+      else
+        skip "etcd pods" "not visible: on AKS and other managed services the provider runs etcd and does not expose it. This is expected, not a failure"
+      end
+      endreport
+    traits: [nons]
+    notes: ["This toolkit never connects to etcd directly and never reads its data."]
+    rel: [get-control-plane-status, check-api-server, backup-namespace]
+
+  check-core-dns:
+    p: Check that CoreDNS is running and that its Service has endpoints.
+    concept: network
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "CoreDNS check"
+      check "A DNS deployment exists in kube-system" nonempty "" 15 "No deployment with label k8s-app=kube-dns. Cluster DNS is missing or named differently on this platform." "get-cluster-addons" fn tk_ready_summary kube-system deployments k8s-app=kube-dns
+      check "DNS pods are ready" nomatch " 0/" 15 "No DNS pod is ready, so service names cannot be resolved." "get-pod-logs get-pod-events" fn tk_ready_summary kube-system deployments k8s-app=kube-dns
+      check "The kube-dns Service exists" nonempty "" 15 "The kube-dns Service is missing." "get-services" k get service kube-dns --namespace=kube-system -o jsonpath={.spec.clusterIP}
+      check "The kube-dns Service has endpoints" nonempty "" 15 "No ready endpoints behind kube-dns." "get-service-endpoints" k get endpointslices --namespace=kube-system --selector=kubernetes.io/service-name=kube-dns -o jsonpath={.items[*].endpoints[*].addresses[*]}
+      evidence "Recent warning events in kube-system" ctpl @warn-events events --namespace=kube-system --field-selector=type=Warning
+      endreport
+    traits: [nons]
+    rel: [get-cluster-dns-status, check-dns-resolution, diagnose-dns]
+
+  check-metrics-server:
+    p: Check that the resource metrics API (Metrics Server) is installed and answering.
+    concept: prometheus
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Metrics Server check"
+      check "The metrics API is registered (v1beta1.metrics.k8s.io)" ok "" 6 "No metrics API. kubectl top and CPU/memory autoscaling do not work without it." "install-metrics-server" k get apiservice v1beta1.metrics.k8s.io -o name
+      check "The metrics API reports Available" eq True 15 "The API is registered but its backend is not answering." "get-pod-logs get-cluster-addons" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}{{.status}}{{end}}{{end}}' apiservice v1beta1.metrics.k8s.io
+      check "Node metrics can be read" ok "" 15 "The metrics API did not return node metrics. Right after installation it needs about a minute." "get-cluster-usage" k top nodes
+      endreport
+    traits: [nons]
+    rel: [get-cluster-metrics, get-cluster-usage, check-metrics-api, get-hpa]
+
+  check-cluster-connectivity:
+    p: Check the network path from this computer to the API server, step by step.
+    concept: network
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Cluster connectivity check"
+      field "Context" "${CTX}"
+      show "API server address" fn tk_server_url
+      check "A context is selected" ok "" 14 "No usable context. Run check-kubeconfig." "check-kubeconfig list-contexts" fn tk_context_exists
+      check "The address answers over HTTPS" ok "" 11 "No TCP/TLS connection to the API server address. Check VPN, firewall, proxy settings and, for private clusters, private DNS." "check-aks-private-cluster check-internet-connectivity" fn tk_api_tcp_check
+      check "The API server accepts your credentials" ok "" 10 "The server answered but refused the request. Refresh credentials." "azure-login get-aks-credentials" k get --raw=/version
+      check "The API server is ready" ok "" 4 "The server is reachable but not ready." "check-api-server" k get --raw=/readyz
+      endreport
+    deps: [kubectl, curl]
+    notes: ["HTTPS_PROXY and NO_PROXY in your shell affect both kubectl and this check."]
+    rel: [check-cluster-access, check-api-server, check-aks-connectivity, check-kubeconfig]
+
+  check-cluster-permissions:
+    p: Check which cluster-wide reads your account may perform.
+    concept: rbac
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster-wide permissions"
+      show "Signed in as" k auth whoami -o jsonpath={.status.userInfo.username}
+      show "Groups" k auth whoami -o jsonpath={.status.userInfo.groups}
+      wcheck "list nodes" eq yes 5 "Node and capacity scripts will report UNKNOWN." "check-user-permission" k auth can-i list nodes
+      wcheck "list namespaces" eq yes 5 "Pass --namespace explicitly to namespaced scripts." "check-user-permission" k auth can-i list namespaces
+      wcheck "list pods in all namespaces" eq yes 5 "--all-namespaces will be refused." "check-user-permission" k auth can-i list pods --all-namespaces
+      wcheck "list events in all namespaces" eq yes 5 "Cluster-wide event scripts will be refused." "check-user-permission" k auth can-i list events --all-namespaces
+      wcheck "list customresourcedefinitions" eq yes 5 "Component detection (Istio, KEDA) will be limited." "check-user-permission" k auth can-i list customresourcedefinitions.apiextensions.k8s.io
+      wcheck "list persistentvolumes" eq yes 5 "Storage overview scripts will report UNKNOWN." "check-user-permission" k auth can-i list persistentvolumes
+      wcheck "read node metrics" eq yes 5 "kubectl top nodes will be refused." "check-user-permission" k auth can-i get nodes.metrics.k8s.io
+      wcheck "Not an RBAC administrator (least privilege)" eq no 5 "Your account may create ClusterRoleBindings, which means it can grant itself anything. Use a less privileged account for everyday reads." "create-role create-role-binding" k auth can-i create clusterrolebindings.rbac.authorization.k8s.io
+      endreport
+    traits: [nons]
+    rel: [check-required-permissions, check-user-permission, get-effective-permissions]
+
+  watch-cluster-health:
+    p: Refresh a list of nodes and of pods that are not healthy until Ctrl+C or the time limit.
+    fmt: table,text
+    b: |
+      set watch = true
+      set all-namespaces = true
+      list "NAMESPACE,POD,PHASE,READY:ratio,RESTARTS:sum,NODE,AGE:age" @unhealthy pods
+    a: [interval, timeout]
+    tpl:
+      unhealthy: '{{range .items}}{{$bad := false}}{{if and (ne .status.phase "Running") (ne .status.phase "Succeeded")}}{{$bad = true}}{{end}}{{if eq .status.phase "Running"}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$bad = true}}{{end}}{{end}}{{end}}{{if $bad}}{{.metadata.namespace}}{{"\t"}}{{.metadata.name}}{{"\t"}}{{.status.phase}}{{"\t"}}{{range .status.containerStatuses}}{{.ready}},{{end}}{{"\t"}}{{range .status.containerStatuses}}{{.restartCount}},{{end}}{{"\t"}}{{.spec.nodeName}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}{{end}}'
+    traits: [nons]
+    expect: ["Every few seconds: the pods in the cluster that are not healthy. 'No resources found' means everything is healthy."]
+    notes: ["Stops after --timeout so it can never run forever."]
+    ex: ["--interval 5 --timeout 10m"]
+    noauto_ex: true
+    rel: [get-cluster-health, watch-nodes, watch-pods, get-unhealthy-pods]
+
+  generate-cluster-report:
+    p: Write a full cluster health report (version, nodes, workloads, storage, events and platform components).
+    concept: report
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Cluster health report"
+      field "Cluster name" "${CFG.CLUSTER_NAME}"
+      field "Generated" "${NOW}"
+      show "Cluster address" fn tk_server_url
+      stat "Kubernetes version" kubernetesVersion fn tk_k8s_server_version
+      check "API server is available" ok "" 15 "The API server reports not ready." "check-api-server" k get --raw=/readyz
+      section "Nodes"
+      stat "Node count" nodes count ctpl @one-per-item nodes
+      stat "Ready nodes" readyNodes count ctpl @ready-nodes nodes
+      stat "NotReady nodes" notReadyNodes count ctpl @notready-nodes nodes
+      check "All nodes are Ready" empty "" 15 "At least one node is not Ready." "get-not-ready-nodes diagnose-node" ctpl @notready-nodes nodes
+      evidence "CPU, memory and pod capacity" ctpl @node-capacity nodes
+      evidence "CPU and memory utilization (needs Metrics Server)" k top nodes
+      section "Workloads"
+      stat "Namespace count" namespaces count ctpl @one-per-item namespaces
+      stat "Deployment count" deployments count ctpl @one-per-item deployments --all-namespaces
+      stat "Running pods" runningPods count ctpl @one-per-item pods --all-namespaces --field-selector=status.phase=Running
+      stat "Pending pods" pendingPods count ctpl @one-per-item pods --all-namespaces --field-selector=status.phase=Pending
+      stat "Failed pods" failedPods count ctpl @one-per-item pods --all-namespaces --field-selector=status.phase=Failed
+      wcheck "No deployments are missing replicas" empty "" 15 "Some deployments have fewer available replicas than requested." "get-deployments diagnose-deployment" ctpl @deploy-unavailable deployments --all-namespaces
+      wcheck "No containers restart frequently" empty "" 15 "Containers with more than 3 restarts." "get-pod-restarts get-crashloop-pods" ctpl @restarting pods --all-namespaces
+      section "Storage"
+      evidence "Persistent volume status" ctpl @pv-status persistentvolumes
+      wcheck "No PersistentVolume is Released, Failed or Pending" empty "" 15 "These volumes are not usable right now." "get-persistent-volumes" ctpl @pv-bad persistentvolumes
+      section "Events"
+      stat "Warning events" warningEvents count ctpl @one-per-item events --all-namespaces --field-selector=type=Warning
+      evidence "Recent warning events" ctpl @warn-events events --all-namespaces --field-selector=type=Warning --sort-by=.lastTimestamp
+      section "Platform components"
+      show "Istio" fn tk_component_state istio
+      show "KEDA" fn tk_component_state keda
+      show "Keycloak" fn tk_component_state keycloak
+      show "PostgreSQL" fn tk_component_state postgresql
+      show "Monitoring" fn tk_component_state monitoring
+      endreport
+    traits: [nons]
+    ex: ["--output html --output-file ./reports/cluster.html", "--output json --fail-on-warning"]
+    noauto_ex: true
+    rel: [get-cluster-status, get-cluster-health, generate-full-platform-report, generate-cluster-health-report]

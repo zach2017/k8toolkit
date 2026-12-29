@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Disaster Recovery - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="disaster-recovery">Disaster Recovery</h1>
+<blockquote>
+<p>What to do when a namespace, a database or a whole cluster is lost -
+and how to be ready before it happens.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Disaster recovery is the plan for the bad day: the cluster is gone,
+the database is damaged, someone deleted the wrong namespace. The plan
+says what you rebuild, from what, in which order, and how long it may
+take.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>On the bad day nobody thinks clearly. A plan that was written down -
+and practised - turns a crisis into a checklist.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Two numbers shape the plan. <strong>How much data may be
+lost</strong> (the time since the last good backup) and <strong>how long
+the service may be down</strong> (the time to rebuild). The toolkit
+gives you the building blocks: everything is installed from charts and
+pinned versions, so a platform can be rebuilt; data comes back from
+backups.</p>
+<p>The order matters: cluster and mesh first, then the database, then
+Keycloak with its realm, then the applications, then the checks.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A backup is like a photocopy of the store's records kept in another
+building.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A backup is like a photocopy of the school records kept in another
+building.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Backup and restore</strong></p>
+<figure><img src="img/backup-and-restore.png" alt="Diagram: Backup and restore"><figcaption>Backup and restore</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Backups stored <strong>outside</strong> the cluster.</li>
+<li>The toolkit and your profile files in version control.</li>
+<li>A second cluster, or the ability to create one.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Before: take regular backups (<code>backup-namespace</code>,
+<code>backup-postgresql</code>, <code>backup-keycloak-realm</code>) and
+check them (<code>validate-backup</code>).</li>
+<li>Practise: restore into a test cluster twice a year and measure the
+time.</li>
+<li>On the day: rebuild the platform with
+<code>run-complete-demo</code>-style steps for your own values, or step
+by step with the install scripts.</li>
+<li>Restore data: <code>restore-postgresql</code>, then
+<code>restore-keycloak-realm</code>, then
+<code>restore-namespace</code>.</li>
+<li>Check: <code>verify-restore</code>,
+<code>verify-complete-demo</code>, <code>run-sso-tests</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>POSTGRES_NAMESPACE</code></td>
+<td><code>database</code></td>
+<td>Namespace of the database.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_REALM</code></td>
+<td><code>demorealm</code></td>
+<td>Realm to restore.</td>
+</tr>
+<tr class="odd">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Namespace of the applications.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Back up the configuration of a whole namespace - workloads,
+Services, ConfigMaps, RBAC, Istio, KEDA, monitoring and certificate
+objects</td>
+<td><code>./scripts/39-backup/backup-namespace.sh --namespace demo</code></td>
+<td><code>scripts\39-backup\backup-namespace.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Back up one database into a local file with pg_dump</td>
+<td><code>./scripts/28-postgresql/backup-postgresql.sh --dry-run</code></td>
+<td><code>scripts\28-postgresql\backup-postgresql.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Export a Keycloak realm's configuration (settings, clients without
+secrets, roles, groups) into the backup folder</td>
+<td><code>./scripts/39-backup/backup-keycloak-realm.sh</code></td>
+<td><code>scripts\39-backup\backup-keycloak-realm.bat</code></td>
+</tr>
+<tr class="even">
+<td>Dump Keycloak's PostgreSQL database into a local file - the
+complete, restorable state of Keycloak</td>
+<td><code>./scripts/39-backup/backup-keycloak-database.sh</code></td>
+<td><code>scripts\39-backup\backup-keycloak-database.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Take volume snapshots of PersistentVolumeClaims - only when the
+cluster's storage supports snapshots; otherwise explain what to do
+instead</td>
+<td><code>./scripts/39-backup/backup-persistent-data.sh --namespace database --dry-run</code></td>
+<td><code>scripts\39-backup\backup-persistent-data.bat --namespace database --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Check a backup folder - all files present and unchanged (checksums),
+readable, and what it contains</td>
+<td><code>./scripts/39-backup/validate-backup.sh --backup-dir ./backups/namespace-demo-20261228T180000Z</code></td>
+<td><code>scripts\39-backup\validate-backup.bat --backup-dir .\backups/namespace-demo-20261228T180000Z</code></td>
+</tr>
+<tr class="odd">
+<td>Restore one database from a backup file made by backup-postgresql
+(existing content is replaced)</td>
+<td><code>./scripts/28-postgresql/restore-postgresql.sh --backup-file ./backups/postgresql/keycloak-20261228T101500Z.dump --dry-run</code></td>
+<td><code>scripts\28-postgresql\restore-postgresql.bat --backup-file .\backups/postgresql/keycloak-20261228T101500Z.dump --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Bring realm objects (clients, roles, groups, optionally users) from
+an export file back into an existing realm</td>
+<td><code>./scripts/40-restore/restore-keycloak-realm.sh --file ./backups/keycloak/realm-demorealm-20261228T180000Z/demorealm-realm.json --dry-run</code></td>
+<td><code>scripts\40-restore\restore-keycloak-realm.bat --file .\backups/keycloak/realm-demorealm-20261228T180000Z/demorealm-realm.json --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Restore everything in a backup folder into a namespace, in a safe
+order, after checking for conflicts</td>
+<td><code>./scripts/40-restore/restore-namespace.sh --namespace demo --backup-dir ./backups/namespace-demo-20261228T180000Z --dry-run</code></td>
+<td><code>scripts\40-restore\restore-namespace.bat --namespace demo --backup-dir .\backups/namespace-demo-20261228T180000Z --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Compare a namespace with a backup after a restore - is every object
+there, and are the workloads ready?</td>
+<td><code>./scripts/40-restore/verify-restore.sh --namespace demo --backup-dir ./backups/namespace-demo-20261228T180000Z</code></td>
+<td><code>scripts\40-restore\verify-restore.bat --namespace demo --backup-dir .\backups/namespace-demo-20261228T180000Z</code></td>
+</tr>
+<tr class="odd">
+<td>Check the complete demonstration again without changing anything -
+applications, sign-in, roles, mesh security and scaling</td>
+<td><code>./scripts/46-demos/verify-complete-demo.sh --namespace demo</code></td>
+<td><code>scripts\46-demos\verify-complete-demo.bat --namespace demo</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="backup-namespace"><code>backup-namespace</code></h3>
+<p>Back up the configuration of a whole namespace - workloads, Services,
+ConfigMaps, RBAC, Istio, KEDA, monitoring and certificate objects.</p>
+<p>A manifest backup is a photo of the shop's floor plan and price list
+- enough to set the same shop up again, but it does not contain the
+goods on the shelves (the data).</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/39-backup/backup-namespace.sh --namespace demo --include-secrets --passphrase-file ./secrets/backup-passphrase.txt</code></li>
+</ul>
+<h3 id="backup-postgresql"><code>backup-postgresql</code></h3>
+<p>Back up one database into a local file with pg_dump.</p>
+<p>A backup is a photocopy of the whole filing cabinet, taken while the
+office keeps working. It is only worth something if you have tried, at
+least once, to rebuild a cabinet from it (restore-postgresql into a test
+database).</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/28-postgresql/backup-postgresql.sh</code></li>
+</ul>
+<h3 id="backup-keycloak-realm"><code>backup-keycloak-realm</code></h3>
+<p>Export a Keycloak realm's configuration (settings, clients without
+secrets, roles, groups) into the backup folder.</p>
+<p>A backup is like a photocopy of the store's records kept in another
+building. This script saves a copy of the backups to files on this
+computer. It reads from the cluster and does not change it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: export-keycloak-realm --namespace &lt;ns&gt; --realm &lt;realm&gt; --output-dir &lt;output-dir&gt;/realm-&lt;realm&gt;-&lt;stamp&gt; [--include-users] [--context=&lt;ctx&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/39-backup/backup-keycloak-realm.sh --realm demorealm --include-users</code></li>
+</ul>
+<h3
+id="backup-keycloak-database"><code>backup-keycloak-database</code></h3>
+<p>Dump Keycloak's PostgreSQL database into a local file - the complete,
+restorable state of Keycloak.</p>
+<p>A backup is like a photocopy of the store's records kept in another
+building. This script saves a copy of the backups to files on this
+computer. It reads from the cluster and does not change it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: backup-postgresql --namespace &lt;ns&gt; --database &lt;database&gt; --output-dir &lt;output-dir&gt; [--context=&lt;ctx&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/39-backup/backup-keycloak-database.sh --output-dir /mnt/backups/keycloak</code></li>
+</ul>
+<h3 id="backup-persistent-data"><code>backup-persistent-data</code></h3>
+<p>Take volume snapshots of PersistentVolumeClaims - only when the
+cluster's storage supports snapshots; otherwise explain what to do
+instead.</p>
+<p>A backup is like a photocopy of the store's records kept in another
+building. This script saves a copy of the backups to files on this
+computer. It reads from the cluster and does not change it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get persistentvolumeclaims -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get persistentvolumeclaim &lt;pvc&gt; -o name</code></li>
+<li><code>kubectl get customresourcedefinition volumesnapshots.snapshot.storage.k8s.io -o name</code></li>
+<li><code>kubectl get volumesnapshotclasses.snapshot.storage.k8s.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: VolumeSnapshot&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/39-backup/backup-persistent-data.sh --namespace database --pvc data-postgresql-0 --snapshot-class csi-azuredisk-vsc</code></li>
+</ul>
+<h3 id="validate-backup"><code>validate-backup</code></h3>
+<p>Check a backup folder - all files present and unchanged (checksums),
+readable, and what it contains.</p>
+<p>A backup is like a photocopy of the store's records kept in another
+building. This script checks the backups against the rules before
+anything is applied.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/39-backup/validate-backup.sh --backup-dir ./backups/namespace-demo-20261228T180000Z --output json</code></li>
+</ul>
+<h3 id="restore-postgresql"><code>restore-postgresql</code></h3>
+<p>Restore one database from a backup file made by backup-postgresql
+(existing content is replaced).</p>
+<p>PostgreSQL is like the store's permanent ledger: sales and stock
+records that must never be lost. This script puts saved PostgreSQL
+databases back into the cluster. Existing ones can be overwritten, so it
+asks first.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>Another example:</strong>
+<code>./scripts/28-postgresql/restore-postgresql.sh --backup-file ./backups/postgresql/keycloak-20261228T101500Z.dump --yes</code></li>
+</ul>
+<h3 id="restore-keycloak-realm"><code>restore-keycloak-realm</code></h3>
+<p>Bring realm objects (clients, roles, groups, optionally users) from
+an export file back into an existing realm.</p>
+<p>A backup is like a photocopy of the store's records kept in another
+building. This script puts saved backups back into the cluster. Existing
+ones can be overwritten, so it asks first.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: import-keycloak-realm --namespace &lt;ns&gt; --realm &lt;realm&gt; --file &lt;file&gt; --if-exists &lt;if-exists&gt; [--dry-run] [--yes] [--context=&lt;ctx&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/40-restore/restore-keycloak-realm.sh --file ./backups/keycloak/realm-demorealm-20261228T180000Z/demorealm-realm.json --if-exists OVERWRITE --yes</code></li>
+</ul>
+<h3 id="restore-namespace"><code>restore-namespace</code></h3>
+<p>Restore everything in a backup folder into a namespace, in a safe
+order, after checking for conflicts.</p>
+<p>Restoring is rebuilding the shop from the floor-plan photo: first the
+walls and the staff list, then the shelves, then the signs. If a shelf
+already stands where the photo shows one, the builder stops and asks
+before touching it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>Another example:</strong>
+<code>./scripts/40-restore/restore-namespace.sh --namespace demo-copy --backup-dir ./backups/namespace-demo-20261228T180000Z --yes</code></li>
+</ul>
+<h3 id="verify-restore"><code>verify-restore</code></h3>
+<p>Compare a namespace with a backup after a restore - is every object
+there, and are the workloads ready?</p>
+<p>A backup is like a photocopy of the store's records kept in another
+building. This script proves that the backups really work as intended,
+using evidence instead of assumptions.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get statefulsets -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/40-restore/verify-restore.sh --namespace demo-copy --backup-dir ./backups/namespace-demo-20261228T180000Z --output json</code></li>
+</ul>
+<h3 id="verify-complete-demo"><code>verify-complete-demo</code></h3>
+<p>Check the complete demonstration again without changing anything -
+applications, sign-in, roles, mesh security and scaling.</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script proves
+that the demonstration steps really work as intended, using evidence
+instead of assumptions.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: check-java-readiness --namespace &lt;ns&gt; --name &lt;_&gt;</code></li>
+<li><code>toolkit script: test-java-api --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt;</code></li>
+<li><code>toolkit script: test-client-credentials --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt;</code></li>
+<li><code>toolkit script: test-sso-login --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt;</code></li>
+<li><code>toolkit script: test-role-access --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt;</code></li>
+<li><code>kubectl get customresourcedefinition peerauthentications.security.istio.io -o name</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/verify-complete-demo.sh --namespace demo --from-pod tk-curl-test</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>backup-namespace</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>backup-postgresql</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>backup-keycloak-realm</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>backup-keycloak-database</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>backup-persistent-data</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>validate-backup</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>restore-postgresql</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>restore-keycloak-realm</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>restore-namespace</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>verify-restore</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>verify-complete-demo</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/39-backup/validate-backup.sh --backup-dir ./backups/namespace-demo-20261228T180000Z</code>
+- Check a backup folder - all files present and unchanged (checksums),
+readable, and what it contains.</li>
+<li><code>./scripts/40-restore/verify-restore.sh --namespace demo --backup-dir ./backups/namespace-demo-20261228T180000Z</code>
+- Compare a namespace with a backup after a restore - is every object
+there, and are the workloads ready?</li>
+<li><code>./scripts/46-demos/verify-complete-demo.sh --namespace demo</code>
+- Check the complete demonstration again without changing anything -
+applications, sign-in, roles, mesh security and scaling.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>No restore was ever tried.</td>
+<td>Plan a restore exercise. Write down how long it took.</td>
+</tr>
+<tr class="even">
+<td>Backups, cluster and passphrase all in one place.</td>
+<td>One failure takes all three. Keep them apart.</td>
+</tr>
+<tr class="odd">
+<td>Restoring applications before their database.</td>
+<td>They start, find nothing and fail. Data first.</td>
+</tr>
+<tr class="even">
+<td>A new Keycloak with a new signing key and old tokens.</td>
+<td>Old tokens become invalid: users must sign in again. Restore the
+realm including its keys if sessions must survive.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A restore fails half-way.</td>
+<td><code>verify-restore</code></td>
+</tr>
+<tr class="even">
+<td>The database does not come up.</td>
+<td><code>diagnose-postgresql</code></td>
+</tr>
+<tr class="odd">
+<td>Sign-in fails after the restore.</td>
+<td><code>diagnose-oidc</code></td>
+</tr>
+<tr class="even">
+<td>You need to know what is missing.</td>
+<td><code>verify-complete-demo</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Backups contain the shape of your system and, if you included them,
+encrypted secrets. Protect them like the system itself.</li>
+<li>After a security incident, do not restore blindly: rotate secrets
+and certificates (<code>rotate-secret</code>,
+<code>rotate-certificate</code>,
+<code>rotate-keycloak-client-secret</code>).</li>
+<li>Restores that overwrite existing data ask for confirmation.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>After an exercise, remove the test cluster or namespace with the
+cleanup scripts, and delete temporary copies of backups.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://learn.microsoft.com/azure/aks/operator-best-practices-multi-region">https://learn.microsoft.com/azure/aks/operator-best-practices-multi-region</a></li>
+<li><a
+href="https://www.postgresql.org/docs/current/backup.html">https://www.postgresql.org/docs/current/backup.html</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#backing-up-an-etcd-cluster">https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#backing-up-an-etcd-cluster</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/cluster-administration/manage-deployment/">https://kubernetes.io/docs/concepts/cluster-administration/manage-deployment/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/storage/volume-snapshots/">https://kubernetes.io/docs/concepts/storage/volume-snapshots/</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_get_values/">https://helm.sh/docs/helm/helm_get_values/</a></li>
+<li><a
+href="https://www.postgresql.org/docs/18/index.html">https://www.postgresql.org/docs/18/index.html</a></li>
+<li><a
+href="https://hub.docker.com/_/postgres">https://hub.docker.com/_/postgres</a></li>
+<li><a
+href="https://www.keycloak.org/server/db">https://www.keycloak.org/server/db</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/">https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="44-Operational-Runbook.html">Operational Runbook</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

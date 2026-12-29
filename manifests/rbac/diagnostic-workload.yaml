@@ -1,0 +1,37 @@
+# Diagnostic workload: what the toolkit's read-only diagnostic scripts need in
+# ONE namespace, plus the right to create and remove the small test pods and
+# to run commands inside them. No Secrets, no changes to applications.
+# Note: pods/exec cannot be limited to the test pods by RBAC alone, so bind
+# this role only in namespaces where that is acceptable.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tk-diagnostic-workload
+  labels:
+    app.kubernetes.io/managed-by: k8s-platform-toolkit
+    tk.toolkit/rbac-persona: diagnostic-workload
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, endpoints, configmaps, events, persistentvolumeclaims, serviceaccounts]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete]              # deploy-*-test-pod, delete-test-pod
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]                      # run curl / nslookup inside the test pod
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies, ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.istio.io, security.istio.io]
+    resources: [virtualservices, destinationrules, gateways, peerauthentications, requestauthentications, authorizationpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]

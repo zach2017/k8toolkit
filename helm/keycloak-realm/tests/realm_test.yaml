@@ -1,0 +1,88 @@
+suite: realm configuration
+values:
+  - values-test.yaml
+tests:
+  - it: runs the configuration as a hook after install and upgrade
+    template: templates/job.yaml
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: quay.io/keycloak/keycloak:26.8.4
+  - it: never mounts an API token and keeps temporary files in memory
+    template: templates/job.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: tmp
+            emptyDir:
+              medium: Memory
+              sizeLimit: 16Mi
+  - it: reads client secrets from Kubernetes Secrets
+    template: templates/job.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[3].projected.sources
+          content:
+            secret:
+              name: java-web-client-oidc
+              items:
+                - key: client-secret
+                  path: java-web-client
+  - it: stores only placeholders, never a password or secret, in the ConfigMap
+    template: templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["import.json"]
+          pattern: "@@USER_PASSWORD:admin@@"
+      - matchRegex:
+          path: data["import.json"]
+          pattern: "@@CLIENT_SECRET:java-web-client@@"
+      - notMatchRegex:
+          path: data["import.json"]
+          pattern: "\"directAccessGrantsEnabled\": true"
+  - it: uses PKCE and exact redirect addresses for login clients
+    template: templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["client__java-web-client.json"]
+          pattern: "\"pkce.code.challenge.method\": \"S256\""
+      - matchRegex:
+          path: data["client__java-web-client.json"]
+          pattern: "https://app.demo.local/login/oauth2/code/keycloak"
+  - it: refuses wildcard redirect addresses
+    template: templates/configmap.yaml
+    set:
+      clients:
+        - clientId: bad
+          type: public
+          flow: authorization-code
+          redirectUris: ["https://app.demo.local/*"]
+    asserts:
+      - failedTemplate: {}
+  - it: refuses a confidential client without a Secret
+    template: templates/job.yaml
+    set:
+      clients:
+        - clientId: nosecret
+          type: confidential
+          flow: client-credentials
+    asserts:
+      - failedTemplate:
+          errorPattern: "need secretName"
+  - it: can run as an ordinary Job named after the revision
+    template: templates/job.yaml
+    set:
+      job.asHook: false
+    asserts:
+      - notExists:
+          path: metadata.annotations
+      - matchRegex:
+          path: metadata.name
+          pattern: "-configure-[0-9]+$"

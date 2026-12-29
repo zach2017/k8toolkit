@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Kubernetes Networking - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="kubernetes-networking">Kubernetes Networking</h1>
+<blockquote>
+<p>How pods find and reach each other: Services, DNS, endpoints, network
+policies - and how to test a connection from the inside.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Every pod gets its own address, but pods come and go. A
+<strong>Service</strong> is the stable name and address in front of
+them. The cluster's DNS turns the name into the address. A
+<strong>NetworkPolicy</strong> says who may talk to whom.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Most "it does not work" moments are network moments: a wrong
+selector, a pod that is not ready, a policy that blocks, a name that
+does not resolve. Knowing the path of a request tells you where to
+look.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>A caller asks DNS for <code>java-api-server</code>. DNS answers with
+the Service address. The Service sends the request to one of the
+<strong>ready</strong> pods behind it, listed in an EndpointSlice. A pod
+that is not ready is taken off the list.</p>
+<p>To test from where the applications are, the toolkit starts a small
+test pod and runs <code>curl</code> or <code>nslookup</code> inside
+it.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Networking is like the aisles, doors and phone lines of the store:
+the paths people and messages travel.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Networking is like the hallways and the intercom of a school: the
+paths people and messages travel.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Service-to-pod routing</strong></p>
+<figure><img src="img/service-to-pod-routing.png" alt="Diagram: Service-to-pod routing"><figcaption>Service-to-pod routing</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> and a namespace with at least one Service.</li>
+<li>Permission to create a pod (for the test pod).</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Look at what exists: <code>get-services</code> and
+<code>get-service-endpoints</code>.</li>
+<li>Start the test pod: <code>deploy-curl-test-pod</code>.</li>
+<li>Test the name: <code>check-dns-resolution</code>.</li>
+<li>Test the connection: <code>check-service-connectivity</code>.</li>
+<li>Add a policy carefully: <code>create-network-policy</code> with
+<code>--dry-run</code>, then check with
+<code>check-network-policy</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CLUSTER_DNS_DOMAIN</code></td>
+<td><code>cluster.local</code></td>
+<td>Internal DNS domain used to build full Service names.</td>
+</tr>
+<tr class="even">
+<td><code>TEST_POD_NAME</code></td>
+<td><code>tk-curl-test</code></td>
+<td>Name of the toolkit's curl test pod.</td>
+</tr>
+<tr class="odd">
+<td><code>TEST_IMAGE_CURL</code></td>
+<td><code>(empty)</code></td>
+<td>Image for the test pod (empty: the pinned public image).</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>List Services with type, addresses, ports and pod selector</td>
+<td><code>./scripts/10-services/get-services.sh --namespace demo</code></td>
+<td><code>scripts\10-services\get-services.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List the pod addresses behind Services and whether each one is
+ready</td>
+<td><code>./scripts/10-services/get-service-endpoints.sh --namespace demo</code></td>
+<td><code>scripts\10-services\get-service-endpoints.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Show which pod labels Services select, or list the pods one Service
+selects</td>
+<td><code>./scripts/10-services/get-service-selectors.sh --namespace demo</code></td>
+<td><code>scripts\10-services\get-service-selectors.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Show the DNS names under which a Service can be reached from inside
+the cluster</td>
+<td><code>./scripts/10-services/get-service-dns.sh --namespace demo --service grocery-api</code></td>
+<td><code>scripts\10-services\get-service-dns.bat --namespace demo --service grocery-api</code></td>
+</tr>
+<tr class="odd">
+<td>Start a small temporary pod with curl, nc and nslookup to test from
+inside the cluster</td>
+<td><code>./scripts/11-networking/deploy-curl-test-pod.sh --namespace demo</code></td>
+<td><code>scripts\11-networking\deploy-curl-test-pod.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Test from inside the cluster that DNS names resolve (all four forms
+of a Service name, or any host name)</td>
+<td><code>./scripts/11-networking/check-dns-resolution.sh --namespace demo --service grocery-api</code></td>
+<td><code>scripts\11-networking\check-dns-resolution.bat --namespace demo --service grocery-api</code></td>
+</tr>
+<tr class="odd">
+<td>Test from inside the cluster that a Service name resolves, its port
+accepts connections and it answers HTTP</td>
+<td><code>./scripts/11-networking/check-service-connectivity.sh --namespace demo --service grocery-api</code></td>
+<td><code>scripts\11-networking\check-service-connectivity.bat --namespace demo --service grocery-api</code></td>
+</tr>
+<tr class="even">
+<td>Test from one pod whether a TCP port of another pod (or of an IP
+address) accepts connections</td>
+<td><code>./scripts/11-networking/check-pod-connectivity.sh --namespace demo --to-pod grocery-api-7d9f8b6c5-x2x4q --port 8080</code></td>
+<td><code>scripts\11-networking\check-pod-connectivity.bat --namespace demo --to-pod grocery-api-7d9f8b6c5-x2x4q --port 8080</code></td>
+</tr>
+<tr class="odd">
+<td>List NetworkPolicies with the pods they select and how many rules
+they have</td>
+<td><code>./scripts/11-networking/get-network-policies.sh --namespace demo</code></td>
+<td><code>scripts\11-networking\get-network-policies.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Create or update a NetworkPolicy from a well-known pattern (default
+deny, allow from a namespace, allow DNS ...)</td>
+<td><code>./scripts/11-networking/create-network-policy.sh --namespace demo --name default-deny --type default-deny-ingress --dry-run</code></td>
+<td><code>scripts\11-networking\create-network-policy.bat --namespace demo --name default-deny --type default-deny-ingress --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Check which NetworkPolicies exist in a namespace, whether a
+default-deny is in place and which policies select one pod</td>
+<td><code>./scripts/11-networking/check-network-policy.sh --namespace demo</code></td>
+<td><code>scripts\11-networking\check-network-policy.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Summarise the networking objects of a namespace or of the whole
+cluster</td>
+<td><code>./scripts/11-networking/get-network-summary.sh --namespace demo</code></td>
+<td><code>scripts\11-networking\get-network-summary.bat --namespace demo</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="get-services"><code>get-services</code></h3>
+<p>List Services with type, addresses, ports and pod selector.</p>
+<p>A Service is like the phone number of a department: you call one
+number and whoever is on duty answers. This script reads the current
+services and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get services [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/10-services/get-services.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-service-endpoints"><code>get-service-endpoints</code></h3>
+<p>List the pod addresses behind Services and whether each one is
+ready.</p>
+<p>A Service is the name of a counter ('bakery'); the endpoints are the
+staff members actually standing behind it right now. If the list is
+empty, customers walk up to an unstaffed counter. READY=true means that
+staff member is able to serve.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get endpointslices [--selector=kubernetes.io/service-name=&lt;service&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/10-services/get-service-endpoints.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-service-selectors"><code>get-service-selectors</code></h3>
+<p>Show which pod labels Services select, or list the pods one Service
+selects.</p>
+<p>A Service is like the phone number of a department: you call one
+number and whoever is on duty answers. This script reads the current
+services and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get service &lt;service&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --selector=&lt;sel&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get services -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/10-services/get-service-selectors.sh --namespace demo --service grocery-api</code></li>
+</ul>
+<h3 id="get-service-dns"><code>get-service-dns</code></h3>
+<p>Show the DNS names under which a Service can be reached from inside
+the cluster.</p>
+<p>Every Service gets an entry in the cluster's phone book (DNS). The
+short name works like an extension number that only people in the same
+department (namespace) can dial. The long name is the full phone number
+that works from every department.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get service &lt;service&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/10-services/get-service-dns.sh --namespace demo --service grocery-api --output json</code></li>
+</ul>
+<h3 id="deploy-curl-test-pod"><code>deploy-curl-test-pod</code></h3>
+<p>Start a small temporary pod with curl, nc and nslookup to test from
+inside the cluster.</p>
+<p>To find out whether a phone line inside the store works, you pick up
+a phone inside the store. This pod is that phone: a tiny helper with
+curl, nc and nslookup that lives in the namespace you choose, so tests
+see the network exactly as your applications do.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: Pod&gt;</code></li>
+<li><code>kubectl wait --for=condition=Ready pod/&lt;name&gt; --timeout=&lt;timeout&gt;s</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/deploy-curl-test-pod.sh --namespace demo --dry-run</code></li>
+</ul>
+<h3 id="check-dns-resolution"><code>check-dns-resolution</code></h3>
+<p>Test from inside the cluster that DNS names resolve (all four forms
+of a Service name, or any host name).</p>
+<p>DNS is the cluster's phone book. A Service can be looked up under
+four spellings, from a short nickname to the full official name:
+service, service.namespace, service.namespace.svc and
+service.namespace.svc.cluster.local. This script tries each spelling
+from inside the cluster and shows which ones the phone book knows.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- sh -c getent hosts $0 || nslookup $0 &lt;service&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- sh -c getent hosts $0 || nslookup $0 &lt;service&gt;.&lt;service-namespace&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- sh -c getent hosts $0 || nslookup $0 &lt;service&gt;.&lt;service-namespace&gt;.svc</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- sh -c getent hosts $0 || nslookup $0 &lt;service&gt;.&lt;service-namespace&gt;.svc.&lt;domain&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- sh -c getent hosts $0 || nslookup $0 &lt;host&gt;</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/check-dns-resolution.sh --namespace demo --service keycloak --service-namespace keycloak</code></li>
+</ul>
+<h3
+id="check-service-connectivity"><code>check-service-connectivity</code></h3>
+<p>Test from inside the cluster that a Service name resolves, its port
+accepts connections and it answers HTTP.</p>
+<p>This script walks the path a real client takes: look the name up in
+the phone book (DNS), ring the number (TCP), and say hello (HTTP). It
+tells you at which of the three steps the call fails. The call is made
+from a small test pod, so it sees the network exactly as your
+applications do.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get service &lt;service&gt; --namespace=&lt;target-namespace&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- sh -c getent hosts $0 || nslookup $0 &lt;host&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- nc -z -w 5 &lt;host&gt; &lt;port&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- curl -sS -o /dev/null -m &lt;max-time&gt; [--insecure] -w HTTP %{http_code} in %{time_total}s from %{remote_ip} &lt;scheme&gt;://&lt;host&gt;:&lt;port&gt;&lt;path&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/check-service-connectivity.sh --namespace demo --service postgresql --target-namespace database --port 5432 --scheme tcp</code></li>
+</ul>
+<h3 id="check-pod-connectivity"><code>check-pod-connectivity</code></h3>
+<p>Test from one pod whether a TCP port of another pod (or of an IP
+address) accepts connections.</p>
+<p>Networking is like the aisles, doors and phone lines of the store:
+the paths people and messages travel. This script inspects the network
+paths and tells you PASS or FAIL for each thing it looked at. It only
+looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;to-pod&gt; --namespace=&lt;to-namespace&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- nc -z -w 5 &lt;to-ip&gt; &lt;port&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/check-pod-connectivity.sh --namespace demo --to-ip 10.244.1.15 --port 5432</code></li>
+</ul>
+<h3 id="get-network-policies"><code>get-network-policies</code></h3>
+<p>List NetworkPolicies with the pods they select and how many rules
+they have.</p>
+<p>A NetworkPolicy is like a staff-only sign on a door: it says who may
+walk through and who may not. This script reads the current network
+policies and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get networkpolicies [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/get-network-policies.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="create-network-policy"><code>create-network-policy</code></h3>
+<p>Create or update a NetworkPolicy from a well-known pattern (default
+deny, allow from a namespace, allow DNS ...).</p>
+<p>A NetworkPolicy is a rule about which doors inside the store may be
+used. 'Default deny' locks every internal door; 'allow' policies then
+hand out keys to exactly the staff who need them. This script writes the
+most common rules for you.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: NetworkPolicy&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/create-network-policy.sh --namespace demo --name allow-gateway --type allow-from-namespace --from-namespace istio-ingress --pod-selector app=grocery-api --port 8080</code></li>
+</ul>
+<h3 id="check-network-policy"><code>check-network-policy</code></h3>
+<p>Check which NetworkPolicies exist in a namespace, whether a
+default-deny is in place and which policies select one pod.</p>
+<p>A NetworkPolicy is like a staff-only sign on a door: it says who may
+walk through and who may not. This script inspects the network policies
+and tells you PASS or FAIL for each thing it looked at. It only looks;
+it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get networkpolicies -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get networkpolicies,pods -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/check-network-policy.sh --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></li>
+</ul>
+<h3 id="get-network-summary"><code>get-network-summary</code></h3>
+<p>Summarise the networking objects of a namespace or of the whole
+cluster.</p>
+<p>Networking is like the aisles, doors and phone lines of the store:
+the paths people and messages travel. This script reads the current
+network paths and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get services -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/get-network-summary.sh --all-namespaces</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-services</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, TYPE,
+CLUSTER-IP, EXTERNAL-IP, PORTS, AGE, SELECTOR. With --output json, yaml,
+csv, markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>get-service-endpoints</code></td>
+<td>One row per pod address behind each Service. 'No resources found'
+means the Service has no endpoints at all.</td>
+</tr>
+<tr class="odd">
+<td><code>get-service-selectors</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-service-dns</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>deploy-curl-test-pod</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>check-dns-resolution</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-service-connectivity</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-pod-connectivity</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-network-policies</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME,
+POD-SELECTOR, POLICY-TYPES, INGRESS-RULES, EGRESS-RULES, AGE. With
+--output json, yaml, csv, markdown or html the same rows are printed in
+that format.</td>
+</tr>
+<tr class="even">
+<td><code>create-network-policy</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>check-network-policy</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-network-summary</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/11-networking/check-dns-resolution.sh --namespace demo --service grocery-api</code>
+- Test from inside the cluster that DNS names resolve (all four forms of
+a Service name, or any host name).</li>
+<li><code>./scripts/11-networking/check-service-connectivity.sh --namespace demo --service grocery-api</code>
+- Test from inside the cluster that a Service name resolves, its port
+accepts connections and it answers HTTP.</li>
+<li><code>./scripts/11-networking/check-network-policy.sh --namespace demo</code>
+- Check which NetworkPolicies exist in a namespace, whether a
+default-deny is in place and which policies select one pod.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A Service selector that matches no pod.</td>
+<td><code>get-service-endpoints</code> shows an empty list. Compare
+labels with <code>get-service-selectors</code>.</td>
+</tr>
+<tr class="even">
+<td>Testing from your laptop instead of from the cluster.</td>
+<td>Your laptop is outside. Use the test pod, or
+<code>port-forward-service</code>.</td>
+</tr>
+<tr class="odd">
+<td>A default-deny policy without a DNS rule.</td>
+<td>Pods can then not resolve names. Allow DNS first
+(<code>--type allow-dns-egress</code>).</td>
+</tr>
+<tr class="even">
+<td>Mixing up <code>port</code> and <code>targetPort</code>.</td>
+<td><code>port</code> is what callers use; <code>targetPort</code> is
+where the container listens.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A name does not resolve.</td>
+<td><code>diagnose-dns</code></td>
+</tr>
+<tr class="even">
+<td>A Service has no endpoints.</td>
+<td><code>diagnose-service</code></td>
+</tr>
+<tr class="odd">
+<td>A connection times out.</td>
+<td><code>diagnose-network</code></td>
+</tr>
+<tr class="even">
+<td>Traffic from outside does not arrive.</td>
+<td><code>diagnose-ingress</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Without network policies every pod can reach every other pod. Start
+with allow-same-namespace and tighten from there.</li>
+<li>Apply restrictive policies in steps and test after each one, so you
+do not lock yourself out.</li>
+<li>Test pods are labelled and removed by
+<code>cleanup-test-pods</code>.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/45-cleanup/cleanup-test-pods.sh --namespace demo --dry-run</code>
+- Delete the test pods that the toolkit's network, mesh and token tests
+created.</li>
+<li><code>./scripts/11-networking/delete-network-policy.sh --namespace demo --name default-deny --dry-run</code>
+- Delete a NetworkPolicy after confirmation.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/service/">https://kubernetes.io/docs/concepts/services-networking/service/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/">https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/">https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/">https://kubernetes.io/docs/concepts/services-networking/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/network-policies/">https://kubernetes.io/docs/concepts/services-networking/network-policies/</a></li>
+<li><a
+href="https://gateway-api.sigs.k8s.io/">https://gateway-api.sigs.k8s.io/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/">https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="15-Istio-Installation.html">Istio Installation</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

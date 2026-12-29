@@ -1,0 +1,742 @@
+category: 06-deployments
+title: Deployments and Workloads
+concept: deployment
+doc: docs/02-Kubernetes-Basics.md
+about: |
+  Create, inspect, update, scale, restart, roll back and delete Deployments, and
+  list the other workload kinds (ReplicaSets, StatefulSets, DaemonSets, Jobs,
+  CronJobs). Change scripts show the target cluster and namespace first and
+  support --dry-run.
+docs:
+  - https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  - https://kubernetes.io/docs/concepts/workloads/controllers/job/
+  - https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+
+cols:
+  deploy: &dcols
+    NAMESPACE: .metadata.namespace
+    NAME: .metadata.name
+    READY: '={{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}'
+    UP-TO-DATE: '={{or .status.updatedReplicas 0}}'
+    AVAILABLE: '={{or .status.availableReplicas 0}}'
+    "AGE:age": .metadata.creationTimestamp
+    IMAGES: .spec.template.spec.containers[].image
+default_cols: deploy
+
+tpl:
+  deployment-manifest: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/name: %{name}
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        %{k}: %{v|q}                                              #*label
+      annotations:                                                #?annotation
+        %{k}: %{v|q}                                              #*annotation
+    spec:
+      replicas: %{replicas|int}
+      revisionHistoryLimit: 5
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: %{name}
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: %{max-surge}
+          maxUnavailable: %{max-unavailable}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: %{name}
+            %{k}: %{v|q}                                          #*label
+        spec:
+          serviceAccountName: %{service-account}                 #?service-account
+          automountServiceAccountToken: false                    #?!service-account
+          imagePullSecrets:                                      #?image-pull-secret
+            - name: %{image-pull-secret}                         #?image-pull-secret
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: %{run-as-user|int}
+            seccompProfile:
+              type: RuntimeDefault
+          nodeSelector:                                          #?node-selector
+            %{k}: %{v|q}                                         #*node-selector
+          tolerations:                                           #?toleration-key
+            - key: %{toleration-key|q}                           #?toleration-key
+              operator: Exists                                   #?toleration-key,!toleration-value
+              operator: Equal                                    #?toleration-key,toleration-value
+              value: %{toleration-value|q}                       #?toleration-key,toleration-value
+              effect: %{toleration-effect}                       #?toleration-key
+          affinity:                                              #?anti-affinity
+            podAntiAffinity:                                     #?anti-affinity
+              preferredDuringSchedulingIgnoredDuringExecution:   #?anti-affinity
+                - weight: 100                                    #?anti-affinity
+                  podAffinityTerm:                               #?anti-affinity
+                    topologyKey: kubernetes.io/hostname          #?anti-affinity
+                    labelSelector:                               #?anti-affinity
+                      matchLabels:                               #?anti-affinity
+                        app.kubernetes.io/name: %{name}          #?anti-affinity
+          topologySpreadConstraints:                             #?spread-zones
+            - maxSkew: 1                                         #?spread-zones
+              topologyKey: topology.kubernetes.io/zone           #?spread-zones
+              whenUnsatisfiable: ScheduleAnyway                  #?spread-zones
+              labelSelector:                                     #?spread-zones
+                matchLabels:                                     #?spread-zones
+                  app.kubernetes.io/name: %{name}                #?spread-zones
+          containers:
+            - name: app
+              image: %{image}:%{tag}
+              imagePullPolicy: %{image-pull-policy}
+              ports:                                             #?port
+                - name: http                                     #?port
+                  containerPort: %{port|int}                     #?port
+              env:                                               #?env
+                - {name: %{k|q}, value: %{v|q}}                  #*env
+              envFrom:                                           #?configmap|secret
+                - configMapRef: {name: %{configmap}}             #?configmap
+                - secretRef: {name: %{secret}}                   #?secret
+              resources:
+                requests:
+                  cpu: %{cpu-request|q}
+                  memory: %{memory-request|q}
+                limits:
+                  cpu: %{cpu-limit|q}                            #?cpu-limit
+                  memory: %{memory-limit|q}
+              startupProbe:                                      #?startup-path
+                httpGet: {path: %{startup-path|q}, port: %{probe-port|int}}     #?startup-path
+                periodSeconds: 5                                 #?startup-path
+                failureThreshold: 30                             #?startup-path
+              readinessProbe:                                    #?readiness-path
+                httpGet: {path: %{readiness-path|q}, port: %{probe-port|int}}   #?readiness-path
+                periodSeconds: 10                                #?readiness-path
+                failureThreshold: 3                              #?readiness-path
+              livenessProbe:                                     #?liveness-path
+                httpGet: {path: %{liveness-path|q}, port: %{probe-port|int}}    #?liveness-path
+                periodSeconds: 10                                #?liveness-path
+                failureThreshold: 3                              #?liveness-path
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true                     #?read-only-root
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:                                      #?pvc|read-only-root
+                - {name: data, mountPath: %{mount-path|q}}       #?pvc
+                - {name: tmp, mountPath: /tmp}                   #?read-only-root
+          volumes:                                               #?pvc|read-only-root
+            - name: data                                         #?pvc
+              persistentVolumeClaim: {claimName: %{pvc}}         #?pvc
+            - name: tmp                                          #?read-only-root
+              emptyDir: {}                                       #?read-only-root
+  job-manifest: |
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/name: %{name}
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      backoffLimit: %{backoff-limit|int}
+      ttlSecondsAfterFinished: %{ttl|int}
+      activeDeadlineSeconds: %{deadline|int}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: %{name}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: %{service-account}                 #?service-account
+          automountServiceAccountToken: false                    #?!service-account
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: job
+              image: %{image}:%{tag}
+              imagePullPolicy: %{image-pull-policy}
+              args:                                              #?arg
+                - %{item|q}                                      #*arg
+              env:                                               #?env
+                - {name: %{k|q}, value: %{v|q}}                  #*env
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+  suspend-true: '{"spec":{"suspend":true}}'
+  suspend-false: '{"spec":{"suspend":false}}'
+  dep-conditions: '{{range .status.conditions}}{{.type}}={{.status}} ({{.reason}}): {{.message}}{{"\n"}}{{end}}'
+  dep-bad-conditions: '{{range .status.conditions}}{{if or (and (eq .type "Available") (ne .status "True")) (and (eq .type "Progressing") (ne .status "True")) (and (eq .type "ReplicaFailure") (eq .status "True"))}}{{.type}}={{.status}} ({{.reason}}): {{.message}}{{"\n"}}{{end}}{{end}}'
+  probes-missing: '{{range .spec.template.spec.containers}}{{if not .readinessProbe}}{{.name}}: no readinessProbe{{"\n"}}{{end}}{{end}}'
+  liveness-missing: '{{range .spec.template.spec.containers}}{{if not .livenessProbe}}{{.name}}: no livenessProbe{{"\n"}}{{end}}{{end}}'
+  probe-list: '{{range .spec.template.spec.containers}}{{$c := .name}}{{with .startupProbe}}{{$c}} startup: {{with .httpGet}}HTTP {{.path}} port {{.port}}{{end}}{{with .tcpSocket}}TCP port {{.port}}{{end}}{{with .exec}}exec{{end}}{{with .grpc}}gRPC port {{.port}}{{end}}{{"\n"}}{{end}}{{with .readinessProbe}}{{$c}} readiness: {{with .httpGet}}HTTP {{.path}} port {{.port}}{{end}}{{with .tcpSocket}}TCP port {{.port}}{{end}}{{with .exec}}exec{{end}}{{with .grpc}}gRPC port {{.port}}{{end}}{{"\n"}}{{end}}{{with .livenessProbe}}{{$c}} liveness: {{with .httpGet}}HTTP {{.path}} port {{.port}}{{end}}{{with .tcpSocket}}TCP port {{.port}}{{end}}{{with .exec}}exec{{end}}{{with .grpc}}gRPC port {{.port}}{{end}}{{"\n"}}{{end}}{{end}}'
+  resources-missing: '{{range .spec.template.spec.containers}}{{$c := .name}}{{if not .resources.requests}}{{$c}}: no resource requests{{"\n"}}{{else}}{{if not .resources.requests.cpu}}{{$c}}: no CPU request{{"\n"}}{{end}}{{if not .resources.requests.memory}}{{$c}}: no memory request{{"\n"}}{{end}}{{end}}{{if not .resources.limits}}{{$c}}: no resource limits{{"\n"}}{{else}}{{if not .resources.limits.memory}}{{$c}}: no memory limit{{"\n"}}{{end}}{{end}}{{end}}'
+  resources-list: '{{range .spec.template.spec.containers}}{{.name}}: requests cpu={{.resources.requests.cpu}} memory={{.resources.requests.memory}}; limits cpu={{.resources.limits.cpu}} memory={{.resources.limits.memory}}{{"\n"}}{{end}}'
+  hpa-for: '{{range .items}}{{if eq .spec.scaleTargetRef.kind "Deployment"}}{{.spec.scaleTargetRef.name}}{{"\n"}}{{end}}{{end}}'
+
+tasks:
+  get-deployments:
+    p: List Deployments with ready replicas, age and images.
+    list: deployments
+    rel: [get-deployment-status, describe-deployment, get-pods, get-cluster-inventory]
+
+  get-deployment-status:
+    p: Show the replica counts, rollout conditions and strategy of one Deployment.
+    a: ["name+|k8sname|Deployment name"]
+    one: deployment ${name}
+    fields:
+      Name: .metadata.name
+      Namespace: .metadata.namespace
+      Desired-replicas: .spec.replicas
+      Updated-replicas: '={{or .status.updatedReplicas 0}}'
+      Ready-replicas: '={{or .status.readyReplicas 0}}'
+      Available-replicas: '={{or .status.availableReplicas 0}}'
+      Unavailable-replicas: '={{or .status.unavailableReplicas 0}}'
+      Paused: .spec.paused
+      Strategy: .spec.strategy.type
+      Max-surge: .spec.strategy.rollingUpdate.maxSurge
+      Max-unavailable: .spec.strategy.rollingUpdate.maxUnavailable
+      Generation: '={{.metadata.generation}} (observed {{.status.observedGeneration}})'
+      Conditions: '={{range .status.conditions}}{{.type}}={{.status}}({{.reason}}) {{end}}'
+      Selector: '={{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}} {{end}}'
+      Images: '={{range .spec.template.spec.containers}}{{.image}} {{end}}'
+    rel: [describe-deployment, wait-for-deployment, get-deployment-errors, diagnose-deployment]
+
+  describe-deployment:
+    p: Print the full kubectl description of one Deployment, including events.
+    a: ["name+|k8sname|Deployment name"]
+    b: kn describe deployment ${name}
+    rel: [get-deployment-status, get-deployment-events, get-deployment-yaml, diagnose-deployment]
+
+  get-deployment-images:
+    p: List the container images that Deployments are set to run.
+    a: ["name|k8sname|Only this Deployment"]
+    list: deployments
+    sub: .spec.template.spec.containers
+    sel: "[--field-selector=metadata.name=${name}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      DEPLOYMENT: $p.metadata.name
+      CONTAINER: .name
+      IMAGE: .image
+      PULL-POLICY: .imagePullPolicy
+    w: ["You want to know which version is deployed.", "You are looking for images that use the 'latest' tag."]
+    rel: [update-deployment-image, get-pod-images, get-deployment-history]
+
+  get-deployment-replicas:
+    p: Show desired, updated, ready and available replica counts of Deployments.
+    a: ["name|k8sname|Only this Deployment"]
+    list: deployments
+    sel: "[--field-selector=metadata.name=${name}]"
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      DESIRED: .spec.replicas
+      UPDATED: '={{or .status.updatedReplicas 0}}'
+      READY: '={{or .status.readyReplicas 0}}'
+      AVAILABLE: '={{or .status.availableReplicas 0}}'
+      UNAVAILABLE: '={{or .status.unavailableReplicas 0}}'
+    rel: [scale-deployment, get-hpa, get-scaled-objects, watch-replica-count]
+
+  get-deployment-history:
+    p: Show the rollout history (revisions) of one Deployment.
+    a: ["name+|k8sname|Deployment name", "revision|posint|Show the pod template of this revision"]
+    b: kn rollout history deployment/${name} [--revision=${revision}]
+    expect: ["One line per revision with its change cause, or the pod template of one revision."]
+    perms: ["get deployments", "list replicasets"]
+    notes: ["Kubernetes keeps as many old revisions as revisionHistoryLimit allows (10 by default)."]
+    rel: [rollback-deployment, get-replicasets, get-helm-release-history]
+
+  get-deployment-events:
+    p: List the events recorded for one Deployment.
+    a: ["name+|k8sname|Deployment name"]
+    concept: events
+    list: events
+    selector: false
+    sel: "--field-selector=involvedObject.kind=Deployment,involvedObject.name=${name} --sort-by=.lastTimestamp"
+    cols:
+      "LAST-SEEN:age": '={{or .lastTimestamp .eventTime}}'
+      TYPE: .type
+      REASON: .reason
+      COUNT: .count
+      "MESSAGE:unq": '={{printf "%q" .message}}'
+    notes: ["Pod-level problems (image pull, crash) are recorded on the pods, not on the Deployment. See get-deployment-errors."]
+    rel: [get-deployment-errors, describe-deployment, get-namespace-events]
+
+  get-deployment-errors:
+    p: Show what is wrong with one Deployment (rollout conditions, missing replicas, failing pods, warnings).
+    a: ["name+|k8sname|Deployment name"]
+    concept: error
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Deployment errors"
+      field "Namespace" "${NS}"
+      field "Deployment" "${name}"
+      check "The Deployment exists" ok "" 6 "No Deployment with this name in the namespace." "get-deployments" kn get deployment ${name} -o name
+      let? sel = tpl @selector-of deployment ${name}
+      show "Ready replicas" tpl @ready-of deployment ${name}
+      wcheck "Rollout conditions are healthy" empty "" 9 "Available should be True, Progressing should be True, ReplicaFailure should not be True." "get-deployment-status get-deployment-events" tpl @dep-bad-conditions deployment ${name}
+      if sel
+        wcheck "No container of its pods is in an error state" empty "" 15 "These containers are waiting or have stopped with an error." "get-pod-errors diagnose-pod get-previous-logs" tpl @bad-containers pods --selector=${sel}
+        wcheck "All of its pods are Ready" empty "" 15 "Pods that are not Ready receive no traffic from Services." "get-pod-conditions diagnose-probe-failure" tpl @not-ready-pods pods --selector=${sel}
+      end
+      evidence "Latest warning events that mention '${name}' (newest last)" last 15 grep ${name} tpl '{{range .items}}{{.involvedObject.kind}}/{{.involvedObject.name}} {{.reason}}: {{printf "%.160s" .message}}{{"\n"}}{{end}}' events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    rel: [diagnose-deployment, get-pod-errors, get-deployment-events, check-deployment-readiness]
+
+  get-deployment-yaml:
+    p: Print the live YAML of one Deployment.
+    a: ["name+|k8sname|Deployment name"]
+    b: kn get deployment ${name} -o yaml
+    expect: ["The Deployment manifest as stored by the API server, in YAML."]
+    notes: ["Plain-text environment values in the pod template are visible in this output."]
+    rel: [describe-deployment, backup-deployment, apply-deployment]
+
+  create-deployment:
+    p: Create or update a Deployment from command-line options, with safe defaults.
+    a:
+      - "name+|k8sname|Deployment name"
+      - image+
+      - tag+
+      - replicas=1
+      - "port|port|Container port to expose"
+      - env
+      - "configmap|k8sname|Load every key of this ConfigMap as environment variables"
+      - "secret|k8sname|Load every key of this Secret as environment variables"
+      - service-account
+      - "cpu-request=100m|quantity|CPU request"
+      - "cpu-limit|quantity|CPU limit (default: none, to avoid throttling)"
+      - "memory-request=128Mi|quantity|Memory request"
+      - "memory-limit=256Mi|quantity|Memory limit"
+      - "startup-path|path-abs|HTTP path of the startup probe"
+      - "readiness-path|path-abs|HTTP path of the readiness probe"
+      - "liveness-path|path-abs|HTTP path of the liveness probe"
+      - "probe-port|port|Port used by the probes (default: --port)"
+      - "image-pull-policy=@CFG:IMAGE_PULL_POLICY|enum:IfNotPresent,Always,Never|Image pull policy"
+      - "image-pull-secret|k8sname|Name of a registry Secret"
+      - label
+      - annotation
+      - "node-selector*|kv|Node label the pods require, as KEY=VALUE (repeatable)"
+      - "toleration-key|str|Tolerate nodes tainted with this key"
+      - "toleration-value|str|Taint value to tolerate (default: any)"
+      - "toleration-effect=NoSchedule|enum:NoSchedule,PreferNoSchedule,NoExecute|Taint effect to tolerate"
+      - "anti-affinity!|Prefer to place replicas on different nodes"
+      - "spread-zones!|Spread replicas across availability zones"
+      - "pvc|k8sname|Mount this PersistentVolumeClaim"
+      - "mount-path=/data|path-abs|Where to mount the claim"
+      - "max-surge=25%|str|Rolling update: extra pods allowed (number or percent)"
+      - "max-unavailable=0|str|Rolling update: pods that may be unavailable (number or percent)"
+      - "run-as-user=10001|posint|Numeric user ID the container runs as (never 0)"
+      - "read-only-root!|Mount the root filesystem read-only (adds a writable /tmp)"
+      - "wait!|Wait until the rollout is complete"
+    b: |
+      if tag == latest
+        warn "The tag 'latest' is not a version: you cannot tell what is running and rollbacks do not work. Use a fixed tag."
+      end
+      default probe-port = ${port}
+      if startup-path or readiness-path or liveness-path
+        require probe-port
+      end
+      apply @deployment-manifest
+      if wait and !dry-run
+        rollout-wait deployment/${name}
+      end
+    ex:
+      - "--namespace demo --name grocery-api --image registry.example.com/grocery-api --tag 1.0.0 --replicas 2 --port 8080"
+      - "--namespace demo --name grocery-api --image registry.example.com/grocery-api --tag 1.0.0 --port 8080 --readiness-path /actuator/health/readiness --liveness-path /actuator/health/liveness --env SPRING_PROFILES_ACTIVE=kind --dry-run"
+      - "--namespace demo --name grocery-api --image registry.example.com/grocery-api --tag 1.0.0 --configmap demo-config --secret demo-credentials --anti-affinity --spread-zones --wait"
+    noauto_ex: true
+    x: "A Deployment is like the staffing plan for one counter: how many employees, which uniform (image) and what they need to do the job. This script writes that plan from your options and hands it to the cluster. Safe defaults are filled in for you: the container does not run as root, it gets CPU and memory requests, and replicas are replaced one at a time."
+    notes: ["Running it again with other options updates the Deployment (kubectl apply).", "Security defaults: non-root user, no privilege escalation, all capabilities dropped, RuntimeDefault seccomp. These satisfy the 'restricted' Pod Security level.", "Passwords do not belong in --env. Put them in a Secret and use --secret.", "For anything this script has no option for, use the Helm chart in helm/java-application or apply-deployment with your own manifest."]
+    rel: [apply-deployment, create-clusterip-service, wait-for-deployment, deploy-java-api-server]
+
+  apply-deployment:
+    p: Apply a Deployment manifest file (create or update), with a server-side dry run on request.
+    a: ["file+|file|YAML or JSON manifest file", "wait!|Wait until every Deployment in the file is rolled out"]
+    b: |
+      mutate "Apply ${file}" apply -f ${file} --field-manager=k8s-platform-toolkit
+      if wait and !dry-run
+        wait --for=condition=Available -f ${file}
+      end
+    ex: ["--namespace demo --file ./manifest.yaml --dry-run", "--namespace demo --file ./manifest.yaml --wait"]
+    noauto_ex: true
+    perms: ["get, create, patch on every kind in the file"]
+    notes: ["Use diff first to see what would change: kubectl diff -f FILE, or --dry-run here.", "The file is used as written. Review manifests from other people before applying them."]
+    rel: [create-deployment, get-deployment-yaml, validate-helm-chart, wait-for-deployment]
+
+  update-deployment-image:
+    p: Change the image of one container of a Deployment and start a rolling update.
+    a: ["name+|k8sname|Deployment name", image+, tag+, "container|k8sname|Container to change (default: every container)", "wait!|Wait until the rollout is complete"]
+    b: |
+      if tag == latest
+        warn "The tag 'latest' is not a version. Use a fixed tag so that rollbacks work."
+      end
+      if container
+        mutate "Set image of ${name}/${container} to ${image}:${tag}" set image deployment/${name} ${container}=${image}:${tag}
+      else
+        mutate "Set image of every container of ${name} to ${image}:${tag}" set image deployment/${name} *=${image}:${tag}
+      end
+      if wait and !dry-run
+        rollout-wait deployment/${name}
+      end
+    downtime: possible
+    notes: ["Kubernetes replaces pods step by step. If the new pods never become Ready the old ones keep serving; run rollback-deployment to return to the previous version.", "Applications installed with Helm should be changed with upgrade-helm-chart (or the deploy-* scripts), otherwise the next Helm upgrade reverts the image."]
+    rel: [rollback-deployment, wait-for-deployment, get-deployment-images, upgrade-java-application]
+
+  restart-deployment:
+    p: Restart every pod of a Deployment one after another (rolling restart).
+    a: ["name+|k8sname|Deployment name", "wait!|Wait until the restart is complete"]
+    b: |
+      mutate-preview "Rolling restart of deployment/${name}" rollout restart deployment/${name}
+      if wait and !dry-run
+        rollout-wait deployment/${name}
+      end
+    notes: ["With two or more replicas and a readiness probe there is no downtime. With one replica users may see errors while the new pod starts.", "kubectl has no server-side dry run for a restart, so --dry-run prints a preview only."]
+    rel: [wait-for-deployment, delete-pod, restart-injected-deployment, restart-java-application]
+
+  scale-deployment:
+    p: Set the number of replicas of a Deployment.
+    a: ["name+|k8sname|Deployment name", replicas+, "wait!|Wait until the new replica count is ready"]
+    b: |
+      let? hpa = tpl @hpa-for horizontalpodautoscalers
+      if ok kn get scaledobject.keda.sh ${name} -o name
+        warn "A KEDA ScaledObject named '${name}' exists. KEDA will change the replica count again; pause it first (pause-scaled-object)."
+      end
+      if replicas == 0
+        note "Scaling to 0 stops the application completely until it is scaled up again."
+      end
+      mutate "Scale deployment/${name} to ${replicas} replica(s)" scale deployment/${name} --replicas=${replicas}
+      if hpa
+        note "HorizontalPodAutoscalers in this namespace target: ${hpa}. An autoscaler overrides manual scaling."
+      end
+      if wait and !dry-run
+        rollout-wait deployment/${name}
+      end
+    downtime: possible
+    notes: ["A HorizontalPodAutoscaler or KEDA ScaledObject that targets the Deployment will change the replica count again. Change the autoscaler instead.", "Helm-managed applications: change replicaCount with upgrade-helm-chart so the next upgrade does not revert it."]
+    rel: [get-deployment-replicas, get-hpa, pause-scaled-object, watch-replica-count]
+
+  pause-deployment:
+    p: Pause rollouts of a Deployment so that several changes can be made before pods are replaced.
+    a: ["name+|k8sname|Deployment name"]
+    b: mutate-preview "Pause rollouts of deployment/${name}" rollout pause deployment/${name}
+    notes: ["Running pods are not affected. Changes to the pod template are stored but not rolled out until resume-deployment."]
+    rel: [resume-deployment, get-deployment-status]
+
+  resume-deployment:
+    p: Resume rollouts of a paused Deployment.
+    a: ["name+|k8sname|Deployment name", "wait!|Wait until the rollout is complete"]
+    b: |
+      mutate-preview "Resume rollouts of deployment/${name}" rollout resume deployment/${name}
+      if wait and !dry-run
+        rollout-wait deployment/${name}
+      end
+    downtime: possible
+    rel: [pause-deployment, wait-for-deployment]
+
+  rollback-deployment:
+    p: Return a Deployment to its previous revision (or to a chosen one).
+    a: ["name+|k8sname|Deployment name", "to-revision|posint|Revision to return to (default: the previous one)", "wait!|Wait until the rollback is complete"]
+    b: |
+      mutate "Roll back deployment/${name}" rollout undo deployment/${name} [--to-revision=${to-revision}]
+      if wait and !dry-run
+        rollout-wait deployment/${name}
+      end
+    notes: ["A rollback restores the pod template (image, env, probes). ConfigMaps, Secrets and database changes are NOT rolled back.", "Helm-managed applications should be rolled back with rollback-helm-release so that Helm's record stays correct."]
+    rel: [get-deployment-history, rollback-helm-release, rollback-java-application]
+
+  delete-deployment:
+    p: Delete a Deployment and its pods after confirmation.
+    a: ["name+|k8sname|Deployment name"]
+    b: |
+      if !ok kn get deployment ${name} -o name
+        fail 6 "Deployment '${name}' was not found in namespace '${NS}'."
+      end
+      let? managed = tpl '{{with .metadata.labels}}{{index . "app.kubernetes.io/managed-by"}}{{end}}' deployment ${name}
+      if managed == Helm
+        warn "This Deployment belongs to a Helm release. Use uninstall-helm-release instead, or Helm will recreate or lose track of it."
+      end
+      destroy "Delete deployment/${name} and its pods" delete deployment ${name}
+      note "Services, ConfigMaps, Secrets and PersistentVolumeClaims of the application are kept."
+    downtime: likely
+    rel: [backup-deployment, uninstall-helm-release, delete-service, delete-java-application]
+
+  wait-for-deployment:
+    p: Wait until a Deployment has finished rolling out, up to the time limit.
+    a: ["name+|k8sname|Deployment name"]
+    b: |
+      note "Waiting up to ${timeout}s for deployment/${name} to roll out."
+      rollout-wait deployment/${name}
+      note "Rollout complete."
+    op: read
+    errors: ["Timeout (exit 7): the Deployment did not become ready in time."]
+    rel: [check-deployment-readiness, get-deployment-errors, wait-for-pod, diagnose-deployment]
+
+  watch-deployment:
+    p: Refresh the status of Deployments every few seconds until Ctrl+C or the time limit.
+    a: ["name|k8sname|Only this Deployment"]
+    list: deployments
+    pre: set watch = true
+    sel: "[--field-selector=metadata.name=${name}]"
+    fmt: table,text
+    ex: ["--namespace demo --name grocery-api --interval 2 --timeout 5m"]
+    noauto_ex: true
+    notes: ["Stops after --timeout so it can never run forever."]
+    rel: [wait-for-deployment, watch-pods, watch-replica-count]
+
+  check-deployment-readiness:
+    p: Check that a Deployment has readiness probes and that all of its replicas are Ready.
+    a: ["name+|k8sname|Deployment name"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Deployment readiness check"
+      field "Namespace" "${NS}"
+      field "Deployment" "${name}"
+      check "The Deployment exists" ok "" 6 "No Deployment with this name in the namespace." "get-deployments" kn get deployment ${name} -o name
+      let? sel = tpl @selector-of deployment ${name}
+      let? want = kn get deployment ${name} -o jsonpath={.spec.replicas}
+      evidence "Configured probes" tpl @probe-list deployment ${name}
+      wcheck "Every container has a readiness probe" empty "" 8 "Without a readiness probe Kubernetes sends traffic to a container as soon as it starts, even when the application is not ready yet." "get-pod-probes create-deployment" tpl @probes-missing deployment ${name}
+      check "Ready replicas equal desired replicas" eq "${want}/${want}" 15 "Not every replica is Ready, so the Deployment is not at full strength." "get-deployment-errors diagnose-probe-failure" tpl @ready-of deployment ${name}
+      if sel
+        wcheck "No pod is Running but not Ready" empty "" 15 "A pod that runs but is not Ready usually fails its readiness probe." "get-pod-events check-java-readiness diagnose-probe-failure" tpl @not-ready-pods pods --selector=${sel}
+      end
+      endreport
+    rel: [check-deployment-liveness, wait-for-deployment, diagnose-probe-failure, check-java-readiness]
+
+  check-deployment-liveness:
+    p: Check that a Deployment has liveness probes and that its containers are not being restarted.
+    a: ["name+|k8sname|Deployment name"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Deployment liveness check"
+      field "Namespace" "${NS}"
+      field "Deployment" "${name}"
+      check "The Deployment exists" ok "" 6 "No Deployment with this name in the namespace." "get-deployments" kn get deployment ${name} -o name
+      let? sel = tpl @selector-of deployment ${name}
+      evidence "Configured probes" tpl @probe-list deployment ${name}
+      wcheck "Every container has a liveness probe" empty "" 8 "Without a liveness probe a hung application is never restarted automatically." "get-pod-probes" tpl @liveness-missing deployment ${name}
+      if sel
+        wcheck "No container has restarted" empty "" 15 "Restarts mean the container crashed, ran out of memory, or failed its liveness probe." "get-pod-restarts get-previous-logs get-termination-reasons" tpl '{{range $p := .items}}{{range .status.containerStatuses}}{{if gt .restartCount 0}}{{$p.metadata.name}}/{{.name}}: {{.restartCount}} restart(s){{with .lastState.terminated}}, last reason {{.reason}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}' pods --selector=${sel}
+        evidence "Liveness or startup probe failures in recent events" tpl '{{range .items}}{{if eq .reason "Unhealthy"}}{{.involvedObject.name}}: {{printf "%.160s" .message}}{{"\n"}}{{end}}{{end}}' events --field-selector=type=Warning
+      end
+      endreport
+    notes: ["A liveness probe that is too strict restarts healthy but slow containers. Use a startup probe for slow starters such as Java applications."]
+    rel: [check-deployment-readiness, get-pod-restarts, diagnose-probe-failure, check-java-health]
+
+  check-deployment-resources:
+    p: Check that every container of a Deployment declares CPU and memory requests and a memory limit.
+    a: ["name+|k8sname|Deployment name"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Deployment resource check"
+      field "Namespace" "${NS}"
+      field "Deployment" "${name}"
+      check "The Deployment exists" ok "" 6 "No Deployment with this name in the namespace." "get-deployments" kn get deployment ${name} -o name
+      evidence "Requests and limits" tpl @resources-list deployment ${name}
+      wcheck "Requests and a memory limit are set on every container" empty "" 8 "Without requests the scheduler cannot place pods sensibly and autoscaling on CPU or memory does not work. Without a memory limit one container can exhaust a node." "create-deployment get-pods-without-limits set-namespace-limit-range" tpl @resources-missing deployment ${name}
+      let? sel = tpl @selector-of deployment ${name}
+      if sel
+        wcheck "No container was killed for using too much memory" empty "" 15 "OOMKilled means the memory limit is too low for what the application needs." "diagnose-oom get-pod-memory" tpl '{{range $p := .items}}{{range .status.containerStatuses}}{{with .lastState.terminated}}{{if eq .reason "OOMKilled"}}{{$p.metadata.name}}: OOMKilled{{"\n"}}{{end}}{{end}}{{end}}{{end}}' pods --selector=${sel}
+      end
+      endreport
+    notes: ["A CPU limit is optional on purpose: CPU limits cause throttling. A CPU request is what matters for scheduling and autoscaling."]
+    rel: [get-pods-without-limits, get-pod-resource-usage, diagnose-oom, get-namespace-quota]
+
+  get-replicasets:
+    p: List ReplicaSets with desired, current and ready pods and the Deployment that owns them.
+    concept: workload
+    list: replicasets
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      DESIRED: .spec.replicas
+      CURRENT: '={{or .status.replicas 0}}'
+      READY: '={{or .status.readyReplicas 0}}'
+      OWNER: '={{range .metadata.ownerReferences}}{{.kind}}/{{.name}}{{end}}'
+      REVISION: '={{with .metadata.annotations}}{{index . "deployment.kubernetes.io/revision"}}{{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    notes: ["A Deployment creates one ReplicaSet per revision. Old ones are kept at 0 replicas so that a rollback is possible."]
+    rel: [get-deployment-history, get-deployments, rollback-deployment]
+
+  get-statefulsets:
+    p: List StatefulSets with ready replicas, service name and age.
+    concept: workload
+    list: statefulsets
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      READY: '={{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}'
+      SERVICE: .spec.serviceName
+      UPDATE-STRATEGY: .spec.updateStrategy.type
+      "AGE:age": .metadata.creationTimestamp
+      IMAGES: .spec.template.spec.containers[].image
+    rel: [get-persistent-volume-claims, get-postgresql-status, get-keycloak-status]
+
+  get-daemonsets:
+    p: List DaemonSets with desired, ready and available pods.
+    concept: workload
+    list: daemonsets
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      DESIRED: .status.desiredNumberScheduled
+      CURRENT: .status.currentNumberScheduled
+      READY: .status.numberReady
+      AVAILABLE: '={{or .status.numberAvailable 0}}'
+      "AGE:age": .metadata.creationTimestamp
+      IMAGES: .spec.template.spec.containers[].image
+    notes: ["A DaemonSet runs one pod on every (matching) node. drain-node leaves DaemonSet pods in place."]
+    rel: [get-nodes, get-cluster-addons, drain-node]
+
+  get-jobs:
+    p: List Jobs with completions, state and duration.
+    concept: workload
+    list: jobs
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      COMPLETIONS: '={{or .status.succeeded 0}}/{{or .spec.completions 1}}'
+      ACTIVE: '={{or .status.active 0}}'
+      FAILED: '={{or .status.failed 0}}'
+      STATUS: '={{range .status.conditions}}{{if eq .status "True"}}{{.type}} {{end}}{{end}}'
+      OWNER: '={{range .metadata.ownerReferences}}{{.kind}}/{{.name}}{{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    rel: [get-failed-jobs, create-job, get-cronjobs, get-scaled-jobs]
+
+  get-cronjobs:
+    p: List CronJobs with schedule, suspension state and last run.
+    concept: workload
+    list: cronjobs
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      SCHEDULE: .spec.schedule
+      TIMEZONE: .spec.timeZone
+      SUSPENDED: .spec.suspend
+      ACTIVE: '={{len (or .status.active (slice "" 0 0))}}'
+      "LAST-SCHEDULE:age": .status.lastScheduleTime
+      "LAST-SUCCESS:age": .status.lastSuccessfulTime
+    rel: [run-cronjob, suspend-cronjob, resume-cronjob, get-jobs]
+
+  create-job:
+    p: Create a one-off Job that runs a container to completion.
+    a:
+      - "name+|k8sname|Job name"
+      - image+
+      - tag+
+      - "arg*|str|Argument passed to the container (repeatable)"
+      - env
+      - service-account
+      - "image-pull-policy=@CFG:IMAGE_PULL_POLICY|enum:IfNotPresent,Always,Never|Image pull policy"
+      - "backoff-limit=2|int|Retries before the Job is marked failed"
+      - "ttl=3600|int|Seconds after completion before the Job is deleted automatically"
+      - "deadline=600|posint|Seconds the Job may run in total"
+      - "wait!|Wait until the Job completes"
+    concept: workload
+    b: |
+      apply @job-manifest
+      if wait and !dry-run
+        wait --for=condition=complete job/${name}
+      end
+    ex: ["--namespace demo --name hello-job --image busybox --tag 1.37.0 --arg date", "--namespace demo --name hello-job --image busybox --tag 1.37.0 --arg echo --arg hello --wait --dry-run"]
+    noauto_ex: true
+    notes: ["A Job's pod template cannot be changed after creation. To run it again with other settings, delete the Job first or pick a new name.", "The Job cleans itself up after --ttl seconds; its logs go with it."]
+    rel: [get-jobs, get-failed-jobs, run-cronjob, get-pod-logs]
+
+  run-cronjob:
+    p: Start a Job right now from the template of a CronJob.
+    a: ["name+|k8sname|CronJob name", "job-name|k8sname|Name for the new Job (default: NAME-manual-TIMESTAMP)", "wait!|Wait until the Job completes"]
+    concept: workload
+    b: |
+      default job-name = ${name}-manual-${STAMPLOWER}
+      mutate "Create job/${job-name} from cronjob/${name}" create job ${job-name} --from=cronjob/${name}
+      if wait and !dry-run
+        wait --for=condition=complete job/${job-name}
+      end
+    ex: ["--namespace demo --name nightly-report", "--namespace demo --name nightly-report --wait --dry-run"]
+    noauto_ex: true
+    notes: ["The schedule of the CronJob is not changed. The manual Job runs once, in addition to the scheduled runs."]
+    rel: [get-cronjobs, get-jobs, suspend-cronjob]
+
+  suspend-cronjob:
+    p: Stop a CronJob from starting new runs, without deleting it.
+    a: ["name+|k8sname|CronJob name"]
+    concept: workload
+    b: |
+      render-to ${TMP}/suspend.json @suspend-true
+      mutate "Suspend cronjob/${name}" patch cronjob ${name} --type=merge --patch-file=${TMP}/suspend.json
+      note "Jobs that are already running are not stopped."
+    rel: [resume-cronjob, get-cronjobs, run-cronjob]
+
+  resume-cronjob:
+    p: Let a suspended CronJob start runs again on its schedule.
+    a: ["name+|k8sname|CronJob name"]
+    concept: workload
+    b: |
+      render-to ${TMP}/resume.json @suspend-false
+      mutate "Resume cronjob/${name}" patch cronjob ${name} --type=merge --patch-file=${TMP}/resume.json
+      note "Runs that were missed while suspended are not caught up, unless startingDeadlineSeconds allows it."
+    rel: [suspend-cronjob, get-cronjobs]
+
+  get-failed-jobs:
+    p: List Jobs that have failed pods or a Failed condition.
+    concept: workload
+    list: jobs
+    rowpre: '{{$bad := false}}{{if gt (or .status.failed 0) 0}}{{$bad = true}}{{end}}{{range .status.conditions}}{{if and (eq .type "Failed") (eq .status "True")}}{{$bad = true}}{{end}}{{end}}'
+    where: $bad
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      FAILED-PODS: '={{or .status.failed 0}}'
+      SUCCEEDED: '={{or .status.succeeded 0}}'
+      REASON: '={{range .status.conditions}}{{if eq .type "Failed"}}{{.reason}}{{end}}{{end}}'
+      "MESSAGE:unq": '={{range .status.conditions}}{{if eq .type "Failed"}}{{printf "%q" .message}}{{end}}{{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    expect: ["One row per failed Job. 'No resources found' means no Job has failed."]
+    rel: [get-jobs, get-failed-pods, get-pod-logs, get-termination-reasons]
+
+  get-pod-disruption-budgets:
+    p: List PodDisruptionBudgets and how many pods may be disrupted right now.
+    concept: workload
+    list: poddisruptionbudgets
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      MIN-AVAILABLE: .spec.minAvailable
+      MAX-UNAVAILABLE: .spec.maxUnavailable
+      CURRENT-HEALTHY: .status.currentHealthy
+      DESIRED-HEALTHY: .status.desiredHealthy
+      ALLOWED-DISRUPTIONS: .status.disruptionsAllowed
+      "AGE:age": .metadata.creationTimestamp
+    w: ["Before draining a node or upgrading the cluster.", "A drain hangs and you want to know which budget blocks it."]
+    notes: ["ALLOWED-DISRUPTIONS 0 means a drain will wait: no pod covered by the budget may be evicted right now."]
+    rel: [drain-node, get-deployment-replicas, scale-keycloak]
+
+families:
+  - rows:
+      - {kind: statefulset, title: StatefulSet, tip: "A StatefulSet restarts its pods one at a time, from the highest number down. With one replica the application is unavailable while its pod restarts."}
+      - {kind: daemonset, title: DaemonSet, tip: "A DaemonSet restarts its pods node by node (one node at a time unless its update strategy says otherwise)."}
+    tasks:
+      "restart-<<kind>>":
+        p: "Restart every pod of a <<title>> one after another (rolling restart)."
+        a: ["name+|k8sname|<<title>> name", "wait!|Wait until the restart is complete"]
+        b: |
+          if !ok kn get <<kind>> ${name} -o name
+            fail 6 "<<title>> '${name}' was not found in namespace ${NS}."
+          end
+          mutate-preview "Rolling restart of <<kind>>/${name}" rollout restart <<kind>>/${name}
+          if wait and !dry-run
+            rollout-wait <<kind>>/${name}
+          end
+        ex: ["--namespace demo --name my-<<kind>> --dry-run", "--namespace demo --name my-<<kind>> --wait"]
+        noauto_ex: true
+        notes: ["<<tip>>", "kubectl has no server-side dry run for a restart, so --dry-run prints a preview only."]
+        rel: [restart-deployment, get-<<kind>>s, get-pods, restart-injected-deployment]
+

@@ -1,0 +1,425 @@
+category: 42-testing
+title: Testing and Script Catalog
+concept: testing
+doc: docs/37-Testing-Guide.md
+about: |
+  Tests of the toolkit itself and of a platform installed with it, and the
+  tools around the script catalog.
+
+  Every test ends with one of four results:
+
+    PASS      it ran and succeeded
+    WARNING   it ran and succeeded with warnings
+    FAIL      it ran and failed
+    NOT RUN   it could not be carried out here - a tool is missing, the
+              cluster does not answer, the part under test is not installed.
+              NOT RUN is never counted as passed.
+    N/A       it does not apply to this platform (a Windows-only test on
+              Linux, a Bash-only check in PowerShell). The run on the other
+              platform covers it; it does not change the result.
+
+  Suites that need no cluster: run-unit-tests, run-helm-tests,
+  run-cross-platform-tests, run-java-tests. Suites for an installed
+  demonstration (they only read, unless the help says otherwise):
+  run-integration-tests, run-security-tests, run-sso-tests, run-mtls-tests,
+  run-keda-tests. run-all-tests runs them in order; generate-test-report
+  prints what was recorded in output/test-results/.
+
+  Never point the cluster suites at a production cluster: use Kind, Docker
+  Desktop or a dedicated test cluster.
+docs:
+  - https://www.shellcheck.net/wiki/Home
+  - https://bats-core.readthedocs.io/en/stable/
+  - https://pester.dev/docs/quick-start
+  - https://helm.sh/docs/helm/helm_lint/
+  - https://playwright.dev/docs/intro
+
+shared:
+  cat: &cat "category|str|Only this category: the folder (07-pods), its number (07) or its name (pods)"
+  svc: &svc "service=java-api-server|k8sname|Service used for the tests"
+  n:
+    results: &results "Results are written to output/test-results/SUITE.tsv; the complete output of every test is in output/test-results/SUITE/. generate-test-report prints them."
+    codes: &codes "Exit code 0: everything passed. 15: at least one test failed. 19: nothing failed, but some tests could not be carried out here (NOT RUN)."
+    readonly: &readonly "The tests only read from the cluster. They never restart, scale or delete anything."
+    testcluster: &testcluster "Use a test cluster (Kind, Docker Desktop, a dedicated cluster). The script prints the target context first."
+    needs: &needs "Needs the complete demonstration in the namespace (run-complete-demo) and the test pod (deploy-curl-test-pod)."
+
+tasks:
+  run-unit-tests:
+    p: Check the toolkit's own files - syntax, ShellCheck, PSScriptAnalyzer, library tests with mocked kubectl, helm, docker and az - without a cluster.
+    op: local
+    nokubectl: true
+    traits: [check]
+    fmt: text
+    b: |
+      suite-begin unit "Unit tests - the toolkit's own files (no cluster needed)"
+      suite-kit bash-syntax "Bash syntax of every .sh file"
+      suite-kit powershell-syntax "PowerShell syntax of every .ps1 file"
+      suite-kit shellcheck "ShellCheck finds no problems"
+      suite-kit psscriptanalyzer "PSScriptAnalyzer finds no problems"
+      suite-kit bats "Bash tests with mocked kubectl, helm, docker and az (Bats)"
+      suite-kit pester "PowerShell tests with mocked kubectl (Pester)"
+      suite-kit batch "Batch wrappers forward arguments and exit codes (Windows)"
+      suite-kit catalog-files "Every script exists as .sh, .ps1 and .bat and is in the catalog"
+      suite-kit no-private-keys "No private key is stored in the project files"
+      suite-kit no-latest-tags "No image uses the unpinned tag latest"
+      suite-end
+    ex: [""]
+    noauto_ex: true
+    optdeps: [shellcheck, bats, pwsh]
+    x: "Before a school play the teacher checks the costumes, the lights and the script - without an audience. Unit tests check the toolkit's own parts the same way: no cluster needed, nothing can break."
+    notes: [*results, *codes, "Tools that are not installed give NOT RUN, with the name of the missing tool. Nothing is installed for you.", "The Bash version runs the Bash checks (ShellCheck, Bats); the PowerShell version shows them as N/A. The .bat tests are N/A outside Windows. Run both versions to cover everything.", "The PowerShell tests use Pester when it is installed and a small built-in runner otherwise."]
+    rel: [run-helm-tests, run-cross-platform-tests, run-all-tests, generate-test-report, validate-script-index]
+
+  run-helm-tests:
+    p: Check every Helm chart of the toolkit - lint, rendering with default and example values, unit tests, schema validation - without a cluster.
+    op: local
+    nokubectl: true
+    traits: [check]
+    fmt: text
+    b: |
+      suite-begin helm "Helm chart tests (no cluster needed)"
+      suite-kit helm-lint "helm lint accepts every chart"
+      suite-kit helm-template "Every chart renders with its default and its example values"
+      suite-kit helm-unittest "Chart unit tests pass"
+      suite-kit schema "Rendered manifests match the Kubernetes schemas (kubeconform)"
+      suite-kit no-latest-tags "No image uses the unpinned tag latest"
+      suite-end
+    ex: [""]
+    noauto_ex: true
+    deps: [helm]
+    notes: [*results, *codes, "Unit tests need the helm-unittest plugin, schema validation needs kubeconform; without them those two tests are NOT RUN.", "Validation that knows the custom resources of YOUR cluster (Istio, KEDA ...): run a deploy script with --dry-run, or validate-helm-chart. Both ask the API server."]
+    rel: [lint-helm-chart, validate-helm-chart, run-unit-tests, run-all-tests]
+
+  run-java-tests:
+    p: Run the tests of the Java applications - JUnit, Spring Security, mock JWT, role and certificate tests - with the Maven Wrapper.
+    a: ["name|enum:java-home,java-web-client,java-api-server,java-service-client,java-admin,java-mtls-server,java-mtls-client|Only this application"]
+    op: local
+    nokubectl: true
+    traits: [check]
+    fmt: text
+    b: |
+      suite-begin java "Java application tests"
+      if name
+        suite-test "${name}" test-java-project --name ${name}
+      else
+        suite-test "java-home (public page, security headers)" test-java-project --name java-home
+        suite-test "java-api-server (JWT validation, issuer, audience, roles)" test-java-project --name java-api-server
+        suite-test "java-web-client (login redirect, session, logout)" test-java-project --name java-web-client
+        suite-test "java-admin (administrator role, security events)" test-java-project --name java-admin
+        suite-test "java-service-client (client credentials, retries)" test-java-project --name java-service-client
+        suite-test "java-mtls-server (client certificate required, allow-list)" test-java-project --name java-mtls-server
+        suite-test "java-mtls-client (trust, host name, missing certificate)" test-java-project --name java-mtls-client
+      end
+      suite-end
+    ex: ["", "--name java-api-server"]
+    noauto_ex: true
+    x: "Each classroom takes its own test. A class whose test cannot be held (no room, no paper) is written down as 'not held', not as 'passed'."
+    notes: [*results, *codes, "Needs a JDK 25 and access to a Maven repository (Maven Central, or INTERNAL_MAVEN_REPO_URL). Without a JDK 25 the tests are NOT RUN.", "The tests need no cluster and no Keycloak: tokens and certificates are made up inside the tests.", "Container start tests need Docker: build-java-docker-image, then run-java-application."]
+    rel: [test-java-project, build-java-application, check-java-version, run-all-tests]
+
+  run-cross-platform-tests:
+    p: Check that every script prints complete help without a cluster and that the Bash and PowerShell versions agree.
+    a: [*cat]
+    op: local
+    nokubectl: true
+    traits: [check]
+    fmt: text
+    b: |
+      suite-begin cross-platform "Cross-platform tests (no cluster needed)"
+      suite-kit catalog-files "Every script exists as .sh, .ps1 and .bat and is in the catalog"
+      suite-kit help "Every script prints complete help without a cluster or credentials" ${category}
+      suite-kit help-parity "Bash and PowerShell print the same help" ${category}
+      suite-kit catalog "Scripts and catalog match the registry they are generated from"
+      suite-end
+    ex: ["--category 07-pods", ""]
+    noauto_ex: true
+    optdeps: [pwsh, python3]
+    notes: [*results, *codes, "Without --category about 1000 scripts are started twice; that takes several minutes.", "Behaviour beyond help (exit codes, wrong arguments, unreachable cluster, paths with spaces, JSON output) is tested by run-unit-tests in both shells.", "Comparing the real output of both shells against a test cluster: tests/parity/smoke.sh (see tests/README.md)."]
+    rel: [validate-script-help, validate-script-parity, validate-script-index, run-unit-tests, run-all-tests]
+
+  run-integration-tests:
+    p: Test an installed demonstration from the outside in - cluster, DNS, workloads, routing configuration, the applications - reading only.
+    op: read
+    traits: [kube, ns, check]
+    fmt: text
+    b: |
+      note "Target context: ${CTX}   Namespace: ${NS}"
+      suite-begin integration "Integration tests against the cluster of the current context"
+      suite-test "The cluster answers" check-cluster-connectivity
+      suite-test "This account may do what the toolkit needs" check-cluster-permissions
+      suite-test "Cluster DNS works" check-core-dns
+      suite-test "The application chart passes the validation of the API server" validate-helm-chart --namespace ${NS} --release tk-validate --chart ${ROOT}/helm/java-application --values ${ROOT}/helm/java-application/ci/test-values.yaml
+      suite-test "java-home is ready" check-java-readiness --namespace ${NS} --name java-home
+      suite-test "java-api-server is ready" check-java-readiness --namespace ${NS} --name java-api-server
+      suite-test "java-web-client is ready" check-java-readiness --namespace ${NS} --name java-web-client
+      suite-test "The API answers through its Service" test-java-api --namespace ${NS}
+      suite-test "Istio finds no configuration errors" analyze-istio --namespace ${NS}
+      suite-test "Network policies select existing pods" check-network-policy --namespace ${NS}
+      suite-test "The complete demonstration is in place" verify-complete-demo --namespace ${NS}
+      suite-end
+    ex: ["--namespace demo", "--profile kind --namespace demo"]
+    noauto_ex: true
+    notes: [*testcluster, *readonly, *needs, *results, *codes]
+    rel: [verify-complete-demo, run-security-tests, run-sso-tests, run-all-tests, deploy-curl-test-pod]
+
+  run-security-tests:
+    p: Test the security of an installed demonstration - namespace hardening, policies, token checks at the mesh and at the API.
+    a: [*svc]
+    op: read
+    traits: [kube, ns, check]
+    fmt: text
+    b: |
+      note "Target context: ${CTX}   Namespace: ${NS}"
+      suite-begin security "Security tests"
+      suite-kit no-private-keys "No private key is stored in the project files"
+      suite-test "The namespace is hardened" check-namespace-security --namespace ${NS}
+      suite-test "Pods meet the Pod Security Standards" check-pod-security-standards --namespace ${NS}
+      suite-test "Pods are isolated by network policies" check-network-isolation --namespace ${NS}
+      suite-test "Nothing is published by accident" check-public-services --namespace ${NS}
+      suite-test "Authorization policies are consistent" check-authorization-policies --namespace ${NS}
+      suite-test "The mesh rejects a request without a token" test-jwt-authentication --namespace ${NS} --service ${service} --path /api/profile
+      suite-test "The API rejects missing, forged, expired and wrong-audience tokens" test-api-authentication --namespace ${NS}
+      suite-test "The API enforces roles" test-api-authorization --namespace ${NS}
+      suite-test "Every role gets exactly what the role table says" test-role-access --namespace ${NS}
+      suite-end
+    ex: ["--namespace demo"]
+    noauto_ex: true
+    notes: [*testcluster, *readonly, *needs, *results, *codes, "The token tests sign in as the demonstration users; their passwords are read from the Secret keycloak-demo-users and never printed."]
+    rel: [generate-security-report, run-sso-tests, run-mtls-tests, run-all-tests]
+
+  run-sso-tests:
+    p: Test sign-in from end to end - discovery, issuer, keys, public page, protected page, login, single sign-on, logout, session end, API tokens, service accounts.
+    op: read
+    traits: [kube, ns, check]
+    fmt: text
+    b: |
+      note "Target context: ${CTX}   Namespace: ${NS}"
+      suite-begin sso "Single sign-on tests"
+      suite-test "Keycloak publishes its sign-in addresses" check-oidc-discovery
+      suite-test "The issuer in tokens is the one the applications expect" check-oidc-issuer --namespace ${NS}
+      suite-test "The signing keys can be fetched" check-jwks --namespace ${NS}
+      suite-test "Tokens carry the audience of the API" check-oidc-audience --namespace ${NS}
+      suite-test "The home page is public" test-public-home --namespace ${NS}
+      suite-test "A protected page sends a browser to the sign-in page" test-protected-page --namespace ${NS}
+      suite-test "A user can sign in (Authorization Code with PKCE)" test-oidc-login --namespace ${NS}
+      suite-test "One sign-in opens the second application too" test-sso-login --namespace ${NS}
+      suite-test "Signing out ends the session everywhere" test-sso-logout --namespace ${NS}
+      suite-test "An expired session asks to sign in again" test-session-expiration --namespace ${NS}
+      suite-test "The API answers 401 without a valid token and never redirects" test-api-authentication --namespace ${NS}
+      suite-test "A program can sign in (Client Credentials)" test-client-credentials --namespace ${NS}
+      suite-test "The service account may read, and only read" test-service-account-access --namespace ${NS}
+      suite-end
+      note "Browser tests with real pages: tests/e2e (Playwright), see tests/e2e/README.md."
+    ex: ["--namespace demo"]
+    noauto_ex: true
+    notes: [*testcluster, *readonly, *needs, *results, *codes, "The sign-in tests are done with curl from the test pod, following the same redirects a browser follows. Passwords come from the Secret keycloak-demo-users; tokens are never printed."]
+    rel: [generate-sso-report, test-sso-login, test-sso-logout, run-security-tests, run-all-tests]
+
+  run-mtls-tests:
+    p: Test mutual TLS - in the mesh (sidecars) and in the Java applications (their own certificates).
+    a: [*svc]
+    op: read
+    traits: [kube, ns, check]
+    fmt: text
+    b: |
+      note "Target context: ${CTX}   Namespace: ${NS}"
+      suite-begin mtls "Mutual TLS tests"
+      suite-test "The namespace requires mutual TLS and the workloads have sidecars" verify-mtls --namespace ${NS}
+      suite-test "A call from inside the mesh is accepted" test-mtls-success --namespace ${NS} --service ${service} --path /api/hello
+      suite-test "A call without a mesh identity is rejected" test-mtls-rejection --namespace ${NS} --service ${service} --path /api/hello
+      suite-test "Java mutual TLS: a trusted client is accepted, an unknown or missing certificate and a wrong server are rejected" test-java-mtls --namespace ${NS}
+      suite-end
+    ex: ["--namespace demo"]
+    noauto_ex: true
+    notes: [*testcluster, *readonly, "Needs the mutual TLS part of the demonstration (run-mtls-demo, or run-complete-demo --with-mtls).", *results, *codes, "An HTTP 200 alone proves nothing about mutual TLS. These tests compare a call that must work with calls that must fail, and read the identity the server saw."]
+    rel: [verify-mtls, test-java-mtls, diagnose-mtls, run-security-tests, run-all-tests]
+
+  run-keda-tests:
+    p: Test event-driven autoscaling - KEDA is installed, its metrics API answers, the scaler of a Deployment is ready and nothing competes with it.
+    a: ["deployment=java-api-server|k8sname|Deployment with a ScaledObject of the same name"]
+    op: read
+    traits: [kube, ns, check]
+    fmt: text
+    b: |
+      note "Target context: ${CTX}   Namespace: ${NS}"
+      suite-begin keda "KEDA autoscaling tests"
+      suite-test "KEDA can be installed here (or is installed)" check-keda-prerequisites
+      suite-test "The KEDA metrics API answers" check-keda-metrics
+      suite-test "The scaler of ${deployment} is ready and active" check-keda-scaler --namespace ${NS} --name ${deployment}
+      suite-test "Exactly one autoscaler controls ${deployment}" check-scaling-target --namespace ${NS} --deployment ${deployment}
+      suite-end
+      note "Scaling under load is tested on purpose, never automatically: start-load-test, then verify-scale-up and verify-scale-down."
+    ex: ["--namespace demo", "--namespace demo --deployment queue-worker"]
+    noauto_ex: true
+    notes: [*testcluster, *readonly, "Needs the KEDA part of the demonstration (run-keda-demo, or run-complete-demo --with-keda).", *results, *codes, "No load is generated by this suite."]
+    rel: [check-keda-scaler, verify-scale-up, verify-scale-down, start-load-test, run-all-tests]
+
+  run-all-tests:
+    p: Run the test suites in order - always the ones without a cluster, and with --with-cluster also the ones for an installed demonstration.
+    a: ["with-java!|Also run the Java application tests (needs a JDK 25 and a Maven repository)", "with-cluster!|Also test the demonstration installed in the cluster of the current context", "with-mtls!|With --with-cluster: also the mutual TLS tests", "with-keda!|With --with-cluster: also the KEDA tests", *cat]
+    op: read
+    traits: [kube, ns, check]
+    nokubectl: true
+    fmt: text
+    b: |
+      suite-begin all "All test suites"
+      suite-test "Unit tests" run-unit-tests
+      suite-test "Helm chart tests" run-helm-tests
+      suite-test "Cross-platform tests" run-cross-platform-tests [--category=${category}]
+      if with-java
+        suite-test "Java application tests" run-java-tests
+      end
+      if with-cluster
+        note "Target context: ${CTX}   Namespace: ${NS}"
+        suite-test "Integration tests" run-integration-tests --namespace ${NS}
+        suite-test "Security tests" run-security-tests --namespace ${NS}
+        suite-test "Single sign-on tests" run-sso-tests --namespace ${NS}
+        if with-mtls
+          suite-test "Mutual TLS tests" run-mtls-tests --namespace ${NS}
+        end
+        if with-keda
+          suite-test "KEDA autoscaling tests" run-keda-tests --namespace ${NS}
+        end
+      end
+      suite-end
+    ex: ["--category 07-pods", "--with-java", "--with-cluster --namespace demo --with-mtls --with-keda"]
+    noauto_ex: true
+    x: "The end-of-year exams: every subject has its own paper, and the report card lists each subject with its mark. A subject whose exam could not be held shows 'not held' - it is not quietly given a pass."
+    notes: [*results, *codes, "Each line is one suite; the numbers behind it are that suite's own totals. Its tests are listed in output/test-results/SUITE.tsv.", *testcluster, "Without --category the cross-platform suite starts about 1000 scripts twice and takes several minutes."]
+    rel: [run-unit-tests, run-helm-tests, run-cross-platform-tests, run-java-tests, run-integration-tests, generate-test-report]
+
+  generate-test-report:
+    p: Print the recorded test results - one line per suite, or with --details one line per test.
+    a: ["details!|List every test instead of one line per suite"]
+    op: local
+    nokubectl: true
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      if details
+        table "SUITE,TEST,RESULT,DETAIL" fn tk_test_rows
+      else
+        table "SUITE,RESULT,TESTS,PASSED,WARNINGS,FAILED,NOT RUN,N/A,FINISHED" fn tk_test_summary_rows
+      end
+    ex: ["", "--details", "--details --output markdown --output-file ./reports/test-report.md", "--output json"]
+    noauto_ex: true
+    notes: ["The report shows what the run-*-tests scripts recorded in output/test-results/ on THIS computer. An empty report means no suite has run yet.", "INCOMPLETE and NOT RUN mean 'could not be tested here', never 'works'.", "What was tested before delivery, and what could not be tested, is written in TEST-RESULTS.md."]
+    rel: [run-all-tests, run-unit-tests, generate-security-report, generate-sso-report]
+
+  list-scripts:
+    p: List the scripts of the toolkit with their purpose - all of them or one category.
+    a: [*cat]
+    op: local
+    nokubectl: true
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "SCRIPT,CATEGORY,OPERATION,PURPOSE" fn tk_script_rows ${category}
+    ex: ["--category pods", "--category 24", "--output csv --output-file ./output/scripts.csv"]
+    noauto_ex: true
+    x: "The index at the back of a cookbook: every recipe with one line about what it makes, grouped by chapter."
+    notes: ["OPERATION: read (only looks), change (creates or changes something), destroy (deletes; asks first), local (works on this computer only).", "The same catalog as a searchable page that works offline: SCRIPT-INDEX.html."]
+    rel: [search-scripts, get-script-help, generate-script-index]
+
+  search-scripts:
+    p: Find scripts by words in their name or purpose.
+    a: ["text+|str|Words to look for; every word must occur (upper and lower case are the same)", *cat]
+    op: local
+    nokubectl: true
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "SCRIPT,CATEGORY,OPERATION,PURPOSE" fn tk_script_rows ${category} ${text}
+    ex: ["--text certificate", "--text \"client secret\"", "--text restart --category deployments"]
+    noauto_ex: true
+    notes: ["Looks in the script name and in the one-line purpose.", "No result: try one shorter word, or open SCRIPT-INDEX.html and use its search box."]
+    rel: [list-scripts, get-script-help]
+
+  get-script-help:
+    p: Show the help of any script without knowing its folder.
+    a: ["name+|name|Script name without extension, for example get-pods", "examples!|Show only the examples", "explain!|Show only the explanation"]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if examples
+        script-help ${name} --examples
+      elif explain
+        script-help ${name} --explain
+      else
+        script-help ${name} --help
+      end
+    ex: ["--name get-pods", "--name install-keycloak --examples", "--name configure-java-mtls --explain"]
+    noauto_ex: true
+    notes: ["Every script also answers --help, -h and /? itself. Help never needs a cluster, credentials or installed tools.", "Unknown name: find it with search-scripts."]
+    rel: [list-scripts, search-scripts]
+
+  generate-script-index:
+    p: Regenerate the scripts and the catalog (SCRIPT-INDEX.md, .html, .json, .csv) from the registry.
+    a: [dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    deps: [python3]
+    b: |
+      if dry-run
+        say "PREVIEW ONLY: comparing the generated files with the registry; nothing is written."
+        exec python3 ${ROOT}/tools/generate.py --check
+      else
+        exec python3 ${ROOT}/tools/generate.py
+        note "Wrote the scripts in scripts/, lib/common/script-map.tsv and SCRIPT-INDEX.md, .html, .json and .csv."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    x: "The class list is printed from the school's register. When a pupil joins, you change the register and print the list again - you do not write on the printed list."
+    notes: ["Scripts are generated: change registry/*.yaml (see tools/README.md), then run this. Changes made directly in scripts/ are overwritten.", "Needs Python 3 with the package PyYAML. Only this script needs Python; using the toolkit does not."]
+    rel: [validate-script-index, list-scripts, run-cross-platform-tests]
+
+  validate-script-index:
+    p: Check the catalog - every script exists as .sh, .ps1 and .bat, nothing is missing from the catalog, and the files match the registry.
+    op: local
+    nokubectl: true
+    traits: [check]
+    fmt: text
+    b: |
+      suite-begin script-index "Script catalog checks"
+      suite-kit catalog-files "Every script exists as .sh, .ps1 and .bat and is in the catalog"
+      suite-kit catalog "Scripts and catalog match the registry they are generated from"
+      suite-end
+    ex: [""]
+    noauto_ex: true
+    optdeps: [python3]
+    notes: [*results, *codes, "The second check needs Python 3 with PyYAML and is NOT RUN without it."]
+    rel: [generate-script-index, validate-script-help, validate-script-parity]
+
+  validate-script-help:
+    p: Check that every script prints complete help - all sections present - without a cluster, credentials or other tools.
+    a: [*cat]
+    op: local
+    nokubectl: true
+    traits: [check]
+    fmt: text
+    b: |
+      suite-begin script-help "Script help checks"
+      suite-kit help "Every script prints complete help without a cluster or credentials" ${category}
+      suite-end
+    ex: ["--category 07-pods", ""]
+    noauto_ex: true
+    notes: [*results, *codes, "The Bash version starts the .sh files, the PowerShell version the .ps1 files. All of them: several minutes."]
+    rel: [validate-script-parity, validate-script-index, get-script-help]
+
+  validate-script-parity:
+    p: Check that the Bash and the PowerShell version of every script print exactly the same help.
+    a: [*cat]
+    op: local
+    nokubectl: true
+    traits: [check]
+    fmt: text
+    b: |
+      suite-begin script-parity "Bash and PowerShell parity checks"
+      suite-kit catalog-files "Every script exists as .sh, .ps1 and .bat and is in the catalog"
+      suite-kit help-parity "Bash and PowerShell print the same help" ${category}
+      suite-end
+    ex: ["--category 07-pods", ""]
+    noauto_ex: true
+    optdeps: [pwsh]
+    notes: [*results, *codes, "Needs bash and PowerShell 7 on the same computer (Linux, macOS, CI). The PowerShell version shows this check as N/A.", "Parity of real output against a test cluster: tests/parity/smoke.sh and tests/parity/compare.sh (see tests/README.md)."]
+    rel: [validate-script-help, validate-script-index, run-cross-platform-tests]

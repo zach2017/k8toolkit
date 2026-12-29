@@ -1,0 +1,14 @@
+# example: 16-keda-autoscaling
+# step: 03-verify
+# title: Verify
+# about: Confirms that the setup of the example "event-driven autoscaling with keda" is in place. Reads only.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+get-keda-status
+get-rabbitmq-status
+get-scaled-objects {NS}
+check-keda-scaler {NS} --name queue-worker

@@ -1,0 +1,917 @@
+category: 43-troubleshooting
+title: Troubleshooting
+concept: troubleshooting
+doc: docs/33-Troubleshooting.md
+fmt: text,json,yaml,csv,markdown,html
+about: |
+  Focused diagnostic scripts. Each one answers a single question - "why is
+  this pod not starting?", "why do I get a 503?" - by collecting evidence in a
+  fixed order and printing one report.
+
+  How to read a report:
+    [PASS]  this was checked and is fine
+    [FAIL]  this was checked and is wrong - a CONFIRMED finding
+    [WARN]  this may be a problem, or is worth knowing
+    [SKIP]  not checked, with the reason
+    [UNKNOWN] could not be checked (no permission, component not reachable).
+            Unknown is not the same as failed.
+  Under a finding you see the observed evidence, what it means (a POSSIBLE
+  cause - the script cannot read minds), and which scripts to run next.
+
+  Every diagnostic script is read-only. Nothing is restarted, deleted or
+  "fixed" automatically: you decide what to change once you understand the
+  cause. Log lines are not copied into these reports; use the log scripts,
+  which mask passwords and tokens.
+
+  Start broad when you do not know where the problem is (diagnose-cluster,
+  diagnose-namespace), then go narrow (diagnose-pod, diagnose-503 ...).
+docs:
+  - https://kubernetes.io/docs/tasks/debug/
+  - https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/
+  - https://istio.io/latest/docs/ops/common-problems/
+  - https://keda.sh/docs/latest/troubleshooting/
+
+x-args:
+  dep: &dep "deployment+|k8sname|Deployment to look at"
+  svc: &svc "service+|k8sname|Service to look at"
+  podopt: &podopt "pod|k8sname|Look at this pod only (default: every pod in the namespace)"
+
+tpl:
+  waiting: '{{range .items}}{{$n := .metadata.name}}{{range .status.initContainerStatuses}}{{$c := .name}}{{with .state.waiting}}{{if and (ne .reason "PodInitializing") (ne .reason "ContainerCreating")}}{{$n}}/{{$c}} (init): {{.reason}}{{with .message}} - {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}{{range .status.containerStatuses}}{{$c := .name}}{{with .state.waiting}}{{if and (ne .reason "PodInitializing") (ne .reason "ContainerCreating")}}{{$n}}/{{$c}}: {{.reason}}{{with .message}} - {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  last-term: '{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{$c := .name}}{{$r := .restartCount}}{{with .lastState.terminated}}{{$n}}/{{$c}}: {{.reason}}, exit code {{.exitCode}}, at {{.finishedAt}} (restarts: {{$r}}){{"\n"}}{{end}}{{end}}{{end}}'
+  oom: '{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{$c := .name}}{{$r := .restartCount}}{{with .lastState.terminated}}{{if eq .reason "OOMKilled"}}{{$n}}/{{$c}}: killed at {{.finishedAt}} (restarts: {{$r}}){{"\n"}}{{end}}{{end}}{{with .state.terminated}}{{if eq .reason "OOMKilled"}}{{$n}}/{{$c}}: killed at {{.finishedAt}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  crashloop: '{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{$c := .name}}{{$r := .restartCount}}{{with .state.waiting}}{{if eq .reason "CrashLoopBackOff"}}{{$n}}/{{$c}} (restarts: {{$r}}){{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  imagepull: '{{range .items}}{{$n := .metadata.name}}{{range .status.initContainerStatuses}}{{$c := .name}}{{$i := .image}}{{with .state.waiting}}{{if or (eq .reason "ImagePullBackOff") (eq .reason "ErrImagePull") (eq .reason "InvalidImageName") (eq .reason "ErrImageNeverPull")}}{{$n}}/{{$c}}: {{.reason}} for {{$i}}{{with .message}} - {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}{{range .status.containerStatuses}}{{$c := .name}}{{$i := .image}}{{with .state.waiting}}{{if or (eq .reason "ImagePullBackOff") (eq .reason "ErrImagePull") (eq .reason "InvalidImageName") (eq .reason "ErrImageNeverPull")}}{{$n}}/{{$c}}: {{.reason}} for {{$i}}{{with .message}} - {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  unscheduled: '{{range .items}}{{if eq .status.phase "Pending"}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "PodScheduled") (eq .status "False")}}{{$n}}: {{printf "%.300s" .message}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  pending: '{{range .items}}{{if eq .status.phase "Pending"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}'
+  restarts: '{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{if gt .restartCount 3}}{{$n}}/{{.name}}: {{.restartCount}} restarts{{"\n"}}{{end}}{{end}}{{end}}'
+  mem-limits: '{{range .items}}{{$n := .metadata.name}}{{range .spec.containers}}{{$n}}/{{.name}}: request {{with .resources.requests}}{{with .memory}}{{.}}{{end}}{{end}} limit {{with .resources.limits}}{{with .memory}}{{.}}{{end}}{{end}}{{"\n"}}{{end}}{{end}}'
+  no-readiness: '{{range .spec.template.spec.containers}}{{if not .readinessProbe}}{{.name}}{{"\n"}}{{end}}{{end}}'
+  probes: '{{range .spec.template.spec.containers}}{{.name}}:{{with .startupProbe}} startup {{with .httpGet}}GET {{.path}} port {{.port}}{{end}}{{with .tcpSocket}}TCP port {{.port}}{{end}}{{with .exec}}command{{end}} (up to {{.failureThreshold}} x {{.periodSeconds}}s);{{end}}{{with .readinessProbe}} readiness {{with .httpGet}}GET {{.path}} port {{.port}}{{end}}{{with .tcpSocket}}TCP port {{.port}}{{end}}{{with .exec}}command{{end}};{{end}}{{with .livenessProbe}} liveness {{with .httpGet}}GET {{.path}} port {{.port}}{{end}}{{with .tcpSocket}}TCP port {{.port}}{{end}}{{with .exec}}command{{end}} (initial delay {{.initialDelaySeconds}}s){{end}}{{"\n"}}{{end}}'
+  ports-of: '{{range .spec.template.spec.containers}}{{$c := .name}}{{range .ports}}{{$c}}: {{.name}} {{.containerPort}}{{"\n"}}{{end}}{{end}}'
+  svc-ports: '{{range .spec.ports}}{{.name}}: port {{.port}} -> targetPort {{.targetPort}}{{with .appProtocol}} ({{.}}){{end}}{{"\n"}}{{end}}'
+  ready-endpoints: '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  notready-endpoints: '{{range .items}}{{range .endpoints}}{{if not .conditions.ready}}{{range .addresses}}{{.}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+  deploy-not-ready: '{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}'
+  sts-not-ready: '{{if not .items}}none found{{"\n"}}{{end}}{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}'
+  pvc-unbound: '{{range .items}}{{if ne .status.phase "Bound"}}{{.metadata.name}}: {{.status.phase}} (class {{with .spec.storageClassName}}{{.}}{{else}}default{{end}}, {{.spec.resources.requests.storage}}){{"\n"}}{{end}}{{end}}'
+  no-sidecar: '{{range .items}}{{if eq .status.phase "Running"}}{{$n := .metadata.name}}{{$has := false}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}'
+  ns-injection: '{{with .metadata.labels}}{{with index . "istio-injection"}}{{.}}{{end}}{{with index . "istio.io/rev"}}rev={{.}}{{end}}{{end}}'
+  cond: '{{range .status.conditions}}{{.type}}={{.status}}{{with .reason}} ({{.}}){{end}}{{with .message}}: {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}'
+  secret-crt: '{{with .data}}{{with index . "tls.crt"}}{{. | base64decode}}{{end}}{{end}}'
+
+tasks:
+  diagnose-cluster:
+    p: Diagnose the cluster as a whole - API server, nodes, system pods, DNS, scheduling and recent warnings.
+    traits: [kube, nons]
+    b: |
+      lreport "Cluster diagnostic report"
+      field "Context" "${CTX}"
+      field "API server" "${SERVER}"
+      check "The API server answers and reports ready" ok "" 4 "The API server did not answer /readyz. Nothing else can work without it." "check-cluster-access get-cluster-health" k get --raw=/readyz
+      check "Every node is Ready" empty "" 15 "Nodes that are not Ready. Their pods are moved away after about five minutes." "diagnose-node get-node-conditions" ctpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}: {{.reason}}{{"\n"}}{{end}}{{end}}{{end}}' nodes
+      wcheck "No node is cordoned" empty "" 20 "Cordoned nodes accept no new pods." "get-node-status" ctpl '{{range .items}}{{if .spec.unschedulable}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' nodes
+      check "Every pod in kube-system is ready" empty "" 15 "System components that are not ready." "get-pods describe-pod get-pod-logs" ctpl @not-ready-pods pods --namespace=kube-system
+      check "Cluster DNS has ready replicas" match '^[1-9]' 15 "CoreDNS has no ready replica: names cannot be resolved inside the cluster." "diagnose-dns" ctpl '{{range .items}}{{or .status.readyReplicas 0}}{{"\n"}}{{end}}' deployments --namespace=kube-system --selector=k8s-app=kube-dns
+      check "Every registered API is available" empty "" 15 "Aggregated APIs that do not answer (metrics, external metrics ...). kubectl commands can hang or fail because of them." "check-metrics-api get-keda-status" ctpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Available") (ne .status "True")}}{{$n}}: {{.reason}}{{"\n"}}{{end}}{{end}}{{end}}' apiservices
+      wcheck "No pod is waiting for a node" empty "" 20 "Pods that the scheduler could not place." "diagnose-pending-pod get-node-capacity" ctpl '{{range .items}}{{if eq .status.phase "Pending"}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.conditions}}{{if and (eq .type "PodScheduled") (eq .status "False")}}{{$n}}: {{printf "%.200s" .message}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' pods --all-namespaces
+      wcheck "No container is in a crash loop" empty "" 20 "Containers that keep crashing, in any namespace." "diagnose-crashloop get-crashloop-pods" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.containerStatuses}}{{with .state.waiting}}{{if eq .reason "CrashLoopBackOff"}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' pods --all-namespaces
+      wcheck "No recent warning events in kube-system" empty "" 20 "Warnings from system components." "get-cluster-errors get-namespace-events" last 10 ctpl @warn-events events --namespace=kube-system --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["", "--output markdown --output-file ./reports/cluster-diagnosis.md"]
+    noauto_ex: true
+    x: "This is the caretaker's morning round: are the lights on (API server), are all buildings open (nodes), does the telephone exchange work (DNS), is anything blocked?"
+    rel: [get-cluster-health, diagnose-node, diagnose-dns, diagnose-namespace, get-cluster-errors]
+
+  diagnose-node:
+    p: Diagnose one node - readiness, pressure conditions, scheduling state, taints and the pods on it.
+    a: ["node+|str|Node name"]
+    traits: [kube, nons]
+    b: |
+      lreport "Node diagnostic report"
+      field "Node" "${node}"
+      check "The node exists" ok "" 6 "No node with this name." "get-nodes" k get node ${node} -o name
+      check "The node is Ready" eq True 15 "The kubelet does not report Ready. Usual reasons: the node is down or unreachable, the kubelet or the container runtime stopped, or the network plugin is broken." "get-node-conditions describe-node" ctpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' node ${node}
+      check "No pressure condition is active" empty "" 15 "The node is short of a resource. Under memory or disk pressure the kubelet evicts pods." "get-node-capacity get-node-conditions" ctpl '{{range .status.conditions}}{{if and (ne .type "Ready") (eq .status "True")}}{{.type}}: {{.message}}{{"\n"}}{{end}}{{end}}' node ${node}
+      wcheck "The node accepts new pods (not cordoned)" empty "" 20 "The node is cordoned: running pods stay, new pods go elsewhere." "uncordon-node" ctpl '{{if .spec.unschedulable}}cordoned{{end}}' node ${node}
+      show "Taints" ctpl '{{range .spec.taints}}{{.key}}{{with .value}}={{.}}{{end}}:{{.effect}} {{end}}' node ${node}
+      show "Capacity (cpu, memory, pods)" ctpl '{{.status.allocatable.cpu}}, {{.status.allocatable.memory}}, {{.status.allocatable.pods}}' node ${node}
+      show "Kubelet and runtime" ctpl '{{.status.nodeInfo.kubeletVersion}}, {{.status.nodeInfo.containerRuntimeVersion}}, {{.status.nodeInfo.osImage}}' node ${node}
+      check "Every pod on the node is ready" empty "" 15 "Pods on this node that are not ready." "get-pods diagnose-pod" ctpl @not-ready-pods pods --all-namespaces --field-selector=spec.nodeName=${node}
+      wcheck "No recent warning events about the node" empty "" 20 "Warnings that name this node." "get-node-conditions describe-node" last 10 ctpl @warn-events events --all-namespaces --field-selector=involvedObject.kind=Node,involvedObject.name=${node},type=Warning
+      endreport
+    ex: ["--node kind-demo-worker", "--node aks-nodepool1-12345678-vmss000000 --output json"]
+    noauto_ex: true
+    rel: [get-node-status, get-node-conditions, describe-node, diagnose-pending-pod, diagnose-cluster]
+
+  diagnose-namespace:
+    p: Diagnose a namespace - which workloads are unhealthy, and the first evidence why.
+    b: |
+      report "Namespace diagnostic report"
+      field "Namespace" "${NS}"
+      check "The namespace exists and is Active" eq Active 6 "The namespace does not exist, or is being deleted (Terminating)." "list-namespaces get-namespace-status" k get namespace ${NS} -o jsonpath={.status.phase}
+      check "Every Deployment has its replicas ready" empty "" 15 "Deployments with fewer ready replicas than wanted." "diagnose-deployment get-deployment-status" tpl @deploy-not-ready deployments
+      check "No pod is waiting for a node" empty "" 15 "The scheduler could not place these pods; its message says why." "diagnose-pending-pod" tpl @unscheduled pods
+      check "No image fails to download" empty "" 15 "Images that cannot be pulled." "diagnose-image-pull" tpl @imagepull pods
+      check "No container is in a crash loop" empty "" 15 "Containers that start and die again and again." "diagnose-crashloop get-previous-logs" tpl @crashloop pods
+      check "No container is blocked for another reason" empty "" 15 "Containers that wait: a missing ConfigMap or Secret (CreateContainerConfigError), a bad command, a failed init container ..." "diagnose-pod get-pod-events" tpl @waiting pods
+      wcheck "No container was killed for using too much memory" empty "" 20 "Containers that hit their memory limit (OOMKilled)." "diagnose-oom" tpl @oom pods
+      check "Every volume claim is Bound" empty "" 15 "PersistentVolumeClaims without a volume." "diagnose-storage" tpl @pvc-unbound persistentvolumeclaims
+      wcheck "No resource quota is exhausted" empty "" 20 "Quotas at their limit: new pods are refused." "get-namespace-quota" tpl '{{range .items}}{{$n := .metadata.name}}{{$u := .status.used}}{{range $k, $h := .status.hard}}{{if eq $h (index $u $k)}}{{$n}}: {{$k}} used {{index $u $k}} of {{$h}}{{"\n"}}{{end}}{{end}}{{end}}' resourcequotas
+      wcheck "No recent warning events" empty "" 20 "The latest warnings in the namespace." "get-namespace-events get-namespace-errors" last 12 tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo", "--namespace identity --output markdown"]
+    noauto_ex: true
+    rel: [get-namespace-status, get-namespace-errors, diagnose-deployment, diagnose-pod, diagnose-cluster]
+
+  diagnose-deployment:
+    p: Diagnose one Deployment - rollout, pods, images, probes, Service match and sidecar.
+    a: [*dep]
+    b: |
+      let? sel = tpl @selector-of deployment ${deployment}
+      if !sel
+        fail 6 "Deployment ${deployment} was not found in namespace ${NS} (or it has no label selector)."
+      end
+      let? inj = ctpl @ns-injection namespace ${NS}
+      report "Deployment diagnostic report"
+      field "Namespace" "${NS}"
+      field "Deployment" "${deployment}"
+      field "Pod selector" "${sel}"
+      check "All wanted replicas are ready" empty "" 15 "Fewer replicas are ready than wanted." "get-deployment-status get-pods" tpl '{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}ready {{or .status.readyReplicas 0}} of {{.spec.replicas}}{{end}}' deployment ${deployment}
+      check "The rollout is not stuck" empty "" 15 "The rollout did not finish in time (ProgressDeadlineExceeded): the new pods never became ready, so the old ones were kept." "get-deployment-history rollback-deployment" tpl '{{range .status.conditions}}{{if and (eq .type "Progressing") (eq .status "False")}}{{.reason}}: {{.message}}{{"\n"}}{{end}}{{if and (eq .type "ReplicaFailure") (eq .status "True")}}{{.reason}}: {{.message}}{{"\n"}}{{end}}{{end}}' deployment ${deployment}
+      check "The scheduler placed every pod" empty "" 15 "Pods without a node." "diagnose-pending-pod" tpl @unscheduled pods --selector=${sel}
+      check "Every image can be downloaded" empty "" 15 "An image cannot be pulled: wrong name or tag, a private registry without credentials, or (on Kind) an image that was not loaded into the cluster." "diagnose-image-pull" tpl @imagepull pods --selector=${sel}
+      check "No container is in a crash loop" empty "" 15 "The application starts and exits again. The reason is in its previous log." "diagnose-crashloop get-previous-logs" tpl @crashloop pods --selector=${sel}
+      check "No container is blocked for another reason" empty "" 15 "A container cannot be created - typically a ConfigMap, Secret or key that the pod refers to does not exist." "get-pod-events check-secret-exists" tpl @waiting pods --selector=${sel}
+      wcheck "No container was killed for memory" empty "" 20 "The memory limit is too low for the application (or it leaks)." "diagnose-oom" tpl @oom pods --selector=${sel}
+      evidence "Images" tpl @images-of deployment ${deployment}
+      evidence "Probes" tpl @probes deployment ${deployment}
+      wcheck "Every container has a readiness probe" empty "" 20 "Without a readiness probe a pod receives traffic the moment it starts, ready or not." "check-deployment-readiness" tpl @no-readiness deployment ${deployment}
+      wcheck "A Service selects these pods" nonempty "" 20 "No Service in the namespace has a selector that is part of this pod selector. Other workloads cannot reach the pods by a stable name." "get-service-selectors create-clusterip-service" tpl '{{range .items}}{{$s := .metadata.name}}{{range $k, $v := .spec.selector}}{{$k}}={{$v}} {{end}}{{if .spec.selector}}<- {{$s}}{{"\n"}}{{end}}{{end}}' services
+      if inj
+        check "Every running pod has its Istio sidecar" empty "" 8 "The namespace injects sidecars, but these pods have none: they were started before injection was switched on, or they opt out." "restart-injected-deployment diagnose-sidecar" tpl @no-sidecar pods --selector=${sel}
+      else
+        skip "Every running pod has its Istio sidecar" "The namespace is not labelled for sidecar injection."
+      end
+      wcheck "No recent warning events for its pods" empty "" 20 "The latest warnings in the namespace (all objects)." "get-namespace-events" last 8 tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo --deployment java-api-server", "--namespace demo --deployment grocery-api --output json"]
+    noauto_ex: true
+    x: "A Deployment that is not ready is like a shop counter with no cashier: this script asks, in order, whether a cashier was hired (scheduled), has arrived (image), keeps fainting (crash loop), and has opened the till (ready)."
+    notes: ["The 'A Service selects these pods' line lists every Service with its selector; compare it with the pod selector shown at the top.", "For Java applications continue with diagnose-java-startup and check-java-health."]
+    rel: [get-deployment-status, get-deployment-errors, diagnose-pod, diagnose-probe-failure, diagnose-java-startup, diagnose-service]
+
+  diagnose-pod:
+    p: Diagnose one pod - scheduling, containers, exit codes, restarts, readiness and events.
+    a: ["pod+|k8sname|Pod name"]
+    b: |
+      report "Pod diagnostic report"
+      field "Namespace" "${NS}"
+      field "Pod" "${pod}"
+      check "The pod exists" ok "" 6 "No pod with this name in the namespace. Pods of a Deployment get new names when they are replaced: list them with get-pods." "get-pods" kn get pod ${pod} -o name
+      show "Phase, node, start time" tpl '{{.status.phase}}, {{with .spec.nodeName}}{{.}}{{else}}no node{{end}}, {{.status.startTime}}' pod ${pod}
+      check "The pod was scheduled to a node" empty "" 15 "The scheduler could not place the pod; its message says what is missing (CPU, memory, a matching node, a volume)." "diagnose-pending-pod" tpl '{{range .status.conditions}}{{if and (eq .type "PodScheduled") (eq .status "False")}}{{.message}}{{end}}{{end}}' pod ${pod}
+      check "Every init container finished" empty "" 15 "An init container failed or still runs; the main containers wait for it." "get-init-container-logs" tpl '{{range .status.initContainerStatuses}}{{$c := .name}}{{with .state.waiting}}{{if ne .reason "PodInitializing"}}{{$c}}: {{.reason}}{{with .message}} - {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}{{end}}{{with .state.terminated}}{{if ne .exitCode 0}}{{$c}}: exit code {{.exitCode}} ({{.reason}}){{"\n"}}{{end}}{{end}}{{end}}' pod ${pod}
+      check "No container is waiting" empty "" 15 "ImagePullBackOff: the image cannot be downloaded. CrashLoopBackOff: the program exits right after start. CreateContainerConfigError: a ConfigMap, Secret or key is missing. RunContainerError: the command cannot be started." "diagnose-image-pull diagnose-crashloop get-pod-events" tpl '{{range .status.containerStatuses}}{{$c := .name}}{{with .state.waiting}}{{$c}}: {{.reason}}{{with .message}} - {{printf "%.200s" .}}{{end}}{{"\n"}}{{end}}{{end}}' pod ${pod}
+      evidence "How each container last ended (reason, exit code, time, restarts)" tpl '{{range .status.containerStatuses}}{{$c := .name}}{{$r := .restartCount}}{{with .lastState.terminated}}{{$c}}: {{.reason}}, exit code {{.exitCode}}, at {{.finishedAt}} (restarts: {{$r}}){{"\n"}}{{end}}{{end}}' pod ${pod}
+      wcheck "No container was killed for using too much memory" empty "" 20 "The container reached its memory limit and the kernel killed it (exit code 137)." "diagnose-oom" tpl '{{range .status.containerStatuses}}{{$c := .name}}{{with .lastState.terminated}}{{if eq .reason "OOMKilled"}}{{$c}}{{"\n"}}{{end}}{{end}}{{end}}' pod ${pod}
+      check "Every container is ready" empty "" 15 "The container runs but its readiness probe fails, so it gets no traffic." "diagnose-probe-failure get-pod-logs" tpl '{{if eq .status.phase "Running"}}{{range .status.containerStatuses}}{{if not .ready}}{{.name}}{{"\n"}}{{end}}{{end}}{{end}}' pod ${pod}
+      evidence "Conditions" tpl @cond pod ${pod}
+      wcheck "No warning events for the pod" empty "" 20 "What Kubernetes reported about this pod." "get-pod-events" last 10 tpl @warn-events events --field-selector=involvedObject.name=${pod},type=Warning
+      endreport
+    ex: ["--namespace demo --pod java-api-server-7d9c8b6f5d-abcde", "--namespace demo --pod java-api-server-7d9c8b6f5d-abcde --output markdown"]
+    noauto_ex: true
+    notes: ["Exit codes: 0 finished normally, 1 the application reported an error, 137 killed (usually out of memory), 143 stopped by Kubernetes (SIGTERM).", "Log lines are not shown here. Read them with get-pod-logs and get-previous-logs, which hide passwords and tokens."]
+    rel: [get-pod-status, get-pod-events, get-pod-logs, get-previous-logs, diagnose-crashloop, diagnose-probe-failure]
+
+  diagnose-service:
+    p: Diagnose one Service - selector, matching pods, ready endpoints, ports and policies in the way.
+    a: [*svc]
+    b: |
+      let? sel = tpl @svc-selector-of service ${service}
+      report "Service diagnostic report"
+      field "Namespace" "${NS}"
+      field "Service" "${service}"
+      check "The Service exists" ok "" 6 "No Service with this name in the namespace." "get-services" kn get service ${service} -o name
+      show "Type and cluster IP" tpl '{{.spec.type}}, {{.spec.clusterIP}}' service ${service}
+      evidence "Ports" tpl @svc-ports service ${service}
+      if sel
+        field "Selector" "${sel}"
+        check "Pods match the selector" nonempty "" 15 "No pod carries all the labels of the selector. A typing mistake in a label is the most common reason." "get-service-selectors get-pods" kn get pods --selector=${sel} -o name
+        check "At least one endpoint is ready" nonempty "" 15 "No pod behind the Service is ready, so every request fails (with Istio: HTTP 503)." "diagnose-503 diagnose-probe-failure get-service-endpoints" tpl @ready-endpoints endpointslices --selector=kubernetes.io/service-name=${service}
+        wcheck "No endpoint is unready" empty "" 20 "Pods that match but are not ready get no traffic." "get-pods diagnose-pod" tpl @notready-endpoints endpointslices --selector=kubernetes.io/service-name=${service}
+        evidence "Container ports of the matching pods (compare with targetPort above)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.containers}}{{$c := .name}}{{range .ports}}{{$n}}/{{$c}}: {{.name}} {{.containerPort}}{{"\n"}}{{end}}{{end}}{{end}}' pods --selector=${sel}
+      else
+        skip "Pods match the selector" "The Service has no selector (ExternalName, or endpoints managed by hand)."
+      end
+      wcheck "Port names tell Istio the protocol" empty "" 20 "Ports without a protocol prefix in their name (http-, http2-, grpc-, tcp-, tls- ...) and without appProtocol. Istio then guesses the protocol, which costs time and can go wrong." "get-service-status" tpl '{{range .spec.ports}}{{if not .appProtocol}}{{$n := or .name ""}}{{if not (or (eq $n "http") (eq $n "https") (eq $n "grpc") (eq $n "tcp") (eq $n "tls") (eq $n "http2") (eq (printf "%.5s" $n) "http-") (eq (printf "%.6s" $n) "http2-") (eq (printf "%.6s" $n) "https-") (eq (printf "%.5s" $n) "grpc-") (eq (printf "%.4s" $n) "tcp-") (eq (printf "%.4s" $n) "tls-"))}}{{if $n}}{{$n}}{{else}}(unnamed port {{.port}}){{end}}{{"\n"}}{{end}}{{end}}{{end}}' service ${service}
+      stat "NetworkPolicies in the namespace (any of them may restrict the pods)" networkPolicies count kn get networkpolicies -o name
+      endreport
+    ex: ["--namespace demo --service java-api-server", "--namespace identity --service keycloak --output json"]
+    noauto_ex: true
+    x: "A Service is the shop's telephone number; the pods are the people who answer. This script checks that the number exists, that it is connected to somebody, and that somebody is at their desk."
+    rel: [get-service-status, get-service-endpoints, get-service-selectors, check-service-connectivity, diagnose-503, diagnose-network]
+
+  diagnose-dns:
+    p: Diagnose name resolution in the cluster - CoreDNS, its Service, and a lookup from a test pod.
+    a: ["name=kubernetes.default.svc.cluster.local|str|Name to look up from the test pod", "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod to look up from (deploy-curl-test-pod)"]
+    b: |
+      report "DNS diagnostic report"
+      field "Namespace of the test pod" "${NS}"
+      check "CoreDNS has ready replicas" match '^[1-9]' 15 "No CoreDNS replica is ready: nothing in the cluster can resolve names." "get-pods get-pod-logs" ctpl '{{range .items}}{{or .status.readyReplicas 0}}{{"\n"}}{{end}}' deployments --namespace=kube-system --selector=k8s-app=kube-dns
+      check "The DNS Service has ready endpoints" nonempty "" 15 "The kube-dns Service has no ready endpoint." "get-service-endpoints" ctpl @ready-endpoints endpointslices --namespace=kube-system --selector=kubernetes.io/service-name=kube-dns
+      wcheck "CoreDNS did not restart recently" empty "" 20 "CoreDNS pods with many restarts (often a loop in the node's resolv.conf, or too little memory)." "get-previous-logs" ctpl @restarts pods --namespace=kube-system --selector=k8s-app=kube-dns
+      if ok kn get pod ${from-pod} -o name
+        check "A pod can resolve ${name}" ok "" 11 "The lookup failed inside the test pod. If CoreDNS is healthy, a NetworkPolicy may block DNS (UDP and TCP port 53 to kube-system)." "check-network-policy get-network-policies" px ${from-pod} nslookup ${name}
+      else
+        skip "A pod can resolve ${name}" "No test pod named ${from-pod} in namespace ${NS}. Create one with deploy-curl-test-pod, then run this script again."
+      end
+      stat "NetworkPolicies in the namespace (an egress policy must allow DNS)" networkPolicies count kn get networkpolicies -o name
+      endreport
+    ex: ["--namespace demo", "--namespace demo --name keycloak.identity.svc.cluster.local"]
+    noauto_ex: true
+    notes: ["Names inside the cluster have the form SERVICE.NAMESPACE.svc.cluster.local; inside the same namespace SERVICE alone is enough.", "Names like shop.demo.local are NOT cluster names: your computer resolves them (hosts file, configure-demo-hosts)."]
+    rel: [get-cluster-dns-status, check-dns-resolution, deploy-curl-test-pod, check-network-policy, diagnose-network]
+
+  diagnose-network:
+    p: Diagnose why one pod cannot reach a Service - name, endpoints, policies, mutual TLS - with a real request from a test pod.
+    a: [*svc, "port=8080|port|Service port", "path=/|path-abs|Path to request", "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod to send the request from", "from-namespace|k8sname|Namespace of the test pod (default: the Service's namespace)"]
+    b: |
+      default from-namespace = ${NS}
+      report "Network diagnostic report"
+      field "Target" "${service}.${NS}:${port}${path}"
+      field "From" "pod ${from-pod} in namespace ${from-namespace}"
+      check "The Service exists" ok "" 6 "No such Service." "get-services" kn get service ${service} -o name
+      check "The Service has a ready endpoint" nonempty "" 15 "Nobody answers behind the Service." "diagnose-service" tpl @ready-endpoints endpointslices --selector=kubernetes.io/service-name=${service}
+      show "Mutual TLS mode of the target namespace" fn tk_mtls_effective ${NS}
+      stat "NetworkPolicies in the target namespace" targetPolicies count kn get networkpolicies -o name
+      stat "AuthorizationPolicies in the target namespace" authorizationPolicies count kn get authorizationpolicies.security.istio.io -o name
+      if ok k get pod ${from-pod} --namespace=${from-namespace} -o name
+        check "The request gets an HTTP answer" nomatch '^000$' 11 "No HTTP answer at all: the name does not resolve, the connection is refused or reset, or it timed out. With STRICT mutual TLS a caller WITHOUT a sidecar is reset - use deploy-mesh-test-pod." "diagnose-dns check-network-policy get-mtls-status" fn tk_pod_http ${from-namespace} ${from-pod} GET http://${service}.${NS}.svc.${DOMAIN}:${port}${path}
+        wcheck "The answer is not an error status" nomatch '^(4|5)[0-9][0-9]$' 20 "The network path works - the answer is an HTTP error from the mesh or the application: 401 and 403 are access rules, 404 is routing or a wrong path, 503 means no healthy backend." "diagnose-401 diagnose-403 diagnose-404 diagnose-503" fn tk_pod_http ${from-namespace} ${from-pod} GET http://${service}.${NS}.svc.${DOMAIN}:${port}${path}
+      else
+        skip "The request gets an HTTP answer" "No test pod named ${from-pod} in namespace ${from-namespace}. Create one with deploy-curl-test-pod (outside the mesh) or deploy-mesh-test-pod (with a sidecar)."
+      end
+      endreport
+    ex: ["--namespace demo --service java-api-server --path /api/hello", "--namespace demo --service java-api-server --port 8080 --from-pod tk-mesh-test --from-namespace demo"]
+    noauto_ex: true
+    notes: ["The request is a plain GET without a token. A 401 or 403 answer therefore proves that the network path is fine.", "Only the status code is read; the answer's content is discarded."]
+    rel: [check-service-connectivity, diagnose-service, diagnose-dns, check-network-policy, diagnose-mtls, deploy-mesh-test-pod]
+
+  diagnose-ingress:
+    p: Diagnose Kubernetes Ingress objects of a namespace - class, backends, address and TLS Secrets.
+    b: |
+      report "Ingress diagnostic report"
+      field "Namespace" "${NS}"
+      check "The namespace has Ingress objects" nonempty "" 6 "No Ingress in this namespace. This toolkit routes through the Istio gateway instead: see diagnose-istio-gateway." "get-ingress diagnose-istio-gateway" kn get ingresses -o name
+      stat "IngressClasses in the cluster" ingressClasses count k get ingressclasses -o name
+      check "Every Ingress names an existing way in (class)" empty "" 8 "Ingress objects without ingressClassName. Unless the cluster has a default IngressClass, no controller picks them up." "get-ingress" tpl '{{range .items}}{{if not .spec.ingressClassName}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' ingresses
+      wcheck "Every Ingress got an address" empty "" 20 "No controller has published an address for these: the ingress controller is missing, not ready, or ignores the class." "get-ingress get-pods" tpl '{{range .items}}{{if not .status.loadBalancer.ingress}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' ingresses
+      evidence "Backends (ingress: host path -> service:port)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.rules}}{{$h := .host}}{{range .http.paths}}{{$n}}: {{$h}} {{.path}} -> {{.backend.service.name}}:{{with .backend.service.port}}{{with .number}}{{.}}{{end}}{{with .name}}{{.}}{{end}}{{end}}{{"\n"}}{{end}}{{end}}{{end}}' ingresses
+      evidence "Services in the namespace" tpl @names services
+      evidence "TLS Secrets the Ingresses refer to (ingress: secret)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.tls}}{{$n}}: {{.secretName}}{{"\n"}}{{end}}{{end}}' ingresses
+      evidence "TLS Secrets that exist" tpl '{{range .items}}{{if eq .type "kubernetes.io/tls"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' secrets
+      endreport
+    ex: ["--namespace demo"]
+    noauto_ex: true
+    notes: ["Compare the evidence lists: every backend service and every TLS Secret an Ingress names must appear in the lists below it."]
+    rel: [get-ingress, diagnose-istio-gateway, diagnose-service, diagnose-certificate]
+
+  diagnose-loadbalancer:
+    p: Diagnose a Service of type LoadBalancer - external address, events and the pods behind it.
+    a: [*svc]
+    b: |
+      report "Load balancer diagnostic report"
+      field "Namespace" "${NS}"
+      field "Service" "${service}"
+      check "The Service exists" ok "" 6 "No such Service." "get-services" kn get service ${service} -o name
+      check "The Service is of type LoadBalancer" eq LoadBalancer 8 "Only Services of type LoadBalancer get an external address." "get-service-status" kn get service ${service} -o jsonpath={.spec.type}
+      check "An external address was assigned" nonempty "" 15 "No address yet. On a cloud this takes a minute or two; if it stays empty the cloud refused (quota, subnet, a wrong annotation). Kind and Docker Desktop have no load balancer: use the NodePort mapping or port-forward-ingress-gateway." "check-loadbalancer-status get-namespace-events" tpl '{{range .status.loadBalancer.ingress}}{{with .ip}}{{.}}{{end}}{{with .hostname}}{{.}}{{end}}{{"\n"}}{{end}}' service ${service}
+      check "The Service has a ready endpoint" nonempty "" 15 "The load balancer has nothing healthy to send traffic to." "diagnose-service" tpl @ready-endpoints endpointslices --selector=kubernetes.io/service-name=${service}
+      show "externalTrafficPolicy" kn get service ${service} -o jsonpath={.spec.externalTrafficPolicy}
+      evidence "Annotations (cloud load balancer settings)" tpl '{{range $k, $v := .metadata.annotations}}{{if ne $k "kubectl.kubernetes.io/last-applied-configuration"}}{{$k}}={{$v}}{{"\n"}}{{end}}{{end}}' service ${service}
+      wcheck "No warning events for the Service" empty "" 20 "What the cloud controller reported." "get-namespace-events" last 8 tpl @warn-events events --field-selector=involvedObject.name=${service},type=Warning
+      endreport
+    ex: ["--namespace istio-ingress --service istio-ingressgateway"]
+    noauto_ex: true
+    notes: ["On Azure AKS a public load balancer and its public IP address cost money while they exist.", "With externalTrafficPolicy Local only nodes that run a matching pod pass the cloud's health check - by design."]
+    rel: [check-loadbalancer-status, get-ingress-gateway-status, diagnose-service, diagnose-istio-gateway, diagnose-aks]
+
+  diagnose-image-pull:
+    p: Diagnose images that cannot be downloaded - which image, the registry's answer, and the pull credentials.
+    a: [*podopt]
+    b: |
+      set sel = ""
+      if pod
+        set sel = --field-selector=metadata.name=${pod}
+      end
+      report "Image pull diagnostic report"
+      field "Namespace" "${NS}"
+      check "No image fails to download" empty "" 15 "'not found' or 'manifest unknown': the name or tag is wrong. 'unauthorized' or 'denied': the registry needs credentials. 'no such host' or a timeout: the registry cannot be reached from the nodes. ErrImageNeverPull: the image must already be on the node (on Kind: load-image-into-kind)." "create-registry-secret load-image-into-kind check-registry-access" tpl @imagepull pods ?pod:${sel}
+      evidence "Images and pull policy (pod/container: image, policy)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.containers}}{{$n}}/{{.name}}: {{.image}}, {{.imagePullPolicy}}{{"\n"}}{{end}}{{end}}' pods ?pod:${sel}
+      evidence "Pull secrets the pods name (pod: secrets)" tpl '{{range .items}}{{if .spec.imagePullSecrets}}{{.metadata.name}}: {{range .spec.imagePullSecrets}}{{.name}} {{end}}{{"\n"}}{{end}}{{end}}' pods ?pod:${sel}
+      evidence "Registry credential Secrets that exist in the namespace" tpl '{{range .items}}{{if eq .type "kubernetes.io/dockerconfigjson"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' secrets
+      wcheck "No pod uses the tag 'latest' or no tag" empty "" 20 "'latest' means 'whatever is newest today': nodes can run different versions and a restart can change the software." "get-pod-images" grep '(:latest$|: ([^ ]*/)?[^/:@ ]+$)' tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.containers}}{{$n}}/{{.name}}: {{.image}}{{"\n"}}{{end}}{{end}}' pods ?pod:${sel}
+      wcheck "No warning events about images" empty "" 20 "What the kubelet reported while pulling." "get-pod-events" last 8 grep '(pull|Pull|image|Image)' tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo", "--namespace demo --pod java-api-server-7d9c8b6f5d-abcde"]
+    noauto_ex: true
+    notes: ["Compare the two secret lists: a pull secret that a pod names but that does not exist is ignored silently by Kubernetes.", "On Azure AKS attach the registry to the cluster (see docs/08-Azure-AKS-Guide.md) instead of using pull secrets.", "In an air-gapped cluster every image must come from the internal registry (docs/35-Air-Gapped-Installation.md)."]
+    rel: [get-image-pull-errors, create-registry-secret, load-image-into-kind, check-registry-access, diagnose-pod]
+
+  diagnose-crashloop:
+    p: Diagnose containers that crash again and again - exit code, reason, restarts and what to read next.
+    a: [*podopt]
+    b: |
+      set sel = ""
+      if pod
+        set sel = --field-selector=metadata.name=${pod}
+      end
+      report "Crash loop diagnostic report"
+      field "Namespace" "${NS}"
+      check "No container is in a crash loop" empty "" 15 "The program starts and exits, Kubernetes restarts it with growing pauses (10 s, 20 s ... up to 5 min). The exit code and the previous log tell why." "get-previous-logs get-pod-events" tpl @crashloop pods ?pod:${sel}
+      evidence "How containers last ended (pod/container: reason, exit code, time, restarts)" tpl @last-term pods ?pod:${sel}
+      wcheck "No container was killed for memory" empty "" 20 "OOMKilled (exit code 137): the memory limit is lower than what the application needs." "diagnose-oom" tpl @oom pods ?pod:${sel}
+      wcheck "No container is blocked by missing configuration" empty "" 20 "CreateContainerConfigError: a ConfigMap, Secret or key that the pod refers to does not exist." "check-secret-exists get-configmaps" grep 'CreateContainerConfigError' tpl @waiting pods ?pod:${sel}
+      evidence "Liveness probes (a probe that is too impatient kills a slow starter)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.containers}}{{with .livenessProbe}}{{$n}}: initial delay {{.initialDelaySeconds}}s, every {{.periodSeconds}}s, fails after {{.failureThreshold}} misses{{"\n"}}{{end}}{{end}}{{end}}' pods ?pod:${sel}
+      wcheck "No 'Killing' or 'BackOff' events" empty "" 20 "Recent kubelet events about restarts." "get-pod-events" last 8 grep '(BackOff|Killing|Unhealthy)' tpl @warn-events events --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo", "--namespace demo --pod java-api-server-7d9c8b6f5d-abcde"]
+    noauto_ex: true
+    x: "A crash loop is a cashier who faints every time the shop opens. Sending in the same cashier again does not help - find out why: no breakfast (out of memory), a missing key (configuration), or the door hit them (a liveness probe that is too strict)."
+    notes: ["Exit code 1: the application reported an error - read get-previous-logs. 137: killed, almost always memory. 143: stopped by Kubernetes, usually by a failing liveness probe. 127 or 126: the command does not exist or may not be executed.", "Java: an application that needs 40 seconds to start with a liveness probe after 10 seconds is restarted forever. Use a startup probe (the toolkit's chart does)."]
+    rel: [get-crashloop-pods, get-previous-logs, get-restart-history, diagnose-oom, diagnose-probe-failure, diagnose-java-startup]
+
+  diagnose-oom:
+    p: Diagnose containers that were killed for using too much memory - who, when, and the limits in force.
+    a: [*podopt]
+    b: |
+      set sel = ""
+      if pod
+        set sel = --field-selector=metadata.name=${pod}
+      end
+      report "Out-of-memory diagnostic report"
+      field "Namespace" "${NS}"
+      check "No container was killed for memory (OOMKilled)" empty "" 15 "The kernel killed these containers because they used more memory than their limit. The application did not crash by itself, so its own log usually just stops." "check-deployment-resources get-pod-resource-usage" tpl @oom pods ?pod:${sel}
+      evidence "Memory requests and limits (pod/container)" tpl @mem-limits pods ?pod:${sel}
+      wcheck "No node reports memory pressure" empty "" 20 "A node that runs out of memory evicts pods - also pods that stayed below their own limit." "diagnose-node get-node-capacity" ctpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "MemoryPressure") (eq .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' nodes
+      wcheck "No pod was evicted" empty "" 20 "Evicted pods (the node needed the memory or disk space back)." "get-pods get-pod-events" tpl '{{range .items}}{{if eq .status.reason "Evicted"}}{{.metadata.name}}: {{printf "%.160s" .status.message}}{{"\n"}}{{end}}{{end}}' pods ?pod:${sel}
+      endreport
+    ex: ["--namespace demo", "--namespace demo --pod java-api-server-7d9c8b6f5d-abcde"]
+    noauto_ex: true
+    notes: ["Current use: get-pod-resource-usage (needs the metrics API). Over time: the dashboard 'Java applications' or the query container_memory_working_set_bytes.", "Java: the JVM sizes its heap from the container limit (75 percent in the toolkit's images). Heap is not everything - threads, metaspace and buffers need room too. Raise the limit rather than the heap share.", "A container with a sidecar has TWO memory budgets: the application's and istio-proxy's."]
+    rel: [get-oom-killed-pods, check-deployment-resources, get-pod-resource-usage, diagnose-crashloop, diagnose-node]
+
+  diagnose-pending-pod:
+    p: Diagnose pods that stay Pending - the scheduler's reason, unbound volumes, quotas, and the nodes' room.
+    a: [*podopt]
+    b: |
+      set sel = ""
+      if pod
+        set sel = --field-selector=metadata.name=${pod}
+      end
+      report "Pending pod diagnostic report"
+      field "Namespace" "${NS}"
+      evidence "Pending pods" tpl @pending pods ?pod:${sel}
+      check "The scheduler found a node for every pod" empty "" 15 "The message is the scheduler's own explanation. 'Insufficient cpu/memory': the requests do not fit on any node. 'node(s) had untolerated taint': the pod may not run there. 'didn't match node selector/affinity': no node has the wanted labels. 'unbound immediate PersistentVolumeClaims': a volume is missing." "get-node-capacity diagnose-storage check-deployment-resources" tpl @unscheduled pods ?pod:${sel}
+      check "Every volume claim is Bound" empty "" 15 "A pod waits for these volumes." "diagnose-storage" tpl @pvc-unbound persistentvolumeclaims
+      wcheck "Pods that have a node are not stuck creating containers" empty "" 20 "Scheduled, but the containers are not created: an image is still downloading, a volume cannot be mounted, or the network plugin failed. The events say which." "get-pod-events diagnose-image-pull" tpl '{{range .items}}{{if and (eq .status.phase "Pending") .spec.nodeName}}{{.metadata.name}} on {{.spec.nodeName}}{{"\n"}}{{end}}{{end}}' pods ?pod:${sel}
+      wcheck "No resource quota is exhausted" empty "" 20 "A quota at its limit refuses new pods." "get-namespace-quota" tpl '{{range .items}}{{$n := .metadata.name}}{{$u := .status.used}}{{range $k, $h := .status.hard}}{{if eq $h (index $u $k)}}{{$n}}: {{$k}} used {{index $u $k}} of {{$h}}{{"\n"}}{{end}}{{end}}{{end}}' resourcequotas
+      evidence "Nodes (name: allocatable cpu, memory; taints)" ctpl '{{range .items}}{{.metadata.name}}: {{.status.allocatable.cpu}}, {{.status.allocatable.memory}}; {{range .spec.taints}}{{.key}}:{{.effect}} {{end}}{{"\n"}}{{end}}' nodes
+      wcheck "No 'FailedScheduling' events" empty "" 20 "The scheduler's recent messages." "get-namespace-events" last 6 grep 'FailedScheduling' tpl @warn-events events --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo", "--namespace demo --pod queue-worker-5c7d9f8b6-xyz12"]
+    noauto_ex: true
+    notes: ["Adding replicas never adds nodes. On a laptop cluster lower the requests or the replica count; on AKS a cluster autoscaler can add nodes (which costs money)."]
+    rel: [get-pending-pods, get-node-capacity, diagnose-storage, get-namespace-quota, diagnose-node]
+
+  diagnose-probe-failure:
+    p: Diagnose failing startup, readiness and liveness probes of a Deployment - configuration, events and port mismatches.
+    a: [*dep]
+    b: |
+      let? sel = tpl @selector-of deployment ${deployment}
+      if !sel
+        fail 6 "Deployment ${deployment} was not found in namespace ${NS} (or it has no label selector)."
+      end
+      report "Probe diagnostic report"
+      field "Namespace" "${NS}"
+      field "Deployment" "${deployment}"
+      evidence "Configured probes" tpl @probes deployment ${deployment}
+      evidence "Container ports" tpl @ports-of deployment ${deployment}
+      wcheck "Every container has a readiness probe" empty "" 20 "No readiness probe: traffic arrives before the application can answer." "check-deployment-readiness" tpl @no-readiness deployment ${deployment}
+      check "Every running container is ready" empty "" 15 "The readiness probe fails: the application is still starting, the path or port is wrong, or the application is unhealthy (for Spring Boot: a dependency such as the database is down)." "check-java-readiness get-pod-logs" tpl '{{range .items}}{{$n := .metadata.name}}{{if eq .status.phase "Running"}}{{range .status.containerStatuses}}{{if not .ready}}{{$n}}/{{.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' pods --selector=${sel}
+      check "No 'Unhealthy' events" empty "" 15 "The kubelet's own words: which probe failed and what it got back (HTTP status, connection refused, timeout)." "get-pod-events" last 8 grep 'Unhealthy' tpl @warn-events events --sort-by=.lastTimestamp
+      wcheck "No container was restarted often" empty "" 20 "Frequent restarts with 'Unhealthy' events point at the LIVENESS probe killing the container." "diagnose-crashloop" tpl @restarts pods --selector=${sel}
+      endreport
+    ex: ["--namespace demo --deployment java-api-server"]
+    noauto_ex: true
+    notes: ["Reading the events: 'HTTP probe failed with statuscode: 404' - wrong path. 'connection refused' - wrong port, or not listening yet. 'context deadline exceeded' - the answer took longer than timeoutSeconds.", "The toolkit's Java applications serve health on the MANAGEMENT port 8081: /actuator/health/readiness and /actuator/health/liveness. A probe against port 8080 gets 404.", "With Istio the kubelet's HTTP probes are redirected through the sidecar automatically; no special setting is needed."]
+    rel: [check-deployment-readiness, check-deployment-liveness, get-pod-probes, check-java-readiness, diagnose-java-startup, diagnose-crashloop]
+
+  diagnose-helm:
+    p: Diagnose a Helm release - status, last operation, and whether the objects it created are healthy.
+    a: ["release+|k8sname|Helm release name"]
+    b: |
+      report "Helm release diagnostic report"
+      field "Namespace" "${NS}"
+      field "Release" "${release}"
+      check "The release exists" ok "" 6 "No release with this name in the namespace. Releases live in ONE namespace: check --namespace, or list-helm-releases --all-namespaces." "list-helm-releases" h status ${release} --namespace=${NS}
+      check "The release status is 'deployed'" match 'STATUS: deployed' 13 "failed: the last install or upgrade did not finish. pending-install / pending-upgrade: an operation was interrupted and blocks the next one - roll back to the last good revision." "get-helm-release-history rollback-helm-release check-helm-errors" h status ${release} --namespace=${NS}
+      evidence "History (latest revisions)" last 6 h history ${release} --namespace=${NS}
+      check "Every Deployment of the release is ready" empty "" 15 "Helm applied the manifests, but the workloads did not become ready." "diagnose-deployment get-deployment-errors" tpl @deploy-not-ready deployments --selector=app.kubernetes.io/instance=${release}
+      wcheck "Every StatefulSet of the release is ready" empty "" 15 "StatefulSets of the release that are not ready." "get-pods diagnose-pod" tpl '{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/instance=${release}
+      wcheck "No hook Job of the release failed" empty "" 15 "Jobs of the release that failed (hooks, migrations, configuration jobs)." "get-failed-jobs get-job-logs" tpl '{{range .items}}{{if .status.failed}}{{.metadata.name}}: failed {{.status.failed}} time(s){{"\n"}}{{end}}{{end}}' jobs --selector=app.kubernetes.io/instance=${release}
+      endreport
+    ex: ["--namespace demo --release java-api-server", "--namespace identity --release keycloak"]
+    noauto_ex: true
+    deps: [helm]
+    notes: ["Workloads are found by the label app.kubernetes.io/instance=RELEASE, which the toolkit's charts and most public charts set.", "'another operation (install/upgrade/rollback) is in progress': the release is pending. rollback-helm-release to the last deployed revision clears it."]
+    rel: [get-helm-release-status, get-helm-release-history, check-helm-errors, rollback-helm-release, diagnose-deployment]
+
+  diagnose-istio:
+    p: Diagnose the service mesh - control plane, injection, gateways, and whether the proxies have current configuration.
+    traits: [kube, nons]
+    b: |
+      lreport "Istio diagnostic report"
+      show "Installation" fn tk_component_state istio
+      check "istiod has ready replicas" match '^[1-9]' 15 "No istiod replica is ready: proxies keep their last configuration, new pods get no sidecar, certificates are not renewed." "verify-istiod get-istio-errors" ctpl '{{range .items}}{{or .status.readyReplicas 0}}{{"\n"}}{{end}}' deployments --all-namespaces --selector=app=istiod
+      check "The sidecar injector is registered" nonempty "" 15 "No sidecar-injector webhook: new pods are created without sidecars." "check-sidecar-injection verify-istiod" k get mutatingwebhookconfigurations --selector=app=sidecar-injector -o name
+      check "Every ingress gateway pod is ready" empty "" 15 "Gateway pods that are not ready: nothing from outside reaches the mesh." "diagnose-istio-gateway get-ingress-gateway-logs" ctpl @not-ready-pods pods --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE}
+      wcheck "Every proxy has current configuration" nomatch 'STALE|NOT SENT' 20 "Proxies that did not accept the latest configuration (STALE), or were never sent one." "get-istio-proxy-status get-istio-errors" fn tk_ic proxy-status
+      wcheck "Istio's own analysis finds no errors" nomatch 'Error \[' 20 "istioctl analyze reports configuration errors." "analyze-istio" fn tk_ic analyze --all-namespaces
+      wcheck "No recent warning events in the Istio namespace" empty "" 20 "Warnings about the control plane." "get-istio-errors" last 8 ctpl @warn-events events --namespace=${CFG.ISTIO_NAMESPACE} --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["", "--output markdown"]
+    noauto_ex: true
+    optdeps: [istioctl]
+    notes: ["The two istioctl lines show UNKNOWN when istioctl is not installed on this computer; everything else works without it.", "On AKS with the Istio add-on the control plane is managed by Azure: read it, do not repair it by hand (get-aks-istio-status)."]
+    rel: [get-istio-status, get-istio-errors, analyze-istio, diagnose-istio-gateway, diagnose-sidecar, diagnose-mtls]
+
+  diagnose-sidecar:
+    p: Diagnose the Istio sidecar of one pod - injected or not and why, ready or not, in sync or not.
+    a: ["pod+|k8sname|Pod name"]
+    b: |
+      let? inj = ctpl @ns-injection namespace ${NS}
+      report "Sidecar diagnostic report"
+      field "Namespace" "${NS}"
+      field "Pod" "${pod}"
+      field "Injection label of the namespace" "${inj}"
+      check "The pod exists" ok "" 6 "No such pod." "get-pods" kn get pod ${pod} -o name
+      check "The namespace is labelled for injection" nonempty "" 8 "Neither istio-injection=enabled nor istio.io/rev is set on the namespace: no pod in it gets a sidecar." "enable-sidecar-injection check-sidecar-injection" ctpl @ns-injection namespace ${NS}
+      check "The pod does not opt out of injection" ne false 8 "The pod carries sidecar.istio.io/inject=false, so the injector skips it on purpose." "describe-pod" tpl '{{with .metadata.labels}}{{with index . "sidecar.istio.io/inject"}}{{.}}{{end}}{{end}}{{with .metadata.annotations}}{{with index . "sidecar.istio.io/inject"}}{{.}}{{end}}{{end}}' pod ${pod}
+      check "The pod has an istio-proxy container" eq yes 8 "No sidecar. If the namespace is labelled, the pod was created BEFORE the label was set: restart its workload." "restart-injected-deployment verify-sidecars" tpl '{{$has := "no"}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = "yes"}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = "yes"}}{{end}}{{end}}{{$has}}' pod ${pod}
+      check "The istio-proxy container is ready" empty "" 15 "The sidecar is not ready: it cannot reach istiod, or it has not received its configuration yet. The pod gets no traffic meanwhile." "get-istio-proxy-logs verify-istiod" tpl '{{range .status.containerStatuses}}{{if and (eq .name "istio-proxy") (not .ready)}}not ready (restarts: {{.restartCount}}){{end}}{{end}}{{range .status.initContainerStatuses}}{{if and (eq .name "istio-proxy") (not .ready)}}not ready (restarts: {{.restartCount}}){{end}}{{end}}' pod ${pod}
+      show "Proxy image" tpl '{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{.image}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{.image}}{{end}}{{end}}' pod ${pod}
+      wcheck "The proxy has current configuration" nomatch 'STALE|NOT SENT' 20 "The proxy did not accept the latest configuration." "get-istio-proxy-status" grep '${pod}' fn tk_ic proxy-status
+      endreport
+    ex: ["--namespace demo --pod java-api-server-7d9c8b6f5d-abcde"]
+    noauto_ex: true
+    optdeps: [istioctl]
+    notes: ["Newer Istio versions run the sidecar as a 'native sidecar' (an init container that keeps running); the script looks in both places.", "A Job with a classic sidecar never completes, because the proxy keeps running: exclude Jobs from injection or use native sidecars."]
+    rel: [check-sidecar-injection, verify-sidecars, get-istio-proxy-logs, restart-injected-deployment, diagnose-istio]
+
+  diagnose-mtls:
+    p: Diagnose mutual TLS problems in a namespace - the mode in force, conflicting rules, and pods outside the mesh.
+    b: |
+      report "Mutual TLS diagnostic report"
+      field "Namespace" "${NS}"
+      show "Mode in force and where it comes from" fn tk_mtls_effective ${NS}
+      evidence "PeerAuthentication objects (namespace/name: mode)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{with .spec.mtls}}{{.mode}}{{else}}(inherits){{end}}{{with .spec.selector}} for {{range $k, $v := .matchLabels}}{{$k}}={{$v}} {{end}}{{end}}{{"\n"}}{{end}}' peerauthentications.security.istio.io --all-namespaces
+      check "No DestinationRule switches mutual TLS off towards a mesh service" empty "" 8 "These DestinationRules tell clients to send plain text (DISABLE) or one-way TLS (SIMPLE). If the server requires mutual TLS (STRICT), every request fails with 503 and 'connection reset'." "get-destination-rule-tls get-destination-rules" tpl '{{range .items}}{{$n := .metadata.name}}{{$h := .spec.host}}{{with .spec.trafficPolicy}}{{with .tls}}{{if or (eq .mode "DISABLE") (eq .mode "SIMPLE")}}{{$n}}: host {{$h}}, mode {{.mode}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' destinationrules.networking.istio.io
+      wcheck "Every running pod has a sidecar" empty "" 20 "Pods without a sidecar cannot speak mutual TLS. Under STRICT they can neither call nor be called by mesh services." "verify-sidecars restart-injected-deployment" tpl @no-sidecar pods
+      wcheck "Port-level exceptions are deliberate" empty "" 20 "PeerAuthentications with portLevelMtls: these ports accept another mode than the rest (the toolkit opens Keycloak's 8080 for istiod's key download)." "get-peer-authentication" tpl '{{range .items}}{{if .spec.portLevelMtls}}{{.metadata.name}}: {{range $p, $m := .spec.portLevelMtls}}port {{$p}}={{$m.mode}} {{end}}{{"\n"}}{{end}}{{end}}' peerauthentications.security.istio.io
+      endreport
+    ex: ["--namespace demo", "--namespace identity --output markdown"]
+    noauto_ex: true
+    x: "Mutual TLS is two people showing each other their ID cards before they talk. Problems arise when one side insists (STRICT) and the other has no card (no sidecar) or was told not to show it (a DestinationRule)."
+    notes: ["This script reads configuration. For proof by real connections run verify-mtls, which sends one request from inside and one from outside the mesh.", "An HTTP 200 alone proves nothing about encryption; the receiving sidecar's report does (check-istio-metrics, connection_security_policy)."]
+    rel: [get-mtls-status, verify-mtls, test-mtls-success, test-mtls-rejection, get-destination-rule-tls, diagnose-503]
+
+  diagnose-certificate:
+    p: Diagnose a TLS Secret - readable, valid for a host, not expiring, chain complete - and cert-manager's state for it.
+    a: ["secret+|k8sname|TLS Secret to look at", "host|str|Host name the certificate must be valid for", "min-days=14|posint|Fail when fewer days are left"]
+    b: |
+      write-to ${TMP}/tls.crt tpl @secret-crt secret ${secret}
+      write-to ${TMP}/ca.crt tpl '{{with .data}}{{with index . "ca.crt"}}{{. | base64decode}}{{end}}{{end}}' secret ${secret}
+      let hasca = fn tk_file_lines ${TMP}/ca.crt
+      report "Certificate diagnostic report"
+      field "Secret" "${NS}/${secret}"
+      check "The Secret is of type kubernetes.io/tls" eq kubernetes.io/tls 8 "Gateways and most servers expect a TLS Secret with the keys tls.crt and tls.key." "create-gateway-tls-secret create-kubernetes-tls-secret" kn get secret ${secret} -o jsonpath={.type}
+      check "tls.crt holds a readable certificate" ok "" 12 "tls.crt is empty or not a PEM certificate." "create-gateway-tls-secret" fn tk_cert_days_left ${TMP}/tls.crt
+      evidence "Certificate" fn tk_cert_info ${TMP}/tls.crt
+      check "At least ${min-days} day(s) are left" ge ${min-days} 12 "Expired or about to expire. Clients refuse an expired certificate." "renew-certificate check-certificate-expiration" fn tk_cert_days_left ${TMP}/tls.crt
+      if host
+        check "The certificate is valid for ${host}" ok "" 12 "The host name is not among the subject alternative names: browsers show a name mismatch." "create-gateway-certificate create-server-certificate" fn tk_cert_has_san ${TMP}/tls.crt ${host}
+      end
+      if hasca != 0
+        check "The chain leads to the CA stored in the Secret (ca.crt)" ok "" 12 "The certificate does not chain to ca.crt: an intermediate is missing, or the CA was replaced." "check-certificate-chain" fn tk_cert_verify ${TMP}/ca.crt ${TMP}/tls.crt
+      else
+        skip "The chain leads to the CA stored in the Secret" "The Secret has no ca.crt. Check a live address against a CA file with validate-tls-endpoint."
+      end
+      if ok k get customresourcedefinition certificates.cert-manager.io -o name
+        evidence "cert-manager Certificates that write this Secret (name: ready, not after)" tpl '{{range .items}}{{if eq .spec.secretName "${secret}"}}{{.metadata.name}}: {{range .status.conditions}}{{if eq .type "Ready"}}{{.status}} {{.message}}{{end}}{{end}}, {{.status.notAfter}}{{"\n"}}{{end}}{{end}}' certificates.cert-manager.io
+      else
+        skip "cert-manager state" "cert-manager is not installed; the Secret is maintained by hand."
+      end
+      endreport
+    ex: ["--namespace istio-ingress --secret demo-tls --host shop.demo.local", "--namespace demo --secret java-mtls-server-tls"]
+    noauto_ex: true
+    deps: [openssl]
+    notes: ["Only public parts of the Secret are read (tls.crt, ca.crt); the private key is never requested.", "Browser says 'not trusted' although everything passes here: the browser does not know the CA. That is expected for a demonstration CA."]
+    rel: [check-certificate-chain, check-certificate-expiration, validate-tls-endpoint, get-certificates, renew-certificate, diagnose-istio-gateway]
+
+  diagnose-keycloak:
+    p: Diagnose Keycloak - pods, database, Secrets, health endpoints and its public address.
+    nskey: KEYCLOAK_NAMESPACE
+    b: |
+      report "Keycloak diagnostic report"
+      field "Namespace" "${NS}"
+      check "Keycloak is installed and every replica is ready" empty "" 15 "Keycloak is missing or not ready. While it starts (up to two minutes) that is normal." "get-keycloak-status get-keycloak-logs" tpl @sts-not-ready statefulsets --selector=app.kubernetes.io/name=keycloak
+      check "No Keycloak container is blocked" empty "" 15 "CreateContainerConfigError: a Secret is missing (keycloak-admin, keycloak-db). CrashLoopBackOff: usually the database - wrong password or not reachable." "check-keycloak-prerequisites check-keycloak-database" tpl @waiting pods --selector=app.kubernetes.io/name=keycloak
+      check "Secret keycloak-admin exists" ok "" 6 "The first administrator's Secret is missing." "create-keycloak-admin-secret" kn get secret keycloak-admin -o name
+      check "Secret keycloak-db exists" ok "" 6 "The database credentials are missing in Keycloak's namespace." "create-postgresql-secret" kn get secret keycloak-db -o name
+      check "PostgreSQL is ready" empty "" 15 "Keycloak's database is not ready: Keycloak cannot start or answers with errors." "diagnose-postgresql get-postgresql-status" ctpl @sts-not-ready statefulsets --namespace=${CFG.POSTGRES_NAMESPACE} --selector=app.kubernetes.io/name=postgresql
+      wcheck "Keycloak did not restart often" empty "" 20 "Many restarts: out of memory, or the liveness probe gives up during a slow start." "diagnose-oom get-previous-logs" tpl @restarts pods --selector=app.kubernetes.io/name=keycloak
+      check "Keycloak reports ready on its management port" match 'UP' 15 "The readiness endpoint (port 9000, /health/ready) does not report UP - typically the database connection." "get-keycloak-readiness check-keycloak-database" fn tk_kc ${NS} health ready
+      check "The realm's issuer is the public address" eq https://${CFG.KEYCLOAK_HOST}/realms/${CFG.KEYCLOAK_REALM} 8 "Keycloak announces another issuer than applications expect. Tokens will be refused (401) because the 'iss' claim does not match. Fix the hostname setting, not the applications." "check-keycloak-hostname check-keycloak-issuer" fn tk_kc ${NS} oidc ${CFG.KEYCLOAK_REALM} issuer
+      wcheck "No recent warning events" empty "" 20 "Warnings in Keycloak's namespace." "get-keycloak-errors get-namespace-events" last 8 tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["", "--output markdown --output-file ./reports/keycloak-diagnosis.md"]
+    noauto_ex: true
+    notes: ["The last two checks ask Keycloak itself through its pod; they show UNKNOWN when the pod does not run.", "Sign-in problems of users are in Keycloak's events: get-keycloak-events."]
+    rel: [get-keycloak-status, get-keycloak-errors, check-keycloak-database, check-keycloak-issuer, diagnose-oidc, diagnose-postgresql]
+
+  diagnose-oidc:
+    p: Diagnose the OpenID Connect set-up between Keycloak, the mesh and the applications - issuer, keys, policies and client secrets.
+    a: ["realm=@CFG:KEYCLOAK_REALM|str|Realm", "app-namespace=@CFG:DEMO_NAMESPACE|k8sname|Namespace of the applications"]
+    nskey: KEYCLOAK_NAMESPACE
+    b: |
+      report "OpenID Connect diagnostic report"
+      field "Keycloak namespace" "${NS}"
+      field "Realm" "${realm}"
+      field "Expected issuer" "https://${CFG.KEYCLOAK_HOST}/realms/${realm}"
+      check "Keycloak publishes the realm's discovery document with the expected issuer" eq https://${CFG.KEYCLOAK_HOST}/realms/${realm} 8 "The issuer in /.well-known/openid-configuration differs from the expected public address, or the realm does not exist. Every token then fails validation." "check-keycloak-discovery check-keycloak-hostname list-keycloak-realms" fn tk_kc ${NS} oidc ${realm} issuer
+      check "The realm publishes signing keys" nonempty "" 15 "No keys at the JWKS address: nobody can verify tokens." "check-keycloak-jwks" fn tk_kc ${NS} jwks ${realm}
+      evidence "Issuers that the mesh accepts (RequestAuthentication: issuer -> jwksUri)" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.jwtRules}}{{$n}}: {{.issuer}} -> {{.jwksUri}}{{"\n"}}{{end}}{{end}}' requestauthentications.security.istio.io --all-namespaces
+      check "At least one RequestAuthentication accepts the expected issuer" nonempty "" 8 "No RequestAuthentication names exactly this issuer. The comparison is character by character: http versus https, a trailing slash or another host name all count as different." "install-istio-security create-request-authentication" grep 'https://${CFG.KEYCLOAK_HOST}/realms/${realm} ' ctpl '{{range .items}}{{range .spec.jwtRules}}{{.issuer}} {{"\n"}}{{end}}{{end}}' requestauthentications.security.istio.io --all-namespaces
+      wcheck "istiod may fetch the keys from Keycloak (port-level exception exists)" nonempty "" 20 "No PeerAuthentication with a port-level rule in Keycloak's namespace. Under STRICT mutual TLS istiod (which has no sidecar) cannot download the keys, and every token is refused with 'Jwks doesn't have key'." "allow-keycloak-jwks" tpl '{{range .items}}{{if .spec.portLevelMtls}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' peerauthentications.security.istio.io
+      evidence "Client secret Secrets in Keycloak's namespace" grep 'oidc' tpl @names secrets
+      evidence "Client secret Secrets in the application namespace" grep 'oidc' ctpl @names secrets --namespace=${app-namespace}
+      endreport
+    ex: ["", "--realm demorealm --app-namespace demo"]
+    noauto_ex: true
+    notes: ["The two Secret lists should show the same client names: a client secret must be known to Keycloak AND to the application (sync-keycloak-client-secret).", "Secret VALUES are never read here."]
+    rel: [check-keycloak-issuer, check-keycloak-jwks, check-keycloak-discovery, get-request-authentication, diagnose-jwt, diagnose-401]
+
+  diagnose-postgresql:
+    p: Diagnose PostgreSQL - pod, volume, Secret, readiness and restarts.
+    nskey: POSTGRES_NAMESPACE
+    b: |
+      report "PostgreSQL diagnostic report"
+      field "Namespace" "${NS}"
+      check "PostgreSQL is installed and every replica is ready" empty "" 15 "PostgreSQL is missing or not ready." "get-postgresql-status get-postgresql-logs" tpl @sts-not-ready statefulsets --selector=app.kubernetes.io/name=postgresql
+      check "No PostgreSQL container is blocked" empty "" 15 "CreateContainerConfigError: Secret postgresql-auth is missing. CrashLoopBackOff: read the previous log - a data directory from another major version, or no space left." "create-postgresql-secret get-previous-logs" tpl @waiting pods --selector=app.kubernetes.io/name=postgresql
+      check "Its volume claim is Bound" empty "" 15 "The database has no disk." "diagnose-storage get-postgresql-storage" tpl @pvc-unbound persistentvolumeclaims
+      check "Secret postgresql-auth exists" ok "" 6 "The database credentials are missing." "create-postgresql-secret" kn get secret postgresql-auth -o name
+      wcheck "PostgreSQL did not restart often" empty "" 20 "Restarts of a database are never routine: out of memory, a full disk, or a failing liveness probe." "diagnose-oom get-previous-logs" tpl @restarts pods --selector=app.kubernetes.io/name=postgresql
+      wcheck "The pods have no Istio sidecar (as the toolkit intends)" empty "" 20 "The database namespace is meant to stay outside the mesh. A sidecar here changes how clients must connect." "check-sidecar-injection" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' pods --selector=app.kubernetes.io/name=postgresql
+      wcheck "No recent warning events" empty "" 20 "Warnings in the database namespace." "get-postgresql-errors" last 8 tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["To test a real connection and query use check-postgresql-connectivity; to see who is connected get-postgresql-connections."]
+    rel: [get-postgresql-status, check-postgresql-readiness, check-postgresql-connectivity, get-postgresql-errors, diagnose-storage, diagnose-keycloak]
+
+  diagnose-java-startup:
+    p: Diagnose a Java (Spring Boot) Deployment that does not start - crashes, memory, probes, missing configuration and Secrets.
+    a: [*dep]
+    b: |
+      let? sel = tpl @selector-of deployment ${deployment}
+      if !sel
+        fail 6 "Deployment ${deployment} was not found in namespace ${NS} (or it has no label selector)."
+      end
+      report "Java start-up diagnostic report"
+      field "Namespace" "${NS}"
+      field "Deployment" "${deployment}"
+      check "The image can be downloaded" empty "" 15 "The image cannot be pulled." "diagnose-image-pull load-java-image-kind" tpl @imagepull pods --selector=${sel}
+      check "Configuration and Secrets the pod refers to exist" empty "" 15 "CreateContainerConfigError: a ConfigMap, Secret or key named in the pod does not exist - for the toolkit's applications typically the client secret NAME-oidc or a TLS Secret." "sync-keycloak-client-secret check-secret-exists get-pod-events" grep 'CreateContainerConfigError' tpl @waiting pods --selector=${sel}
+      check "The application does not crash at start" empty "" 15 "The JVM exits during start-up. The first 'ERROR' or 'Caused by:' in the previous log names the reason - very often an unreachable issuer address, a bad property, or a port already in use." "get-previous-logs get-java-logs" tpl @crashloop pods --selector=${sel}
+      evidence "How containers last ended" tpl @last-term pods --selector=${sel}
+      check "No container was killed for memory" empty "" 15 "The memory limit is too small for the JVM plus its non-heap memory." "diagnose-oom" tpl @oom pods --selector=${sel}
+      evidence "Memory requests and limits" tpl @mem-limits pods --selector=${sel}
+      evidence "Probes" tpl @probes deployment ${deployment}
+      wcheck "A startup probe protects the slow start" empty "" 20 "No startup probe. A JVM that needs 30 to 60 seconds can be killed by its liveness probe before it is up." "diagnose-probe-failure" tpl '{{range .spec.template.spec.containers}}{{if and .livenessProbe (not .startupProbe)}}{{.name}}{{"\n"}}{{end}}{{end}}' deployment ${deployment}
+      check "Every running container is ready" empty "" 15 "The application runs but reports 'not ready' (/actuator/health/readiness on port 8081): it waits for something - Keycloak, another service, a database." "check-java-readiness check-java-health" tpl '{{range .items}}{{$n := .metadata.name}}{{if eq .status.phase "Running"}}{{range .status.containerStatuses}}{{if not .ready}}{{$n}}/{{.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' pods --selector=${sel}
+      wcheck "No 'Unhealthy' events" empty "" 20 "What the kubelet got back from the probes." "get-pod-events" last 6 grep 'Unhealthy' tpl @warn-events events --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo --deployment java-api-server", "--namespace demo --deployment java-web-client --output markdown"]
+    noauto_ex: true
+    notes: ["Typical first error lines and what they mean are listed in docs/34-Common-Errors.md (for example 'Unable to resolve the Configuration with the provided Issuer': the application cannot reach or does not trust Keycloak's address).", "With a sidecar the application must wait until the proxy is up; the toolkit sets holdApplicationUntilProxyStarts for that."]
+    rel: [get-java-logs, get-previous-logs, check-java-health, check-java-readiness, diagnose-probe-failure, diagnose-oom]
+
+  diagnose-keda:
+    p: Diagnose KEDA autoscaling in a namespace - KEDA's own health, failing triggers, fallbacks and competing autoscalers.
+    b: |
+      report "KEDA diagnostic report"
+      field "Namespace" "${NS}"
+      show "KEDA installation" fn tk_component_state keda
+      check "The ScaledObject CRD is installed" ok "" 6 "KEDA is not installed." "install-keda detect-keda-installation" k get customresourcedefinition scaledobjects.keda.sh -o name
+      check "The KEDA operator is ready" match '^[1-9]' 15 "No operator replica is ready: nothing is scaled, and workloads at zero stay at zero." "get-keda-operator-status get-keda-logs" ctpl '{{range .items}}{{or .status.readyReplicas 0}}{{"\n"}}{{end}}' deployments --all-namespaces --selector=app=keda-operator
+      check "The external metrics API is available" eq True 15 "KEDA's metrics server does not answer: the HPAs that KEDA created show 'unknown'." "get-keda-metrics-server check-metrics-api" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}{{.status}}{{end}}{{end}}' apiservice v1beta1.external.metrics.k8s.io
+      check "Every ScaledObject is Ready" empty "" 15 "KEDA cannot use these: a trigger cannot be read, or the target workload does not exist. The message is KEDA's own." "check-keda-scaler get-keda-logs" tpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}: {{.reason}} {{printf "%.200s" .message}}{{"\n"}}{{end}}{{end}}{{end}}' scaledobjects.keda.sh
+      check "No ScaledObject is on its fallback" empty "" 15 "A trigger cannot be read; KEDA holds the fallback replica count. The real load is UNKNOWN, not low." "check-keda-scaler query-prometheus" tpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Fallback") (eq .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' scaledobjects.keda.sh
+      check "No workload has a ScaledObject AND a separate HPA" empty "" 17 "Two autoscalers on one workload overrule each other." "check-scaling-target delete-hpa" tpl '{{range $h := .items}}{{if eq $h.kind "HorizontalPodAutoscaler"}}{{$keda := ""}}{{with $h.metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}{{$keda = .}}{{end}}{{end}}{{if not $keda}}{{range $s := $.items}}{{if and (eq $s.kind "ScaledObject") (eq $s.spec.scaleTargetRef.name $h.spec.scaleTargetRef.name)}}{{$h.spec.scaleTargetRef.name}}: HPA {{$h.metadata.name}} and ScaledObject {{$s.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}{{end}}' horizontalpodautoscalers,scaledobjects.keda.sh
+      wcheck "No ScaledObject is paused" empty "" 20 "Paused ScaledObjects do not scale (that may be intended)." "resume-scaled-object" tpl '{{range .items}}{{$n := .metadata.name}}{{with .metadata.annotations}}{{if or (index . "autoscaling.keda.sh/paused") (index . "autoscaling.keda.sh/paused-replicas")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' scaledobjects.keda.sh
+      wcheck "No pod waits for a node" empty "" 20 "KEDA asked for more replicas, but the cluster has no room for them." "diagnose-pending-pod" tpl @unscheduled pods
+      wcheck "No warning events about scaling" empty "" 20 "KEDA's and the HPA controller's recent warnings." "get-autoscaling-events" last 8 grep '(ScaledObject|HorizontalPodAutoscaler|KEDA|FailedGet)' tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output markdown"]
+    noauto_ex: true
+    notes: ["Not scaling UP: is the trigger above its threshold (get-keda-metrics)? Not scaling to ZERO: is any trigger still active, has the cooldown passed, is minReplicaCount 0? CPU and memory triggers can never reach zero.", "On AKS with the KEDA add-on the operator runs in kube-system and is managed by Azure."]
+    rel: [get-keda-status, get-keda-errors, check-keda-scaler, get-keda-metrics, diagnose-hpa, check-keda-metrics]
+
+  diagnose-hpa:
+    p: Diagnose one HorizontalPodAutoscaler - can it read its metrics, may it scale, is it at a limit?
+    a: ["name+|k8sname|Name of the HorizontalPodAutoscaler"]
+    b: |
+      let? target = tpl '{{.spec.scaleTargetRef.name}}' horizontalpodautoscaler ${name}
+      report "HPA diagnostic report"
+      field "Namespace" "${NS}"
+      field "HPA" "${name}"
+      field "Target" "${target}"
+      check "The HPA exists" ok "" 6 "No HPA with this name. HPAs that KEDA makes are called keda-hpa-NAME." "get-hpa" kn get horizontalpodautoscaler ${name} -o name
+      show "Replicas (current / desired / min / max)" tpl '{{.status.currentReplicas}} / {{.status.desiredReplicas}} / {{.spec.minReplicas}} / {{.spec.maxReplicas}}' horizontalpodautoscaler ${name}
+      evidence "Conditions" tpl @cond horizontalpodautoscaler ${name}
+      check "It can read its metrics (ScalingActive)" ne False 15 "The HPA cannot compute a value. FailedGetResourceMetric: the metrics API is missing or the pods have no resource REQUESTS. FailedGetExternalMetric: KEDA's trigger fails. ScalingDisabled: the target has 0 replicas." "check-metrics-api check-scaling-target check-keda-scaler" tpl '{{range .status.conditions}}{{if eq .type "ScalingActive"}}{{.status}}{{end}}{{end}}' horizontalpodautoscaler ${name}
+      check "It may change the replica count (AbleToScale)" ne False 15 "The HPA cannot update its target: the target does not exist, or a rollout is in the way." "get-deployments describe-hpa" tpl '{{range .status.conditions}}{{if eq .type "AbleToScale"}}{{.status}}{{end}}{{end}}' horizontalpodautoscaler ${name}
+      wcheck "It is not held at its minimum or maximum (ScalingLimited)" ne True 20 "The HPA wants more (or fewer) replicas than its limits allow. At the maximum under load: raise maxReplicas or the pods' capacity." "update-hpa update-scaled-object" tpl '{{range .status.conditions}}{{if eq .type "ScalingLimited"}}{{.status}}{{end}}{{end}}' horizontalpodautoscaler ${name}
+      check "The target exists" ok "" 6 "The workload named in scaleTargetRef does not exist." "get-deployments" kn get deployment ${target} -o name
+      wcheck "Every container of the target has a CPU request" empty "" 20 "Without requests a utilization target cannot be computed." "check-deployment-resources" tpl '{{range .spec.template.spec.containers}}{{$c := .name}}{{$has := false}}{{with .resources.requests}}{{with .cpu}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{$c}}{{"\n"}}{{end}}{{end}}' deployment ${target}
+      wcheck "No warning events for the HPA" empty "" 20 "The HPA controller's own messages." "get-autoscaling-events" last 8 tpl @warn-events events --field-selector=involvedObject.name=${name},type=Warning
+      endreport
+    ex: ["--namespace demo --name grocery-api", "--namespace demo --name keda-hpa-java-api-server"]
+    noauto_ex: true
+    notes: ["Scale-down is slow on purpose: by default an HPA waits five minutes of lower load (the stabilization window).", "An HPA named keda-hpa-NAME belongs to a ScaledObject: change the ScaledObject, not the HPA."]
+    rel: [get-hpa, describe-hpa, check-scaling-target, check-metrics-api, diagnose-keda, get-autoscaling-events]
+
+  diagnose-prometheus:
+    p: Diagnose monitoring - is Prometheus up, does it scrape, and what is it missing?
+    a: ["prometheus-url|url|Address of Prometheus if you forward its port yourself (default: through the API server)"]
+    nskey: MONITORING_NAMESPACE
+    b: |
+      report "Prometheus diagnostic report"
+      field "Namespace" "${NS}"
+      check "The Prometheus Operator CRDs are installed" ok "" 6 "The monitoring stack is not installed." "install-prometheus" k get customresourcedefinition prometheuses.monitoring.coreos.com -o name
+      check "Every pod of the monitoring stack is ready" empty "" 15 "Monitoring components that are not ready." "get-prometheus-pods get-prometheus-logs" tpl @not-ready-pods pods
+      check "Its volume claims are Bound" empty "" 15 "Prometheus waits for storage." "diagnose-storage" tpl @pvc-unbound persistentvolumeclaims
+      check "Prometheus answers" ok "" 15 "Prometheus did not answer its readiness address (through the API server's service proxy). No answer also happens when you lack the 'services/proxy' permission: then use --prometheus-url with a port-forward." "port-forward-prometheus get-prometheus-pods" fn tk_prom_ready
+      check "Prometheus has targets that are up" nonempty "" 6 "It scrapes nothing: no ServiceMonitor or PodMonitor matches anything." "install-monitoring-config get-service-monitors get-pod-monitors" fn tk_prom_targets up
+      check "No scrape target is down" empty "" 15 "Metrics from these targets are MISSING since the last successful scrape. Dashboards show gaps or stale values - never read that as 'quiet'." "get-prometheus-targets check-prometheus-scraping" fn tk_prom_targets down
+      wcheck "No rule fails to evaluate" empty "" 20 "Rules whose query is broken; their alerts can never fire." "get-prometheus-rules" grep 'err' fn tk_prom_rules
+      wcheck "No alert is firing" empty "" 20 "Alerts that are pending or firing." "get-prometheus-alerts" fn tk_prom_alerts
+      endreport
+    ex: ["", "--prometheus-url http://localhost:9090"]
+    noauto_ex: true
+    notes: ["A missing metric is never proof of health. If a dashboard is empty, first check the target list, then the metric name, then the labels (docs/prometheus/Prometheus-Queries-and-Troubleshooting.md).", "The Bash version needs jq for the Prometheus checks."]
+    rel: [get-prometheus-status, get-prometheus-targets, check-prometheus-targets, check-prometheus-scraping, check-istio-metrics, check-java-metrics]
+
+  diagnose-jwt:
+    p: Diagnose a rejected access token - read its claims (without printing the token) and compare them with what the mesh accepts.
+    a: ["token-file+|file|File that holds the access token (JWT)", "audience|str|Audience the application expects (for example java-api-server)", "realm=@CFG:KEYCLOAK_REALM|str|Realm the token should come from"]
+    traits: [kube, nons]
+    b: |
+      lreport "Token diagnostic report"
+      field "Token file" "${token-file}"
+      field "Expected issuer" "https://${CFG.KEYCLOAK_HOST}/realms/${realm}"
+      check "The file holds a token in JWT format" ok "" 8 "Not three base64url parts separated by dots. Opaque tokens and ID tokens from other systems cannot be checked this way." "get-access-token" fn tk_jwt_claim ${token-file} iss
+      evidence "Claims (the signature and the token itself are not shown)" fn tk_jwt_rows ${token-file}
+      check "The token has not expired" gt 0 10 "The token's 'exp' time has passed. Access tokens live only minutes: get a new one. If fresh tokens are 'expired' too, a clock is wrong." "get-access-token" fn tk_jwt_seconds_left ${token-file}
+      check "The issuer is the expected one" eq https://${CFG.KEYCLOAK_HOST}/realms/${realm} 10 "The 'iss' claim differs from the issuer the mesh and the applications are configured for (character by character: scheme, host, port, path). The token was requested through another address." "check-keycloak-issuer check-keycloak-hostname" fn tk_jwt_claim ${token-file} iss
+      if audience
+        check "The audience contains ${audience}" match '(^|[ ,])${audience}([ ,]|$)' 10 "The 'aud' claim does not name the application. Keycloak adds an audience only when a client scope with an audience mapper says so." "configure-keycloak-audience" fn tk_jwt_claim ${token-file} aud
+      end
+      evidence "What the mesh accepts (RequestAuthentication: issuer, audiences)" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.jwtRules}}{{$n}}: {{.issuer}}{{with .audiences}}, audiences {{range .}}{{.}} {{end}}{{end}}{{"\n"}}{{end}}{{end}}' requestauthentications.security.istio.io --all-namespaces
+      endreport
+    ex: ["--token-file ./secrets/access-token.txt", "--token-file ./secrets/access-token.txt --audience java-api-server"]
+    noauto_ex: true
+    notes: ["The token is read from the file and decoded on this computer; it is not sent anywhere and not printed. Only its claims are shown - they can contain a user name and e-mail address, so treat the report as internal.", "The signature is NOT verified here: the mesh does that with Keycloak's keys. A token can pass this script and still be refused if it was signed by another realm or an old key (check-keycloak-jwks).", "Never paste real tokens into web sites that 'decode JWTs'.", "The Bash version needs jq."]
+    rel: [decode-jwt, get-access-token, test-jwt-authentication, diagnose-401, diagnose-oidc, check-keycloak-issuer]
+
+  diagnose-sso:
+    p: Diagnose single sign-on end to end - Keycloak, its public address and certificate, the mesh's token rules and the login proxy.
+    a: ["app-namespace=@CFG:DEMO_NAMESPACE|k8sname|Namespace of the applications"]
+    nskey: KEYCLOAK_NAMESPACE
+    b: |
+      report "Single sign-on diagnostic report"
+      field "Keycloak namespace" "${NS}"
+      field "Public address" "https://${CFG.KEYCLOAK_HOST}"
+      check "Keycloak is ready" empty "" 15 "Without Keycloak nobody can sign in; users who are already signed in keep working until their tokens expire." "diagnose-keycloak" tpl @sts-not-ready statefulsets --selector=app.kubernetes.io/name=keycloak
+      check "Keycloak announces the public issuer" eq https://${CFG.KEYCLOAK_HOST}/realms/${CFG.KEYCLOAK_REALM} 8 "Keycloak's issuer is not the public address." "check-keycloak-hostname diagnose-oidc" fn tk_kc ${NS} oidc ${CFG.KEYCLOAK_REALM} issuer
+      check "The gateway routes Keycloak's host name" nonempty "" 8 "No VirtualService carries the host ${CFG.KEYCLOAK_HOST}: browsers cannot reach the sign-in page." "install-istio-routing get-virtual-services" grep '${CFG.KEYCLOAK_HOST}' ctpl '{{range .items}}{{range .spec.hosts}}{{.}}{{"\n"}}{{end}}{{end}}' virtualservices.networking.istio.io --all-namespaces
+      check "The gateway has a TLS Secret" nonempty "" 12 "No TLS Secret in the gateway's namespace: HTTPS cannot work, and sign-in needs HTTPS." "create-gateway-tls-secret create-gateway-certificate" ctpl '{{range .items}}{{if eq .type "kubernetes.io/tls"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' secrets --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE}
+      check "The mesh has a token rule (RequestAuthentication)" nonempty "" 8 "No RequestAuthentication: the mesh does not check tokens at all." "install-istio-security" k get requestauthentications.security.istio.io --all-namespaces -o name
+      check "The applications' client secrets exist" nonempty "" 6 "No NAME-oidc Secret in the application namespace: the web client cannot complete the sign-in." "sync-keycloak-client-secret create-keycloak-client-secret" grep 'oidc' ctpl @names secrets --namespace=${app-namespace}
+      wcheck "The login proxy (oauth2-proxy) is ready, if it is installed" empty "" 15 "oauth2-proxy is installed but not ready: pages protected at the gateway cannot start a sign-in." "get-pod-logs install-oauth2-proxy" tpl '{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --selector=app.kubernetes.io/name=oauth2-proxy
+      endreport
+    ex: ["", "--app-namespace demo --output markdown"]
+    noauto_ex: true
+    notes: ["A token rule alone is not a login: RequestAuthentication only CHECKS tokens that are already there. The browser sign-in is done by the web application (Authorization Code with PKCE) or by oauth2-proxy at the gateway.", "Typical browser symptoms: 'Invalid parameter: redirect_uri' - the client's redirect URIs do not include the address in the browser (check-oidc-redirect). An endless redirect loop - cookies are not stored (plain HTTP) or the issuer differs. HTTP 401 on an API after login - audience or issuer (diagnose-jwt)."]
+    rel: [diagnose-keycloak, diagnose-oidc, diagnose-jwt, test-sso-login, check-oidc-redirect, diagnose-certificate]
+
+  diagnose-aks:
+    p: Diagnose an Azure AKS cluster from the Azure side - provisioning state, power state, node pools and available upgrades.
+    a: ["resource-group+|azname|Azure resource group of the cluster", "cluster+|azname|AKS cluster name"]
+    op: read
+    nokubectl: true
+    concept: aks
+    b: |
+      lreport "AKS diagnostic report"
+      field "Resource group" "${resource-group}"
+      field "Cluster" "${cluster}"
+      check "Azure knows the cluster and its last operation succeeded" eq Succeeded 15 "The provisioning state is not 'Succeeded': an update, scale or upgrade is running or has failed. A failed state often clears with a new 'az aks update'; read the activity log first." "get-aks-activity-logs get-aks-cluster-info" az aks show --resource-group=${resource-group} --name=${cluster} --query=provisioningState --output=tsv
+      check "The cluster is running" eq Running 15 "The cluster is stopped (az aks stop): the control plane and nodes are deallocated and nothing answers." "get-aks-cluster-info" az aks show --resource-group=${resource-group} --name=${cluster} --query=powerState.code --output=tsv
+      show "Kubernetes version" az aks show --resource-group=${resource-group} --name=${cluster} --query=kubernetesVersion --output=tsv
+      evidence "Node pools (name, mode, count, VM size, state, power)" az aks nodepool list --resource-group=${resource-group} --cluster-name=${cluster} --query=[].[name,mode,count,vmSize,provisioningState,powerState.code] --output=tsv
+      check "Every node pool was provisioned successfully" empty "" 15 "Node pools whose last operation did not succeed." "get-aks-node-pools get-aks-activity-logs" az aks nodepool list --resource-group=${resource-group} --cluster-name=${cluster} --query=[?provisioningState!='Succeeded'].name --output=tsv
+      evidence "Upgrades that Azure offers" az aks get-upgrades --resource-group=${resource-group} --name=${cluster} --query=controlPlaneProfile.upgrades[].kubernetesVersion --output=tsv
+      endreport
+    ex: ["--resource-group rg-demo --cluster aks-demo", "--subscription Development --resource-group rg-demo --cluster aks-demo --output json"]
+    noauto_ex: true
+    deps: [az]
+    notes: ["Reads only: nothing in Azure is changed and no charges are created.", "Not signed in or no access shows as UNKNOWN, not as a failure (azure-login).", "For what happens INSIDE the cluster continue with diagnose-cluster after get-aks-credentials."]
+    rel: [get-aks-cluster-info, get-aks-node-pools, get-aks-activity-logs, get-aks-upgrade-versions, diagnose-cluster]
+
+  collect-support-bundle:
+    p: Collect the reports that someone helping you will ask for - cluster, namespace, errors, events - into one folder, with secrets masked.
+    a: ["output-dir=./output|path|Folder in which the bundle folder is created"]
+    op: read
+    fmt: text
+    b: |
+      set dir = ${output-dir}/support-bundle-${NS}-${STAMP}
+      if ok fn tk_path_exists ${dir}
+        fail 17 "The folder ${dir} already exists."
+      end
+      run mkdir -p ${dir}
+      note "Collecting into ${dir} (read-only; this can take a minute) ..."
+      trycall get-cluster-info --output text --output-file ${dir}/cluster-info.txt [--context=${CTX}]
+      trycall diagnose-cluster --output text --output-file ${dir}/diagnose-cluster.txt [--context=${CTX}]
+      trycall get-nodes --output text --output-file ${dir}/nodes.txt [--context=${CTX}]
+      trycall diagnose-namespace --namespace ${NS} --output text --output-file ${dir}/diagnose-namespace.txt [--context=${CTX}]
+      trycall get-pods --namespace ${NS} --output text --output-file ${dir}/pods.txt [--context=${CTX}]
+      trycall get-deployments --namespace ${NS} --output text --output-file ${dir}/deployments.txt [--context=${CTX}]
+      trycall get-services --namespace ${NS} --output text --output-file ${dir}/services.txt [--context=${CTX}]
+      trycall get-namespace-events --namespace ${NS} --output text --output-file ${dir}/events.txt [--context=${CTX}]
+      trycall get-namespace-errors --namespace ${NS} --output text --output-file ${dir}/errors.txt [--context=${CTX}]
+      trycall get-istio-status --output text --output-file ${dir}/istio-status.txt [--context=${CTX}]
+      trycall get-mtls-status --namespace ${NS} --output text --output-file ${dir}/mtls-status.txt [--context=${CTX}]
+      trycall get-secrets --namespace ${NS} --output text --output-file ${dir}/secret-names.txt [--context=${CTX}]
+      trycall list-helm-releases --all-namespaces --output text --output-file ${dir}/helm-releases.txt [--context=${CTX}]
+      note "Bundle written: ${dir}"
+      note "It holds reports only: no Secret values, no raw logs, no kubeconfig. It DOES name your namespaces, workloads, images and hosts - review it before you send it to anyone."
+      note "Add application logs yourself if asked: export-logs --namespace ${NS} (masks passwords and tokens)."
+    ex: ["--namespace demo", "--namespace demo --output-dir /tmp/support"]
+    noauto_ex: true
+    notes: ["A step that fails (a component that is not installed, a missing permission) is skipped; its file then holds the error message, which is useful information too.", "Nothing in the cluster is changed.", "Secret NAMES are listed (secret-names.txt), never values."]
+    rel: [diagnose-cluster, diagnose-namespace, export-logs, generate-full-platform-report, generate-error-report]
+
+families:
+  - rows:
+      - {what: storage, title: "storage problems of a namespace"}
+      - {what: pvc, title: "PersistentVolumeClaims of a namespace that stay unbound or cannot be mounted"}
+    tasks:
+      "diagnose-<<what>>":
+        p: "Diagnose <<title>> - claims, storage classes, provisioning events and pods that wait for volumes."
+        b: |
+          report "Storage diagnostic report"
+          field "Namespace" "${NS}"
+          stat "PersistentVolumeClaims" claims count kn get persistentvolumeclaims -o name
+          check "Every claim is Bound" empty "" 15 "Pending claims have no volume. WaitForFirstConsumer classes stay Pending until a pod uses the claim - that is normal. Otherwise: no matching StorageClass, no provisioner, or the cloud refused (quota, zone)." "get-storage-classes describe-persistent-volume-claim" tpl @pvc-unbound persistentvolumeclaims
+          evidence "StorageClasses (name: provisioner, binding mode, default)" ctpl '{{range .items}}{{.metadata.name}}: {{.provisioner}}, {{.volumeBindingMode}}{{with .metadata.annotations}}{{if eq (index . "storageclass.kubernetes.io/is-default-class") "true"}}, default{{end}}{{end}}{{"\n"}}{{end}}' storageclasses
+          check "The cluster has a default StorageClass" nonempty "" 8 "No StorageClass is marked default: claims without storageClassName are never provisioned." "get-storage-classes" ctpl '{{range .items}}{{with .metadata.annotations}}{{if eq (index . "storageclass.kubernetes.io/is-default-class") "true"}}x{{"\n"}}{{end}}{{end}}{{end}}' storageclasses
+          check "Every claim names a StorageClass that exists (or none)" empty "" 8 "Claims that ask for a class the cluster does not have. Classes are named differently per platform: 'standard' on Kind, 'hostpath' on Docker Desktop, 'managed-csi' on AKS." "get-storage-classes" tpl '{{range .items}}{{if ne .status.phase "Bound"}}{{with .spec.storageClassName}}{{.}}{{"\n"}}{{end}}{{end}}{{end}}' persistentvolumeclaims
+          wcheck "No pod waits for a volume" empty "" 20 "Pods that are scheduled but cannot start because a volume is not attached or mounted." "get-pod-events diagnose-pending-pod" last 8 grep '(FailedMount|FailedAttachVolume|FailedScheduling.*PersistentVolumeClaim|ProvisioningFailed)' tpl @warn-events events --sort-by=.lastTimestamp
+          wcheck "No claim is being resized or lost" empty "" 20 "Claims in an unusual state." "describe-persistent-volume-claim" tpl '{{range .items}}{{$n := .metadata.name}}{{if eq .status.phase "Lost"}}{{$n}}: Lost{{"\n"}}{{end}}{{range .status.conditions}}{{$n}}: {{.type}} {{.message}}{{"\n"}}{{end}}{{end}}' persistentvolumeclaims
+          endreport
+        ex: ["--namespace database", "--namespace monitoring --output json"]
+        noauto_ex: true
+        notes: ["The 'names a StorageClass that exists' line lists the class names that unbound claims ask for; compare them with the StorageClass list above it.", "A ReadWriteOnce volume can be attached to ONE node. A second pod on another node waits with 'Multi-Attach error' until the first is gone.", "Deleting a claim usually deletes the data (reclaim policy Delete). Never 'fix' storage by deleting claims."]
+        rel: [get-persistent-volume-claims, get-storage-classes, describe-persistent-volume-claim, get-unbound-volumes, diagnose-pending-pod]
+  - rows:
+      - {what: istio-gateway}
+      - {what: ingress-gateway}
+    tasks:
+      "diagnose-<<what>>":
+        p: "Diagnose the Istio ingress gateway - its pods and address, the Gateway objects, routes, backends and TLS Secrets."
+        nskey: ISTIO_GATEWAY_NAMESPACE
+        b: |
+          report "Istio gateway diagnostic report"
+          field "Gateway namespace" "${NS}"
+          field "Gateway pods are selected by" "${CFG.ISTIO_GATEWAY_SELECTOR}"
+          check "Gateway pods exist" nonempty "" 6 "No pod carries the gateway label in this namespace: the ingress gateway is not installed (or lives elsewhere - on AKS with the add-on: aks-istio-ingress)." "install-istio-gateway get-ingress-gateway-status" kn get pods --selector=${CFG.ISTIO_GATEWAY_SELECTOR} -o name
+          check "Every gateway pod is ready" empty "" 15 "The gateway cannot take traffic." "get-ingress-gateway-logs describe-pod" tpl @not-ready-pods pods --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+          show "Gateway Service (name type ports)" tpl '{{range .items}}{{.metadata.name}} {{.spec.type}} {{range .spec.ports}}{{.port}}{{with .nodePort}}:{{.}}{{end}} {{end}}{{end}}' services --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+          wcheck "The gateway has an external address" ok "" 20 "No load balancer address. On Kind and Docker Desktop that is expected: use the NodePort mapping (30080, 30443) or port-forward-ingress-gateway." "diagnose-loadbalancer port-forward-ingress-gateway" fn tk_gateway_address
+          check "Istio Gateway objects exist" nonempty "" 6 "No Gateway object: the gateway pods listen to nothing." "install-gateway-config create-istio-gateway" k get gateways.networking.istio.io --all-namespaces -o name
+          check "Every VirtualService names a Gateway that exists and serves its host" empty "" 8 "Routes that are attached to a missing Gateway, or to one that does not serve their host: such routes are silently ignored (HTTP 404)." "check-gateway-routes get-virtual-services" fn tk_route_gateway_problems
+          check "No host is claimed by two VirtualServices" empty "" 17 "Two routes for the same host on the same gateway: which one wins is not defined." "check-route-conflicts" fn tk_route_conflicts
+          check "Every route points at a Service with ready endpoints" empty "" 15 "Routes whose destination does not exist or has nobody ready (HTTP 503)." "check-gateway-backends diagnose-503" fn tk_route_backend_problems
+          evidence "TLS Secrets that Gateways refer to (gateway: credentialName)" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.servers}}{{with .tls}}{{with .credentialName}}{{$n}}: {{.}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' gateways.networking.istio.io --all-namespaces
+          evidence "TLS Secrets in the gateway namespace" tpl '{{range .items}}{{if eq .type "kubernetes.io/tls"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' secrets
+          endreport
+        ex: ["", "--output markdown"]
+        noauto_ex: true
+        notes: ["Compare the two TLS lists: a credentialName that is not among the Secrets of the gateway's namespace means HTTPS fails for that host (the Secret must be in the namespace of the gateway PODS).", "For a live test through the gateway: test-gateway-route and validate-tls-endpoint."]
+        rel: [get-ingress-gateway-status, check-gateway-listeners, check-gateway-routes, check-gateway-backends, test-gateway-route, diagnose-certificate]
+  - rows:
+      - code: "401"
+        title: "an HTTP 401 (Unauthorized) answer - the caller did not prove who it is"
+        intro: "A 401 from the mesh means: a token was required and was missing, expired, malformed, from another issuer, for another audience, or could not be verified."
+        body: |
+          evidence "Token rules that apply (RequestAuthentication: issuer, audiences)" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.jwtRules}}{{$n}}: {{.issuer}}{{with .audiences}}, audiences {{range .}}{{.}} {{end}}{{end}}{{"\n"}}{{end}}{{end}}' requestauthentications.security.istio.io --all-namespaces
+          check "Keycloak is ready (it issues the tokens and publishes the keys)" empty "" 15 "Keycloak is not ready: no new tokens, and the mesh cannot refresh the keys." "diagnose-keycloak" ctpl @sts-not-ready statefulsets --namespace=${CFG.KEYCLOAK_NAMESPACE} --selector=app.kubernetes.io/name=keycloak
+          wcheck "istiod may fetch the keys from Keycloak" nonempty "" 20 "No port-level mutual TLS exception in Keycloak's namespace: under STRICT, istiod cannot download the keys and refuses every token ('Jwks doesn't have key to match kid')." "allow-keycloak-jwks check-keycloak-jwks" ctpl '{{range .items}}{{if .spec.portLevelMtls}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' peerauthentications.security.istio.io --namespace=${CFG.KEYCLOAK_NAMESPACE}
+          evidence "Policies that demand a token (AuthorizationPolicy with requestPrincipals)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.rules}}{{range .from}}{{with .source.requestPrincipals}}{{$n}}: {{range .}}{{.}} {{end}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+        n1: diagnose-jwt
+        n2: get-access-token
+        n3: test-jwt-authentication
+        tip: "Decide who answered: a 401 with the header 'www-authenticate: Bearer' and a short text body such as 'Jwt is expired' comes from the sidecar; a JSON error body comes from the Spring application. Then check the token itself with diagnose-jwt."
+      - code: "403"
+        title: "an HTTP 403 (Forbidden) answer - the caller is known but not allowed"
+        intro: "A 403 with the body 'RBAC: access denied' comes from an Istio AuthorizationPolicy. A 403 with a JSON body comes from the application (a missing role)."
+        body: |
+          evidence "AuthorizationPolicies in the namespace (name: action, selector)" tpl '{{range .items}}{{.metadata.name}}: {{or .spec.action "ALLOW"}}{{with .spec.selector}} for {{range $k, $v := .matchLabels}}{{$k}}={{$v}} {{end}}{{end}}{{if not .spec.rules}} (no rules){{end}}{{"\n"}}{{end}}' authorizationpolicies.security.istio.io
+          wcheck "No 'allow nothing' policy is in force" empty "" 20 "An ALLOW policy without rules denies everything that no other ALLOW policy permits (the toolkit's default-deny). Every caller then needs its own ALLOW rule." "check-authorization-policies generate-authorization-report" tpl '{{range .items}}{{if and (not .spec.rules) (or (not .spec.action) (eq .spec.action "ALLOW"))}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+          evidence "DENY policies" tpl '{{range .items}}{{if eq .spec.action "DENY"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' authorizationpolicies.security.istio.io
+          show "Mutual TLS mode (rules on service accounts need mutual TLS to know the caller)" fn tk_mtls_effective ${NS}
+          wcheck "Every pod has a sidecar (a caller without one has no identity)" empty "" 20 "Callers without a sidecar are anonymous to the mesh: rules that name a service account or namespace never match them." "verify-sidecars" tpl @no-sidecar pods
+        n1: test-authorization-policy
+        n2: check-authorization-policies
+        n3: get-istio-proxy-logs
+        tip: "Find the deciding policy in the sidecar's log of the SERVER pod: get-istio-proxy-logs --search rbac_access_denied shows 'rbac_access_denied_matched_policy[NAME]' (or [none] when no ALLOW rule matched). For application 403s decode the token (decode-jwt) and compare its roles with what the application demands."
+      - code: "404"
+        title: "an HTTP 404 (Not Found) answer"
+        intro: "A 404 with the header 'server: istio-envoy' and an empty body comes from the gateway: no route matched the host and path. A 404 with a JSON body ('Not Found', a timestamp, a path) comes from the application."
+        body: |
+          evidence "Routes (VirtualService: hosts | gateways)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .spec.hosts}}{{.}} {{end}}| {{range .spec.gateways}}{{.}} {{end}}{{"\n"}}{{end}}' virtualservices.networking.istio.io --all-namespaces
+          check "Every route is attached to a Gateway that serves its host" empty "" 8 "These routes are ignored by the gateway, so their hosts answer 404." "check-gateway-routes install-gateway-config" fn tk_route_gateway_problems
+          check "No host is claimed twice" empty "" 17 "With two VirtualServices for one host, one of them may win and the other's paths answer 404." "check-route-conflicts" fn tk_route_conflicts
+          evidence "Hosts that the Gateways serve" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.servers}}{{$n}}: {{range .hosts}}{{.}} {{end}}port {{.port.number}}{{"\n"}}{{end}}{{end}}' gateways.networking.istio.io --all-namespaces
+        n1: test-gateway-route
+        n2: check-gateway-routes
+        n3: get-ingress-gateway-logs
+        tip: "Check the Host header first: a request to the gateway's IP address without the right host name matches no route. Use the name (hosts file) or curl --resolve. Paths are matched exactly as written: /api and /api/ differ, and a rewrite can change what the application receives."
+      - code: "502"
+        title: "an HTTP 502 (Bad Gateway) answer - the proxy reached the backend but got garbage or a broken connection"
+        intro: "A 502 means the connection to the application was made, but the answer was not valid HTTP or the connection broke mid-request."
+        body: |
+          evidence "Service ports (name: port -> targetPort, protocol hint)" tpl '{{range .items}}{{$s := .metadata.name}}{{range .spec.ports}}{{$s}}: {{.name}} {{.port}} -> {{.targetPort}}{{with .appProtocol}} ({{.}}){{end}}{{"\n"}}{{end}}{{end}}' services
+          wcheck "No container restarted recently" empty "" 20 "Requests in flight when a container dies end as 502 or 503." "diagnose-crashloop diagnose-oom" tpl @restarts pods
+          wcheck "No container was killed for memory" empty "" 20 "A JVM that is killed mid-request produces 502s." "diagnose-oom" tpl @oom pods
+          evidence "DestinationRules that change how the proxy talks to backends (name: host, tls mode)" tpl '{{range .items}}{{$n := .metadata.name}}{{$h := .spec.host}}{{with .spec.trafficPolicy}}{{with .tls}}{{$n}}: {{$h}}, {{.mode}}{{"\n"}}{{end}}{{end}}{{end}}' destinationrules.networking.istio.io
+        n1: get-istio-proxy-logs
+        n2: diagnose-service
+        n3: get-pod-logs
+        tip: "Usual causes: a port named http- that actually speaks HTTPS or gRPC (or the other way round) - the proxy then cannot parse the answer; the application closing idle connections sooner than the proxy expects; a pod dying mid-request. In the sidecar log look at the response flags: UPE (upstream protocol error), UC (upstream connection terminated)."
+      - code: "503"
+        title: "an HTTP 503 (Service Unavailable) answer - no healthy backend could be reached"
+        intro: "A 503 from the mesh means the proxy had nobody to send the request to, or the connection to the backend failed."
+        body: |
+          check "Every Deployment in the namespace has ready replicas" empty "" 15 "No ready pod - the most common reason for a 503." "diagnose-deployment diagnose-probe-failure" tpl @deploy-not-ready deployments
+          check "Every route points at a Service with ready endpoints" empty "" 15 "Routes to a Service that does not exist, or whose pods are not ready." "check-gateway-backends diagnose-service" fn tk_route_backend_problems
+          check "No DestinationRule conflicts with mutual TLS" empty "" 8 "A DestinationRule tells clients to use plain text or one-way TLS while the server requires mutual TLS: the connection is reset and the client's proxy answers 503." "diagnose-mtls get-destination-rule-tls" tpl '{{range .items}}{{$n := .metadata.name}}{{$h := .spec.host}}{{with .spec.trafficPolicy}}{{with .tls}}{{if or (eq .mode "DISABLE") (eq .mode "SIMPLE")}}{{$n}}: host {{$h}}, mode {{.mode}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' destinationrules.networking.istio.io
+          evidence "DestinationRule subsets (rule: host, subset -> labels). A subset without matching pods answers 503." tpl '{{range .items}}{{$n := .metadata.name}}{{$h := .spec.host}}{{range .spec.subsets}}{{$n}}: {{$h}}, {{.name}} -> {{range $k, $v := .labels}}{{$k}}={{$v}} {{end}}{{"\n"}}{{end}}{{end}}' destinationrules.networking.istio.io
+          evidence "Circuit breakers (rule: host, max connections, pending requests, ejection after errors)" tpl '{{range .items}}{{$n := .metadata.name}}{{$h := .spec.host}}{{with .spec.trafficPolicy}}{{if or .connectionPool .outlierDetection}}{{$n}}: {{$h}}{{with .connectionPool}}{{with .tcp}}, maxConnections {{.maxConnections}}{{end}}{{with .http}}, http1MaxPendingRequests {{.http1MaxPendingRequests}}{{end}}{{end}}{{with .outlierDetection}}, eject after {{.consecutive5xxErrors}} errors{{end}}{{"\n"}}{{end}}{{end}}{{end}}' destinationrules.networking.istio.io
+          show "Mutual TLS mode" fn tk_mtls_effective ${NS}
+          wcheck "Every pod has a sidecar" empty "" 20 "Under STRICT mutual TLS a pod without a sidecar cannot be called from the mesh." "verify-sidecars" tpl @no-sidecar pods
+        n1: get-istio-proxy-logs
+        n2: diagnose-service
+        n3: diagnose-mtls
+        tip: "The sidecar log's response flags name the reason: UH no healthy upstream (no ready pod, or a subset without pods); UF upstream connection failure (wrong port, mutual TLS mismatch); UO overflow (a circuit breaker limit); NR no route. get-istio-proxy-logs --search ' 503 ' on the CALLING pod or the gateway shows them."
+      - code: "504"
+        title: "an HTTP 504 (Gateway Timeout) answer - the backend did not answer in time"
+        intro: "A 504 means a proxy waited for the application's answer and gave up."
+        body: |
+          evidence "Timeouts and retries on routes (VirtualService: timeout, retries)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.http}}{{$n}}: timeout {{with .timeout}}{{.}}{{else}}none (Istio waits without limit){{end}}{{with .retries}}, {{.attempts}} attempts, {{.perTryTimeout}} per try{{end}}{{"\n"}}{{end}}{{end}}' virtualservices.networking.istio.io
+          wcheck "No autoscaler is at its maximum" empty "" 20 "The workload cannot get more replicas: requests queue up and time out." "diagnose-hpa update-scaled-object" tpl '{{range .items}}{{if eq .status.currentReplicas .spec.maxReplicas}}{{.metadata.name}}: {{.status.currentReplicas}} of {{.spec.maxReplicas}}{{"\n"}}{{end}}{{end}}' horizontalpodautoscalers
+          wcheck "No pod waits for a node" empty "" 20 "More replicas were requested but cannot start." "diagnose-pending-pod" tpl @unscheduled pods
+          evidence "CPU limits (pod/container: request, limit). A low CPU limit throttles a busy JVM." tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.containers}}{{$n}}/{{.name}}: {{with .resources.requests}}{{with .cpu}}{{.}}{{end}}{{end}}, {{with .resources.limits}}{{with .cpu}}{{.}}{{else}}no limit{{end}}{{else}}no limit{{end}}{{"\n"}}{{end}}{{end}}' pods
+          wcheck "No container restarted recently" empty "" 20 "A restarting pod answers slowly or not at all while it starts." "diagnose-crashloop" tpl @restarts pods
+        n1: configure-request-timeout
+        n2: get-pod-resource-usage
+        n3: query-prometheus
+        tip: "Find WHO gave up: the sidecar log flag UT means the upstream request timed out at that proxy. Then look where the time goes - latency per service in the 'Istio mesh' dashboard, or a trace (check-distributed-tracing). A chain of services needs the OUTER timeout to be the longest."
+    tasks:
+      "diagnose-<<code>>":
+        p: "Diagnose <<title>>."
+        b: |
+          report "HTTP <<code>> diagnostic report"
+          field "Namespace" "${NS}"
+          infoline "<<intro>>"
+          <<body>>
+          infoline "Next: <<tip>>"
+          endreport
+        ex: ["--namespace demo", "--namespace demo --output markdown"]
+        noauto_ex: true
+        x: "An HTTP status code is the short note a receptionist hands back. This script reads the building's rules to find out who wrote the note and why."
+        notes: ["<<intro>>", "<<tip>>", "The script reads configuration and state; it sends no request. To reproduce the answer use test-gateway-route or check-http-endpoint."]
+        rel: ["<<n1>>", "<<n2>>", "<<n3>>", diagnose-network, diagnose-service, diagnose-istio-gateway]

@@ -1,0 +1,662 @@
+category: 33-autoscaling
+title: Autoscaling and load tests
+concept: scaling
+doc: docs/26-KEDA-Autoscaling.md
+about: |
+  Work with HorizontalPodAutoscalers, the metrics they need, and controlled
+  load to watch scaling happen.
+
+  Load tests in this toolkit are deliberately tame. Every one of them is:
+    - off by default and started only by you, after a confirmation;
+    - rate-limited (at most 50 requests per second per generator);
+    - time-limited (at most 15 minutes; Kubernetes ends the Job by itself);
+    - aimed at demonstration Services only (label
+      app.kubernetes.io/part-of=k8s-platform-toolkit) unless you insist;
+    - easy to stop (Ctrl+C, or stop-load-test);
+    - small enough for a laptop.
+  They show scaling; they do not measure performance.
+
+  What to expect: an HPA reacts within 15 to 30 seconds to more load and
+  scales down only after a quiet period (five minutes by default; shorter in
+  the toolkit's rules). KEDA wakes a workload from zero within one polling
+  interval, plus the time the pod needs to start.
+docs:
+  - https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+  - https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/
+  - https://keda.sh/docs/latest/concepts/scaling-deployments/
+
+x-args:
+  hpa: &hpa "name+|k8sname|Name of the HorizontalPodAutoscaler"
+  dep: &dep "deployment+|k8sname|Deployment to look at"
+  wait: &wait "wait=180|posint|Seconds to wait for the expected replica count"
+  n:
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+    safe: &safe "Safety limits are fixed in the script: at most 50 requests per second, 900 seconds and 20000 requests per generator."
+
+tpl:
+  queue-worker: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/name: %{name}
+        app.kubernetes.io/component: queue-worker
+        app.kubernetes.io/part-of: k8s-platform-toolkit
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: %{name}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: %{name}
+            app.kubernetes.io/component: queue-worker
+            app.kubernetes.io/part-of: k8s-platform-toolkit
+        spec:
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 5
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 101
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: worker
+              image: %{image}
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  api="$RABBITMQ_API/api/queues/%2F/$QUEUE"
+                  call() { curl --silent --show-error --fail --max-time 20 --config /run/rabbitmq/curl-config --header 'content-type: application/json' "$@"; }
+                  echo "worker started for queue $QUEUE"
+                  until call --request PUT --data '{"auto_delete":false,"durable":true,"arguments":{}}' --output /dev/null "$api"; do
+                    echo "RabbitMQ is not ready yet; trying again in 5 seconds"; sleep 5
+                  done
+                  while true; do
+                    if body="$(call --request POST --data '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto"}' "$api/get")"; then
+                      case "$body" in
+                        *payload*) echo "took one message; working for $WORK_SECONDS second(s)"; sleep "$WORK_SECONDS" ;;
+                        *) sleep 2 ;;
+                      esac
+                    else
+                      echo "no answer from RabbitMQ; trying again in 5 seconds"; sleep 5
+                    fi
+                  done
+              env:
+                - {name: QUEUE, value: %{queue|q}}
+                - {name: WORK_SECONDS, value: %{work-seconds|q}}
+                - {name: RABBITMQ_API, value: %{api|q}}
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+                limits: {memory: 64Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - {name: rabbitmq, mountPath: /run/rabbitmq, readOnly: true}
+          volumes:
+            - name: rabbitmq
+              secret:
+                secretName: rabbitmq-connection
+                items:
+                  - {key: curl-config, path: curl-config}
+  hpa: |
+    apiVersion: autoscaling/v2
+    kind: HorizontalPodAutoscaler
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      scaleTargetRef:
+        apiVersion: apps/v1
+        kind: Deployment
+        name: %{deployment}
+      minReplicas: %{min-replicas|int}
+      maxReplicas: %{max-replicas|int}
+      metrics:
+        - type: Resource #?cpu-percent
+          resource: #?cpu-percent
+            name: cpu #?cpu-percent
+            target: {type: Utilization, averageUtilization: %{cpu-percent|int}} #?cpu-percent
+        - type: Resource #?memory-percent
+          resource: #?memory-percent
+            name: memory #?memory-percent
+            target: {type: Utilization, averageUtilization: %{memory-percent|int}} #?memory-percent
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: %{scale-down-window|int}
+  hpa-patch: |
+    {"spec": {"minReplicas": %{min-replicas|int}, "maxReplicas": %{max-replicas|int}}}
+  load-job: |
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        tk.toolkit/load-test: "true"
+    spec:
+      parallelism: %{concurrency|int}
+      completions: %{concurrency|int}
+      backoffLimit: 0
+      activeDeadlineSeconds: %{deadline|int}
+      ttlSecondsAfterFinished: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: tk-load-test
+            tk.toolkit/load-test: "true"
+            sidecar.istio.io/inject: "false" #?no-sidecar
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          terminationGracePeriodSeconds: 2
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 100
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: load
+              image: %{image}
+              imagePullPolicy: IfNotPresent
+              command:
+                - sh
+                - -c
+                - 'n=0; end=$(($(date +%s)+$3)); while [ $n -lt $2 ] && [ $(date +%s) -lt $end ]; do j=0; while [ $j -lt $4 ] && [ $n -lt $2 ]; do curl -s -o /dev/null -m 5 $1; n=$((n+1)); j=$((j+1)); done; sleep 1; done; echo sent=$n'
+                - tk
+                - %{url|q}
+                - %{requests|q}
+                - %{duration|q}
+                - %{rate|q}
+              resources:
+                requests: {cpu: 20m, memory: 16Mi}
+                limits: {cpu: 200m, memory: 64Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+
+tasks:
+  install-metrics-server:
+    p: Install Metrics Server, the source of CPU and memory numbers for 'kubectl top' and for CPU or memory based autoscaling.
+    op: change
+    admin: yes
+    traits: [kube, nons, change, timeout]
+    b: |
+      if ok k get apiservice v1beta1.metrics.k8s.io -o name
+        let? owner = ctpl '{{with .spec.service}}{{.namespace}}/{{.name}}{{end}}' apiservice v1beta1.metrics.k8s.io
+        if owner != kube-system/metrics-server
+          fail 17 "The metrics API is already served by ${owner}. Not installing a second provider."
+        end
+        let? rel = h status ${VER.metrics_server.release} --namespace=kube-system --output=json
+        if !rel
+          fail 17 "A metrics-server already exists in kube-system but was not installed by this toolkit (AKS, Docker Desktop add-ons and others ship their own). Nothing to do."
+        end
+      end
+      helm-component metrics_server
+    ex: ["--dry-run", "--profile kind"]
+    noauto_ex: true
+    notes: ["AKS and most managed clusters already include Metrics Server: the script then stops with exit code 17 and changes nothing.", "On Kind and Docker Desktop the kubelet certificates cannot be verified, so config/values/metrics_server.kind.yaml adds --kubelet-insecure-tls FOR LOCAL CLUSTERS ONLY.", "Installed into kube-system, where the chart expects to run."]
+    rel: [check-metrics-api, get-resource-metrics, create-hpa, check-metrics-server]
+
+  check-metrics-api:
+    p: Check the metrics APIs that autoscalers read - resource metrics (CPU, memory), custom metrics and external metrics.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Metrics API check"
+      field "Namespace for the pod test" "${NS}"
+      check "Resource metrics API (metrics.k8s.io) is registered" ok "" 6 "No resource metrics API: 'kubectl top' and CPU or memory autoscaling cannot work." "install-metrics-server" k get apiservice v1beta1.metrics.k8s.io -o name
+      check "Resource metrics API is Available" eq True 15 "Registered, but its backend does not answer." "get-pod-logs check-metrics-server" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}{{.status}}{{end}}{{end}}' apiservice v1beta1.metrics.k8s.io
+      check "Node metrics can be read" ok "" 15 "No node metrics. Right after installation this takes about a minute." "install-metrics-server" k top nodes
+      wcheck "Pod metrics can be read in the namespace" ok "" 15 "No pod metrics in this namespace (no running pods, or they are younger than a minute)." "get-pods" kn top pods
+      wcheck "External metrics API (external.metrics.k8s.io) is Available - served by KEDA" eq True 6 "No external metrics API: ScaledObjects with queue, Prometheus or cron triggers cannot drive an HPA." "get-keda-status install-keda" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}{{.status}}{{end}}{{end}}' apiservice v1beta1.external.metrics.k8s.io
+      show "Custom metrics API (custom.metrics.k8s.io)" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}Available={{.status}}{{end}}{{end}}' apiservice v1beta1.custom.metrics.k8s.io
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    x: "An autoscaler is only as good as its gauges. Three gauges exist: resource metrics (how busy are the pods - Metrics Server), external metrics (how long is the queue - KEDA) and custom metrics (anything else - an adapter). This script checks which gauges are connected."
+    notes: ["The custom metrics API is optional and usually absent; KEDA covers the same need through external metrics."]
+    rel: [install-metrics-server, check-metrics-server, get-resource-metrics, get-keda-status]
+
+  get-resource-metrics:
+    p: Show the current CPU and memory use of the pods in a namespace (optionally per container).
+    a: ["containers!|Show each container separately", "sort-by|enum:cpu,memory|Sort by this column"]
+    fmt: text
+    b: |
+      kn top pods ?containers:--containers [--sort-by=${sort-by}]
+    ex: ["--namespace demo", "--namespace demo --containers --sort-by cpu"]
+    noauto_ex: true
+    notes: ["CPU is in millicores (1000m = one core), memory in mebibytes. The numbers are averages over the last 15 to 60 seconds.", "An HPA with a CPU target compares this use with the pod's CPU REQUEST, not with its limit: no request, no percentage."]
+    rel: [check-metrics-api, get-pod-resource-usage, get-hpa, check-scaling-target]
+
+  get-hpa:
+    p: List HorizontalPodAutoscalers with target, current and desired replicas, limits and who made them.
+    list: horizontalpodautoscalers
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, TARGET: '={{.spec.scaleTargetRef.kind}}/{{.spec.scaleTargetRef.name}}', CURRENT: .status.currentReplicas, DESIRED: .status.desiredReplicas, MIN: .spec.minReplicas, MAX: .spec.maxReplicas, MADE-BY: '={{with .metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}KEDA ({{.}}){{end}}{{end}}', LAST-SCALE: .status.lastScaleTime}
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    x: "A HorizontalPodAutoscaler (HPA) is a thermostat for pods: it compares a measurement with a target and adds or removes replicas to bring them together."
+    notes: ["HPAs named keda-hpa-NAME belong to a KEDA ScaledObject: change the ScaledObject, never the HPA.", "CURRENT below MIN, or an empty DESIRED, usually means the HPA cannot read its metric: describe-hpa shows the reason."]
+    rel: [describe-hpa, create-hpa, get-scaled-objects, get-autoscaling-events, watch-hpa]
+
+  describe-hpa:
+    p: Show one HorizontalPodAutoscaler in detail - metrics with current and target values, conditions and events.
+    a: [*hpa]
+    fmt: text
+    b: |
+      kn describe horizontalpodautoscaler ${name}
+    ex: ["--namespace demo --name grocery-api"]
+    noauto_ex: true
+    notes: ["Read the Conditions: AbleToScale (may it change the replicas), ScalingActive (can it read its metrics), ScalingLimited (is it stuck at min or max).", "'<unknown>' as current value: the metric cannot be read - missing CPU requests, Metrics Server down, or a KEDA trigger that fails."]
+    rel: [get-hpa, check-scaling-target, check-metrics-api, check-keda-scaler]
+
+  create-hpa:
+    p: Create or update a HorizontalPodAutoscaler that scales a Deployment on CPU and/or memory use.
+    a: [*hpa, "deployment|k8sname|Deployment to scale (default: the same as --name)", "min-replicas=1|posint|Fewest replicas", "max-replicas=5|posint|Most replicas", "cpu-percent|posint|Target CPU use in percent of the CPU request", "memory-percent|posint|Target memory use in percent of the memory request", "scale-down-window=120|int|Seconds of lower load before scaling down", "force!|Create it although a KEDA ScaledObject already scales the Deployment"]
+    op: change
+    b: |
+      default deployment = ${name}
+      if !cpu-percent and !memory-percent
+        set cpu-percent = 70
+      end
+      if !ok kn get deployment ${deployment} -o name
+        fail 6 "Deployment ${deployment} was not found in namespace ${NS}."
+      end
+      let? so = tpl '{{range .items}}{{if eq .spec.scaleTargetRef.name "${deployment}"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' scaledobjects.keda.sh
+      if so
+        if !force
+          fail 17 "Deployment ${deployment} is already scaled by the KEDA ScaledObject '${so}'. Two autoscalers on one workload fight each other. Change the ScaledObject instead, or pass --force."
+        end
+        warn "ScaledObject '${so}' also scales ${deployment}. Expect the replica count to jump."
+      end
+      let? req = tpl '{{range .spec.template.spec.containers}}{{with .resources.requests}}{{with .cpu}}cpu {{end}}{{with .memory}}memory {{end}}{{end}}{{end}}' deployment ${deployment}
+      if !req
+        warn "The containers of ${deployment} have no resource requests. A percentage target needs a request to compare with; the HPA will show '<unknown>' until you set one (see check-deployment-resources)."
+      end
+      apply @hpa
+    ex: ["--namespace demo --name grocery-api --cpu-percent 70 --min-replicas 1 --max-replicas 5 --dry-run", "--namespace demo --name grocery-api --cpu-percent 70 --memory-percent 80 --max-replicas 8"]
+    noauto_ex: true
+    notes:
+      - "The target is a percentage of the REQUEST: with a CPU request of 200m and --cpu-percent 70 the HPA aims for 140m per pod on average."
+      - "Needs the resource metrics API (check-metrics-api). CPU and memory can never scale to zero; for that use KEDA with a queue, Prometheus or cron trigger."
+      - "Memory is a poor scaling signal for Java: the heap seldom shrinks, so the HPA scales up and never down. Prefer CPU or request rate."
+      - "Remove a fixed replica count from your Helm values (replicaCount: null), or every 'helm upgrade' resets the number the HPA chose."
+      - *own
+    rel: [get-hpa, describe-hpa, check-scaling-target, create-scaled-object, delete-hpa]
+
+  update-hpa:
+    p: Change the replica limits of a HorizontalPodAutoscaler.
+    a: [*hpa, "min-replicas+|posint|Fewest replicas", "max-replicas+|posint|Most replicas"]
+    op: change
+    b: |
+      let? keda = tpl '{{with .metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}{{.}}{{end}}{{end}}' horizontalpodautoscaler ${name}
+      if keda
+        fail 17 "HPA ${name} belongs to the KEDA ScaledObject '${keda}'. KEDA overwrites changes to it: use update-scaled-object --name ${keda}."
+      end
+      render-to ${TMP}/hpa-patch.json @hpa-patch
+      mutate "Set HPA ${name} to ${min-replicas}-${max-replicas} replicas" patch horizontalpodautoscaler ${name} --type=merge --patch-file=${TMP}/hpa-patch.json
+    ex: ["--namespace demo --name grocery-api --min-replicas 2 --max-replicas 10 --dry-run", "--namespace demo --name grocery-api --min-replicas 2 --max-replicas 10"]
+    noauto_ex: true
+    rel: [get-hpa, describe-hpa, update-scaled-object]
+
+  delete-hpa:
+    p: Delete a HorizontalPodAutoscaler (the workload keeps the replica count it has at that moment).
+    a: [*hpa]
+    op: destroy
+    b: |
+      let? keda = tpl '{{with .metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}{{.}}{{end}}{{end}}' horizontalpodautoscaler ${name}
+      if keda
+        fail 17 "HPA ${name} belongs to the KEDA ScaledObject '${keda}'. KEDA would create it again: delete the ScaledObject instead (delete-scaled-object --name ${keda})."
+      end
+      destroy "Delete HPA ${name}" delete horizontalpodautoscaler ${name}
+    ex: ["--namespace demo --name grocery-api --dry-run", "--namespace demo --name grocery-api --yes"]
+    noauto_ex: true
+    rel: [get-hpa, scale-deployment, delete-scaled-object]
+
+  watch-hpa:
+    p: Refresh the list of HorizontalPodAutoscalers every few seconds until Ctrl+C or the time limit.
+    list: horizontalpodautoscalers
+    pre: set watch = true
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, TARGET: .spec.scaleTargetRef.name, CURRENT: .status.currentReplicas, DESIRED: .status.desiredReplicas, MIN: .spec.minReplicas, MAX: .spec.maxReplicas, LAST-SCALE: .status.lastScaleTime}
+    fmt: table,text
+    ex: ["--namespace demo --interval 5 --timeout 10m"]
+    noauto_ex: true
+    notes: ["The watch stops by itself after --timeout, so it can never run forever."]
+    rel: [get-hpa, watch-replica-count, watch-keda-scaling, generate-http-traffic]
+
+  watch-replica-count:
+    p: Refresh the replica counts of the Deployments in a namespace until Ctrl+C or the time limit.
+    list: deployments
+    pre: set watch = true
+    cols: {NAME: .metadata.name, WANTED: .spec.replicas, READY: '={{or .status.readyReplicas 0}}', AVAILABLE: '={{or .status.availableReplicas 0}}', UPDATED: '={{or .status.updatedReplicas 0}}'}
+    fmt: table,text
+    ex: ["--namespace demo --interval 5 --timeout 10m", "--namespace demo --selector app.kubernetes.io/name=java-api-server --interval 2"]
+    noauto_ex: true
+    notes: ["WANTED is what the autoscaler (or you) asked for; READY is how many pods can take traffic. READY lags behind while new pods start - for Java that can be half a minute.", "WANTED rising while READY stays: pods are Pending (no room on the nodes) or failing to start - get-pods shows which."]
+    rel: [watch-hpa, watch-keda-scaling, verify-scale-up, get-deployment-status]
+
+  get-autoscaling-events:
+    p: List the events about scaling - decisions of HPAs and KEDA, and replica changes of Deployments.
+    list: events
+    sel: "--sort-by=.lastTimestamp"
+    where: 'or (eq .involvedObject.kind "HorizontalPodAutoscaler") (eq .involvedObject.kind "ScaledObject") (eq .involvedObject.kind "ScaledJob") (eq .reason "ScalingReplicaSet")'
+    cols: {LAST-SEEN: .lastTimestamp, TYPE: .type, KIND: .involvedObject.kind, NAME: .involvedObject.name, REASON: .reason, MESSAGE: .message}
+    selector: false
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: ["Typical reasons: SuccessfulRescale (an HPA changed the size, with the cause), ScalingReplicaSet (a Deployment followed), KEDAScaleTargetActivated / KEDAScaleTargetDeactivated (KEDA woke a workload or put it to sleep), FailedGetResourceMetric / FailedGetExternalMetric (a metric cannot be read).", "Events are kept for about an hour."]
+    rel: [get-hpa, get-scaled-objects, describe-hpa, get-namespace-events]
+
+  check-scaling-target:
+    p: Check that a Deployment is fit to be autoscaled - requests set, healthy, and ruled by exactly one autoscaler.
+    a: [*dep]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Scaling target check"
+      field "Deployment" "${deployment}"
+      check "The Deployment exists" ok "" 6 "Not found in this namespace." "get-deployments" kn get deployment ${deployment} -o name
+      check "Every container has a CPU request" empty "" 8 "Containers without a CPU request. A CPU percentage target is a share of the request; without one the autoscaler shows '<unknown>'." "check-deployment-resources" tpl '{{range .spec.template.spec.containers}}{{$c := .name}}{{$has := false}}{{with .resources.requests}}{{with .cpu}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{$c}}{{"\n"}}{{end}}{{end}}' deployment ${deployment}
+      wcheck "Every container has a readiness probe" empty "" 20 "Containers without a readiness probe get traffic the moment they start. New replicas then answer with errors while the application is still starting." "check-deployment-readiness" tpl '{{range .spec.template.spec.containers}}{{if not .readinessProbe}}{{.name}}{{"\n"}}{{end}}{{end}}' deployment ${deployment}
+      check "All wanted replicas are ready" empty "" 15 "The Deployment is not fully ready; scale a healthy workload." "get-deployment-status" tpl '{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}ready {{or .status.readyReplicas 0}} of {{.spec.replicas}}{{end}}' deployment ${deployment}
+      show "HPAs that target it" tpl '{{range .items}}{{if eq .spec.scaleTargetRef.name "${deployment}"}}{{.metadata.name}} {{end}}{{end}}' horizontalpodautoscalers
+      check "At most one HPA targets it" lines-le 1 17 "More than one HPA scales this Deployment. They overrule each other." "get-hpa delete-hpa" tpl '{{range .items}}{{if eq .spec.scaleTargetRef.name "${deployment}"}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' horizontalpodautoscalers
+      if ok k get customresourcedefinition scaledobjects.keda.sh -o name
+        show "ScaledObjects that target it" tpl '{{range .items}}{{if eq .spec.scaleTargetRef.name "${deployment}"}}{{.metadata.name}} {{end}}{{end}}' scaledobjects.keda.sh
+        check "No separate HPA competes with a ScaledObject" empty "" 17 "A separate HPA and a KEDA ScaledObject both scale this Deployment. Keep one of them." "delete-hpa check-keda-scaler" tpl '{{range $h := .items}}{{if and (eq $h.kind "HorizontalPodAutoscaler") (eq $h.spec.scaleTargetRef.name "${deployment}")}}{{$keda := ""}}{{with $h.metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}{{$keda = .}}{{end}}{{end}}{{if not $keda}}{{range $s := $.items}}{{if and (eq $s.kind "ScaledObject") (eq $s.spec.scaleTargetRef.name "${deployment}")}}HPA {{$h.metadata.name}} and ScaledObject {{$s.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}{{end}}' horizontalpodautoscalers,scaledobjects.keda.sh
+      else
+        skip "No separate HPA competes with a ScaledObject" "KEDA is not installed in this cluster, so no ScaledObject can exist."
+      end
+      wcheck "The namespace has a PodDisruptionBudget" nonempty "" 20 "No PodDisruptionBudget exists in this namespace. Node maintenance may then take all replicas of a workload at once." "get-pod-disruption-budgets" kn get poddisruptionbudgets -o name
+      endreport
+    ex: ["--namespace demo --deployment grocery-api", "--namespace demo --deployment java-api-server --output json"]
+    noauto_ex: true
+    notes: ["A ScaledObject's own HPA (keda-hpa-NAME) is not a competitor: KEDA made it and controls it.", "A CPU percentage is a share of the CPU REQUEST. Set requests in your Helm values (resources.requests) before you add an autoscaler."]
+    rel: [create-hpa, create-scaled-object, check-keda-scaler, check-deployment-resources, describe-hpa]
+
+  generate-http-traffic:
+    p: Send a bounded, rate-limited stream of HTTP requests to a demonstration Service from a test pod, in the foreground.
+    a:
+      - "service+|k8sname|Service to send requests to"
+      - "port=8080|port|Service port"
+      - "path=/|path-abs|Path to request"
+      - "requests=200|posint|Most requests to send (limit 20000)"
+      - "rate=5|posint|Requests per second, at most (limit 50)"
+      - "duration=60|posint|Stop after this many seconds (limit 900)"
+      - "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod that sends the requests (deploy-curl-test-pod; use deploy-mesh-test-pod when the target requires mutual TLS)"
+      - "allow-any-target!|Allow a Service that is not labelled as part of the demonstration"
+    op: change
+    fmt: text
+    dryrun: false
+    b: |
+      limit ${rate} --rate 50 1
+      limit ${duration} --duration 900 1
+      limit ${requests} --requests 20000 1
+      let? part = tpl '{{with .metadata.labels}}{{with index . "app.kubernetes.io/part-of"}}{{.}}{{end}}{{end}}' service ${service}
+      if part != k8s-platform-toolkit
+        if !allow-any-target
+          fail 16 "Service ${service} is not marked as a demonstration service (label app.kubernetes.io/part-of=k8s-platform-toolkit). Load tests only target demonstration services; pass --allow-any-target if this one is yours to test."
+        end
+        warn "Sending load to ${service}, which is not a demonstration service. Make sure you are allowed to."
+      end
+      confirm "Send up to ${requests} requests at no more than ${rate} per second, for at most ${duration} seconds, to http://${service}.${NS}:${port}${path}."
+      note "Sending (this script waits until the generator is done). Stop it at once from another terminal: stop-load-test --namespace ${NS}"
+      note "Watch the effect: watch-replica-count --namespace ${NS}"
+      print fn tk_pod_load ${NS} ${from-pod} http://${service}.${NS}.svc.${DOMAIN}:${port}${path} ${requests} ${duration} ${rate}
+    traits: [kube, ns, confirm]
+    ex: ["--namespace demo --service java-api-server --path /api/hello --requests 200 --rate 5 --duration 60 --yes", "--namespace demo --service java-api-server --path /api/hello --requests 2000 --rate 30 --duration 120 --from-pod tk-mesh-test --yes"]
+    noauto_ex: true
+    x: "This is a controlled crowd: a known number of visitors, arriving no faster than a set pace, for a set time. Enough to make the shift manager call more cashiers, never enough to break the store."
+    notes:
+      - *safe
+      - "The requests come from the test pod inside the cluster, one after another: slow answers lower the real rate, which keeps the load gentle by design."
+      - "Ctrl+C ends this script, but the loop inside the test pod runs on until its own limits. To end it at once run stop-load-test: it leaves a marker file in the pod that the loop checks every second."
+      - "Only the count is printed at the end (sent=N); answers are discarded. This demonstrates scaling, it does not measure performance."
+      - "For a run that continues without your terminal, and with several generators, use start-load-test."
+    rel: [start-load-test, watch-replica-count, verify-scale-up, deploy-curl-test-pod, deploy-mesh-test-pod]
+
+  start-load-test:
+    p: Start a bounded, rate-limited load test as a Kubernetes Job that ends by itself.
+    a:
+      - "service+|k8sname|Service to send requests to"
+      - "port=8080|port|Service port"
+      - "path=/|path-abs|Path to request"
+      - "requests=1000|posint|Most requests per generator (limit 20000)"
+      - "rate=10|posint|Requests per second per generator, at most (limit 50)"
+      - "duration=120|posint|Stop after this many seconds (limit 900)"
+      - "concurrency=1|posint|Number of generators (limit 5)"
+      - "name=tk-load-test|k8sname|Name of the Job"
+      - "no-sidecar!|Run the generators outside the service mesh (plain text; refused by STRICT workloads)"
+      - "allow-any-target!|Allow a Service that is not labelled as part of the demonstration"
+    op: change
+    b: |
+      limit ${rate} --rate 50 1
+      limit ${duration} --duration 900 1
+      limit ${requests} --requests 20000 1
+      limit ${concurrency} --concurrency 5 1
+      let? part = tpl '{{with .metadata.labels}}{{with index . "app.kubernetes.io/part-of"}}{{.}}{{end}}{{end}}' service ${service}
+      if part != k8s-platform-toolkit
+        if !allow-any-target
+          fail 16 "Service ${service} is not marked as a demonstration service (label app.kubernetes.io/part-of=k8s-platform-toolkit). Pass --allow-any-target if this one is yours to test."
+        end
+        warn "Sending load to ${service}, which is not a demonstration service. Make sure you are allowed to."
+      end
+      if ok kn get job ${name} -o name
+        fail 17 "A load test named ${name} already exists in namespace ${NS}. Stop it first: stop-load-test --namespace ${NS}"
+      end
+      set image = ${CFG.TEST_IMAGE_CURL}
+      if !image
+        set image = ${VER.images.curl}
+      end
+      set url = http://${service}.${NS}.svc.${DOMAIN}:${port}${path}
+      set deadline = ${duration}
+      sh: OPT_DEADLINE=$((OPT_DURATION + 30))
+      ps: $global:TkOpt['deadline'] = [string]([int]$global:TkOpt['duration'] + 30)
+      confirm "Start ${concurrency} generator(s), each sending up to ${requests} requests at no more than ${rate} per second for at most ${duration} seconds, to ${url}."
+      apply @load-job
+      if !dry-run
+        note "Started. It ends by itself after ${duration} seconds. Stop it sooner: stop-load-test --namespace ${NS}"
+        note "Watch: watch-replica-count --namespace ${NS}   |   Result: get-job-logs --namespace ${NS} --job ${name}"
+      end
+    traits: [kube, ns, change, confirm]
+    ex: ["--namespace demo --service java-api-server --path /api/hello --dry-run", "--namespace demo --service java-api-server --path /api/hello --rate 20 --duration 180 --concurrency 2 --yes"]
+    noauto_ex: true
+    notes:
+      - *safe
+      - "At most 5 generators: the hard ceiling is 250 requests per second in total."
+      - "Kubernetes itself ends the Job after the duration plus 30 seconds (activeDeadlineSeconds) and removes it ten minutes later, even if you forget it."
+      - "The generators run as a non-root user with a read-only file system, small CPU and memory limits and no service account token."
+      - "In a namespace with sidecar injection the generators join the mesh, so STRICT mutual TLS accepts them. With classic (non-native) sidecars a finished Job pod may linger until the deadline."
+    rel: [stop-load-test, generate-http-traffic, watch-replica-count, verify-scale-up, generate-scaling-report]
+
+  stop-load-test:
+    p: Stop a running load test at once - delete the load test Job and tell a foreground traffic generator to end.
+    a: ["name=tk-load-test|k8sname|Name of the Job", "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod in which generate-http-traffic may be running"]
+    op: change
+    b: |
+      let? isload = tpl '{{with .metadata.labels}}{{with index . "tk.toolkit/load-test"}}{{.}}{{end}}{{end}}' job ${name}
+      if !ok kn get job ${name} -o name
+        note "No load test Job named ${name} in namespace ${NS}."
+      else
+        if isload != true
+          fail 16 "Job ${name} was not started by start-load-test (it lacks the label tk.toolkit/load-test=true). Refusing to delete it."
+        end
+        mutate "Stop load test ${name} (delete the Job and its pods)" delete job ${name} --cascade=foreground --wait=false
+        if !dry-run
+          note "Stopped. Autoscalers scale back down after their quiet period."
+        end
+      end
+      if ok kn get pod ${from-pod} -o name
+        if dry-run
+          note "PREVIEW ONLY: would leave the marker file /tmp/tk-stop-traffic in pod ${from-pod}, which ends a running generate-http-traffic."
+        else
+          kn-try exec ${from-pod} -- touch /tmp/tk-stop-traffic
+          if RC == 0
+            note "Told any traffic generator in pod ${from-pod} to end; it stops within a second or two."
+          else
+            warn "Could not reach pod ${from-pod}. A foreground traffic generator there ends by itself after its --duration."
+          end
+        end
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo"]
+    noauto_ex: true
+    notes: ["Only Jobs that start-load-test created are deleted.", "No confirmation is asked: stopping load is always safe.", "The marker file only matters to generate-http-traffic, which removes it again when it starts."]
+    rel: [start-load-test, verify-scale-down, watch-replica-count]
+
+  generate-queue-messages:
+    p: Publish a number of demonstration messages to a RabbitMQ queue, to give a queue-driven autoscaler something to react to.
+    a: ["queue=orders|str|Queue name", "count=20|posint|Number of messages (limit 1000)", "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod that calls RabbitMQ (deploy-curl-test-pod)"]
+    op: change
+    dryrun: false
+    fmt: text
+    b: |
+      limit ${count} --count 1000 1
+      print fn tk_rabbit ${NS} ${from-pod} declare ${queue}
+      print fn tk_rabbit ${NS} ${from-pod} publish ${queue} ${count}
+      note "Queue state:"
+      print fn tk_rabbit ${NS} ${from-pod} depth ${queue}
+      note "Watch the autoscaler react: watch-keda-scaling --namespace ${NS}"
+    traits: [kube, ns]
+    ex: ["--namespace demo --queue orders --count 20", "--namespace demo --queue orders --count 200"]
+    noauto_ex: true
+    x: "Each message is a customer joining the checkout queue. Put twenty in the queue and watch the shift manager (KEDA) open more checkouts; when the queue is empty again they close."
+    notes:
+      - "Needs the demonstration RabbitMQ (install-rabbitmq) and a test pod. The queue is created when it does not exist."
+      - "The RabbitMQ user name and password are read from the Secret rabbitmq-auth and reach curl as a configuration on standard input - never on a command line."
+      - "Messages are small text ('toolkit demonstration message N') and persistent."
+      - "RabbitMQ refreshes its counters every five seconds, so the queue state printed right after publishing can lag behind (or show 'unknown' for a brand-new queue)."
+    rel: [consume-queue-messages, install-rabbitmq, create-scaled-object, watch-keda-scaling, verify-scale-to-zero]
+
+  deploy-queue-worker:
+    p: Deploy the demonstration worker - a tiny Deployment that takes messages from a RabbitMQ queue one by one, so a queue-driven autoscaler has something to scale.
+    a:
+      - "name=queue-worker|k8sname|Name of the worker Deployment"
+      - "queue=orders|name|Queue the worker empties (letters, digits, dot, underscore, hyphen)"
+      - "work-seconds=2|posint|Seconds the worker spends on one message (1 to 60; a slower worker lets the queue grow)"
+      - "image|image|Image with curl and a shell (default: the pinned curl image)"
+    op: change
+    traits: [kube, ns, change, timeout]
+    b: |
+      default image = ${VER.images.curl}
+      if !ok fn tk_image_pinned ${image}
+        fail 8 "The image '${image}' has no fixed tag or digest. Pin it, never 'latest'."
+      end
+      limit ${work-seconds} --work-seconds 60 1
+      if !ok kn get secret rabbitmq-connection -o name
+        if !dry-run
+          fail 6 "Secret rabbitmq-connection is missing in namespace ${NS}. It tells the worker where RabbitMQ is and how to sign in. Run install-rabbitmq --app-namespace ${NS} first."
+        end
+        warn "Secret rabbitmq-connection does not exist in namespace ${NS} yet; a real run would stop here (install-rabbitmq --app-namespace ${NS})."
+      end
+      set api = http://rabbitmq.${CFG.MESSAGING_NAMESPACE}.svc.${DOMAIN}:15672
+      apply @queue-worker
+      if !dry-run
+        note "The worker creates the queue '${queue}' when it starts and then takes one message every ${work-seconds} second(s)."
+        note "Next: create-trigger-authentication and create-scaled-object --type rabbitmq (run-keda-demo does both), then generate-queue-messages --namespace ${NS} --queue ${queue}."
+      end
+    ex:
+      - "--namespace demo --dry-run"
+      - "--namespace demo"
+      - "--namespace demo --queue orders --work-seconds 5"
+    noauto_ex: true
+    w: ["You want to watch KEDA scale a workload from zero when messages arrive, and back to zero when the queue is empty.", "You need a harmless consumer for the RabbitMQ demonstration."]
+    x: "The worker is one cashier at the order counter. It takes one ticket from the queue, spends a moment on it, and takes the next. When many tickets wait, the shift manager (KEDA) opens more counters - more copies of this pod. When no ticket waits, all counters close."
+    notes:
+      - "The manifest sets no replica count on purpose: Kubernetes starts one pod, and from then on KEDA (create-scaled-object) decides. Running this script again does not fight the autoscaler."
+      - "The worker signs in with the file curl-config from the Secret rabbitmq-connection, mounted read-only. The password is in no environment variable and on no command line."
+      - "It runs as a non-root user, with a read-only file system, without capabilities and without a service account token."
+      - "Messages are taken through RabbitMQ's management interface and are gone afterwards. That is fine for a demonstration and too slow for real work: a real consumer uses AMQP."
+      - "If the namespace has a NetworkPolicy that blocks outgoing traffic, allow it to the messaging namespace (create-network-policy --type allow-egress-to-namespace)."
+      - "Remove it with delete-deployment --name queue-worker, or with the cleanup scripts (the Deployment carries the toolkit label)."
+    rel: [install-rabbitmq, create-scaled-object, generate-queue-messages, verify-scale-up, verify-scale-to-zero, run-keda-demo]
+
+  consume-queue-messages:
+    p: Take demonstration messages out of a RabbitMQ queue (and show what is left), to let a queue-driven autoscaler scale back.
+    a: ["queue=orders|str|Queue name", "count=20|posint|Number of messages to take (limit 1000)", "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod that calls RabbitMQ (deploy-curl-test-pod)"]
+    op: change
+    dryrun: false
+    fmt: text
+    b: |
+      limit ${count} --count 1000 1
+      print fn tk_rabbit ${NS} ${from-pod} consume ${queue} ${count}
+      note "Taken messages are acknowledged and gone. Queue state:"
+      print fn tk_rabbit ${NS} ${from-pod} depth ${queue}
+    traits: [kube, ns]
+    ex: ["--namespace demo --queue orders --count 20"]
+    noauto_ex: true
+    notes: ["This stands in for a worker when no consumer application is deployed. With the demonstration worker running, the worker empties the queue itself.", "Taken messages are removed for good."]
+    rel: [generate-queue-messages, verify-scale-down, verify-scale-to-zero, install-rabbitmq]
+
+  verify-scale-to-zero:
+    p: Verify that a workload reaches zero replicas once its triggers are quiet.
+    a: [*dep, "wait=300|posint|Seconds to wait for zero replicas"]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Scale-to-zero verification"
+      field "Deployment" "${deployment}"
+      check "A ScaledObject with minReplicaCount 0 targets it" nonempty "" 8 "No ScaledObject allows zero replicas for this Deployment. A plain HPA can never scale to zero." "create-scaled-object get-scaled-objects" tpl '{{range .items}}{{if and (eq .spec.scaleTargetRef.name "${deployment}") (eq (or .spec.minReplicaCount 0) 0)}}{{.metadata.name}}{{end}}{{end}}' scaledobjects.keda.sh
+      check "Ready replicas reach 0 within ${wait} seconds" eq 0 7 "The workload did not reach zero. A trigger is still active (messages in the queue, requests arriving), or the cooldown period has not passed." "check-keda-scaler get-keda-metrics consume-queue-messages" fn tk_wait_replicas ${NS} ${deployment} eq 0 ${wait}
+      endreport
+    traits: [kube, ns, timeout]
+    ex: ["--namespace demo --deployment queue-worker", "--namespace demo --deployment queue-worker --wait 600"]
+    noauto_ex: true
+    notes: ["Zero is reached cooldownPeriod seconds after the LAST activity, checked every pollingInterval - allow both, plus the time pods need to stop.", "While at zero, the first request or message waits for a pod to start (a 'cold start'): for Java that is tens of seconds."]
+    rel: [verify-scale-up, check-keda-scaler, watch-keda-scaling, generate-queue-messages]
+
+  generate-scaling-report:
+    p: Write a report of the autoscaling set-up and recent scaling activity of a namespace.
+    fmt: markdown,html,text,json,yaml,csv
+    b: |
+      report "Autoscaling report"
+      field "Namespace" "${NS}"
+      field "Generated" "${NOW}"
+      stat "HorizontalPodAutoscalers" hpas count kn get horizontalpodautoscalers -o name
+      evidence "Deployments (name, wanted, ready)" tpl '{{range .items}}{{.metadata.name}}  wanted={{.spec.replicas}}  ready={{or .status.readyReplicas 0}}{{"\n"}}{{end}}' deployments
+      evidence "HPAs (name, target, current/desired, min-max, made by)" tpl '{{range .items}}{{.metadata.name}}  {{.spec.scaleTargetRef.name}}  {{.status.currentReplicas}}/{{.status.desiredReplicas}}  {{.spec.minReplicas}}-{{.spec.maxReplicas}}  {{with .metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}KEDA{{end}}{{end}}{{"\n"}}{{end}}' horizontalpodautoscalers
+      if ok k get customresourcedefinition scaledobjects.keda.sh -o name
+        stat "KEDA ScaledObjects" scaledObjects count kn get scaledobjects.keda.sh -o name
+        evidence "ScaledObjects (name, target, min-max, triggers, ready, active)" tpl '{{range .items}}{{.metadata.name}}  {{.spec.scaleTargetRef.name}}  {{or .spec.minReplicaCount 0}}-{{.spec.maxReplicaCount}}  {{range .spec.triggers}}{{.type}} {{end}} {{range .status.conditions}}{{if eq .type "Ready"}}ready={{.status}}{{end}}{{if eq .type "Active"}} active={{.status}}{{end}}{{end}}{{"\n"}}{{end}}' scaledobjects.keda.sh
+        check "No workload is ruled by two autoscalers" empty "" 17 "A separate HPA and a KEDA ScaledObject scale the same workload. They fight each other: keep one." "check-scaling-target delete-hpa" tpl '{{range $h := .items}}{{if eq $h.kind "HorizontalPodAutoscaler"}}{{$keda := ""}}{{with $h.metadata.labels}}{{with index . "scaledobject.keda.sh/name"}}{{$keda = .}}{{end}}{{end}}{{if not $keda}}{{range $s := $.items}}{{if and (eq $s.kind "ScaledObject") (eq $s.spec.scaleTargetRef.name $h.spec.scaleTargetRef.name)}}{{$h.spec.scaleTargetRef.name}}: HPA {{$h.metadata.name}} and ScaledObject {{$s.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}{{end}}' horizontalpodautoscalers,scaledobjects.keda.sh
+      else
+        skip "KEDA ScaledObjects" "KEDA is not installed in this cluster (no ScaledObject CRD)."
+      end
+      evidence "Scaling events (time, object, reason, message)" last 30 tpl '{{range .items}}{{if or (eq .involvedObject.kind "HorizontalPodAutoscaler") (eq .involvedObject.kind "ScaledObject") (eq .reason "ScalingReplicaSet")}}{{.lastTimestamp}}  {{.involvedObject.kind}}/{{.involvedObject.name}}  {{.reason}}: {{.message}}{{"\n"}}{{end}}{{end}}' events --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo --output markdown --output-file ./reports/scaling-demo.md", "--namespace demo --output html --output-file ./reports/scaling-demo.html"]
+    noauto_ex: true
+    notes: ["Events are kept for about an hour, so run the report soon after a test.", "An HPA named keda-hpa-NAME belongs to a ScaledObject and is not counted as a second autoscaler."]
+    rel: [get-hpa, get-scaled-objects, get-autoscaling-events, check-scaling-target, generate-keda-report]
+
+families:
+  - rows:
+      - {dir: up, op: ge, word: "at least", argname: "min-replicas", argdesc: "Replicas that must be ready at least", defn: "2", title: "Verify that a Deployment scaled UP to at least a given number of ready replicas", fail: "The workload did not scale up in time. The autoscaler may not see the load (metric unreadable or threshold not reached), may be at its maximum, or new pods may be Pending or slow to start.", hints: "describe-hpa check-keda-scaler get-pods get-autoscaling-events", tip: "Start the load first (generate-http-traffic or generate-queue-messages), then run this script. Java pods need time to become ready: allow two to three minutes."}
+      - {dir: down, op: le, word: "at most", argname: "max-replicas", argdesc: "Replicas that may be ready at most", defn: "1", title: "Verify that a Deployment scaled DOWN to at most a given number of ready replicas", fail: "The workload did not scale down in time. Scale-down is slow on purpose: an HPA waits for its stabilization window (default 300 seconds), KEDA for its cooldown period.", hints: "describe-hpa get-scaled-objects get-autoscaling-events", tip: "Stop the load first (stop-load-test), then allow for the stabilization window or cooldown period plus a minute."}
+    tasks:
+      "verify-scale-<<dir>>":
+        p: "<<title>>."
+        a: [*dep, "<<argname>>=<<defn>>|int|<<argdesc>>", "wait=300|posint|Seconds to wait"]
+        op: read
+        fmt: text,json,yaml,csv,markdown,html
+        b: |
+          report "Scale-<<dir>> verification"
+          field "Deployment" "${deployment}"
+          field "Expected" "<<word>> ${<<argname>>} ready replica(s) within ${wait} seconds"
+          check "The Deployment exists" ok "" 6 "Not found in this namespace." "get-deployments" kn get deployment ${deployment} -o name
+          check "There are <<word>> ${<<argname>>} ready replica(s)" ok "" 7 "<<fail>>" "<<hints>>" fn tk_wait_replicas ${NS} ${deployment} <<op>> ${<<argname>>} ${wait}
+          show "Ready replicas now" tpl '{{or .status.readyReplicas 0}}' deployment ${deployment}
+          endreport
+        traits: [kube, ns, timeout]
+        ex: ["--namespace demo --deployment java-api-server", "--namespace demo --deployment java-api-server --<<argname>> 3 --wait 240"]
+        noauto_ex: true
+        notes: ["<<tip>>", "The script only watches; it creates no load and changes nothing."]
+        rel: [watch-replica-count, get-autoscaling-events, generate-http-traffic, stop-load-test, generate-scaling-report]

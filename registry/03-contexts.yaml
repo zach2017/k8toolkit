@@ -1,0 +1,110 @@
+category: 03-contexts
+title: Kubernetes Contexts
+concept: context
+doc: docs/02-Kubernetes-Basics.md
+about: |
+  A context names a cluster, a user and a default namespace in your kubeconfig.
+  Every toolkit script passes --context explicitly to kubectl; only
+  switch-context and switch-namespace change what your kubeconfig points at.
+docs:
+  - https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+  - https://kubernetes.io/docs/tasks/access-application-cluster/configure-access-multiple-clusters/
+tasks:
+  get-current-context:
+    p: Print the context that toolkit scripts will use right now.
+    op: local
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "CONTEXT,CLUSTER,USER,NAMESPACE,SERVER" ktpl @ctx config view --minify
+    tpl:
+      ctx: '{{range .contexts}}{{.name}}{{"\t"}}{{.context.cluster}}{{"\t"}}{{.context.user}}{{"\t"}}{{or .context.namespace "default"}}{{end}}{{"\t"}}{{range .clusters}}{{.cluster.server}}{{end}}{{"\n"}}'
+    perms: ["None in the cluster (reads the local kubeconfig)."]
+    notes: ["With --context or a profile KUBE_CONTEXT the shown context is that one, not the kubeconfig's current-context."]
+    rel: [list-contexts, switch-context, describe-context]
+
+  list-contexts:
+    p: List every context in the kubeconfig and mark the current one.
+    op: local
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "CURRENT,CONTEXT,CLUSTER,USER,NAMESPACE" ktpl @ctxs config view
+    tpl:
+      ctxs: '{{$cur := index . "current-context"}}{{range .contexts}}{{if eq .name $cur}}*{{end}}{{"\t"}}{{.name}}{{"\t"}}{{.context.cluster}}{{"\t"}}{{.context.user}}{{"\t"}}{{or .context.namespace "default"}}{{"\n"}}{{end}}'
+    perms: ["None in the cluster (reads the local kubeconfig)."]
+    rel: [get-current-context, switch-context, list-clusters, validate-context]
+
+  describe-context:
+    p: Show the cluster address, user and sign-in method of one context, without secrets.
+    op: local
+    a: ["name|ctx|Context to describe (default: the one in use)"]
+    b: |
+      default name = ${CTX}
+      k config view --context=${name} --minify
+    fmt: ""
+    expect: ["The kubeconfig entries of that context in YAML. kubectl replaces certificates, keys and tokens with DATA+OMITTED or REDACTED."]
+    perms: ["None in the cluster (reads the local kubeconfig)."]
+    notes: ["Secrets are redacted by kubectl. An exec section shows which sign-in helper (for example kubelogin) is used."]
+    rel: [list-contexts, validate-context, check-kubeconfig]
+
+  switch-context:
+    p: Change the current context of your kubeconfig.
+    op: local
+    a: ["name+|ctx|Context to switch to", dry-run]
+    traits: [kube]
+    b: |
+      let previous = fn tk_context_name
+      if !ok k config get-contexts ${name} -o name
+        fail 14 "Context '${name}' is not in the kubeconfig. Run list-contexts."
+      end
+      exec kubectl config use-context ${name} [--kubeconfig=${kubeconfig}]
+      note "Previous context was: ${previous}"
+      note "To go back: switch-context --name ${previous}"
+    x: "A context is like the key ring for one particular store. This script changes which key ring your own tools pick up by default. It edits the kubeconfig file on this computer; nothing in any cluster changes. It is the only script (with switch-namespace) that does this - every other script passes the context explicitly."
+    ex: ["--name kind-demo-cluster", "--name aks-demo --dry-run"]
+    noauto_ex: true
+    perms: ["None in the cluster. Writes your local kubeconfig."]
+    notes: ["Other terminals and tools that use the same kubeconfig are affected too.", "Prefer --context on individual commands when you only need one command against another cluster."]
+    rel: [list-contexts, get-current-context, backup-kubeconfig, switch-namespace]
+
+  validate-context:
+    p: Check that a context exists, reaches its cluster and can sign in.
+    fmt: text,json,yaml,csv,markdown,html
+    a: ["name|ctx|Context to validate (default: the one in use)"]
+    b: |
+      if name
+        set context = ${name}
+      end
+      lreport "Context validation"
+      field "Context" "${CTX}"
+      check "The context exists in the kubeconfig" ok "" 14 "The kubeconfig has no context with this name." "list-contexts" fn tk_context_exists
+      show "Cluster address" fn tk_server_url
+      check "The cluster answers" ok "" 4 "The API server behind this context did not answer." "check-cluster-access check-cluster-connectivity" k get --raw=/readyz
+      check "Sign-in works" nonempty "" 10 "The cluster answered but did not accept your credentials. Refresh them (AKS: get-aks-credentials)." "azure-login get-aks-credentials" k auth whoami -o jsonpath={.status.userInfo.username}
+      show "Default namespace of the context" fn tk_effective_namespace
+      endreport
+    perms: ["get on /readyz", "create selfsubjectreviews"]
+    rel: [list-contexts, check-kubeconfig, check-cluster-access]
+
+  backup-kubeconfig:
+    p: Copy your kubeconfig file(s) to a backup folder with owner-only permissions.
+    op: local
+    a: ["output-dir=./backups/kubeconfig|path|Folder for the copies", dry-run]
+    traits: [kube]
+    optdeps: [kubectl]
+    b: backup-kubeconfig ${output-dir}
+    x: "A kubeconfig is your key ring for clusters. This script makes a spare copy of the key ring before you change it. The copy contains the same keys as the original, so it is stored with owner-only permissions and must be kept private."
+    perms: ["None in the cluster."]
+    notes: ["The backup contains credentials. Do not commit it and do not share it. The backups folder is ignored by Git."]
+    rel: [check-kubeconfig, switch-context, get-aks-credentials]
+
+  list-clusters:
+    p: List the clusters defined in the kubeconfig with their API server addresses.
+    op: local
+    concept: cluster
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "CLUSTER,SERVER,TLS-SERVER-NAME,PROXY" ktpl @clusters config view
+    tpl:
+      clusters: '{{range .clusters}}{{.name}}{{"\t"}}{{.cluster.server}}{{"\t"}}{{index .cluster "tls-server-name"}}{{"\t"}}{{index .cluster "proxy-url"}}{{"\n"}}{{end}}'
+    perms: ["None in the cluster (reads the local kubeconfig)."]
+    rel: [list-contexts, list-aks-clusters, list-kind-clusters]

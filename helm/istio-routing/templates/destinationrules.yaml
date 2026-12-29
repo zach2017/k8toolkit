@@ -1,0 +1,23 @@
+{{- $root := . -}}
+{{- range .Values.destinationRules }}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "istio-routing.labels" $root | nindent 4 }}
+spec:
+  {{- toYaml .spec | nindent 2 }}
+{{- end }}
+{{- range .Values.serviceEntries }}
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "istio-routing.labels" $root | nindent 4 }}
+spec:
+  {{- toYaml .spec | nindent 2 }}
+{{- end }}

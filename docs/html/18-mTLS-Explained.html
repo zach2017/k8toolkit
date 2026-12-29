@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>mTLS Explained - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="mtls-explained">mTLS Explained</h1>
+<blockquote>
+<p>Both sides of a connection show a certificate. How the mesh does it
+for you, and how to prove that it is really on.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>With normal TLS only the server shows a certificate - like a shop
+showing its licence. With <strong>mutual TLS</strong> the client shows
+one too. Both sides know who the other is, and everything between them
+is encrypted.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Inside a cluster, without mTLS, any pod can pretend to be any other
+pod and read traffic that passes by. With mTLS a pod can only speak as
+itself, and nobody can listen in.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>In the mesh, istiod gives every sidecar a short-lived certificate
+with the identity of the pod's service account. The sidecars do the
+handshake; the applications notice nothing.</p>
+<p>A <strong>PeerAuthentication</strong> sets the mode. PERMISSIVE
+accepts both encrypted and plain traffic - good while you move workloads
+into the mesh. STRICT accepts only mutual TLS.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>mTLS is like two employees who both show their staff badges before
+they hand anything over, and then speak in a code nobody else
+understands.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>mTLS is like two teachers who both check each other's badges before
+swapping exam papers in a sealed envelope.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>mTLS certificate flow</strong></p>
+<figure><img src="img/mtls-certificate-flow.png" alt="Diagram: mTLS certificate flow"><figcaption>mTLS certificate flow</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Istio, and workloads with sidecars.</li>
+<li>Two test pods: one inside the mesh, one outside.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Look at the current state: <code>get-mtls-status</code>.</li>
+<li>Start with <code>enable-mtls-permissive</code>.</li>
+<li>Make sure every workload has a sidecar:
+<code>verify-sidecars</code>.</li>
+<li>Switch to <code>enable-mtls-strict</code>.</li>
+<li>Prove it: <code>test-mtls-success</code> from a mesh pod and
+<code>test-mtls-rejection</code> from a pod outside the mesh.</li>
+<li>Summarise: <code>verify-mtls</code> or
+<code>generate-mtls-report</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>MTLS_MODE</code></td>
+<td><code>STRICT</code></td>
+<td>Mode the demonstration aims for: PERMISSIVE or STRICT.</td>
+</tr>
+<tr class="even">
+<td><code>ISTIO_NAMESPACE</code></td>
+<td><code>istio-system</code></td>
+<td>Namespace of istiod, which issues the certificates.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Show the mutual TLS situation of a namespace - the mode in force,
+exceptions, sidecar coverage and client-side TLS settings</td>
+<td><code>./scripts/23-mtls/get-mtls-status.sh --namespace demo</code></td>
+<td><code>scripts\23-mtls\get-mtls-status.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Set the mutual TLS mode of a namespace to PERMISSIVE (accept both
+mutual TLS and plain text)</td>
+<td><code>./scripts/23-mtls/enable-mtls-permissive.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\23-mtls\enable-mtls-permissive.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Set the mutual TLS mode of a namespace to STRICT (accept ONLY mutual
+TLS)</td>
+<td><code>./scripts/23-mtls/enable-mtls-strict.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\23-mtls\enable-mtls-strict.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Set the mutual TLS mode of a namespace with a PeerAuthentication
+(STRICT, PERMISSIVE or DISABLE)</td>
+<td><code>./scripts/23-mtls/enable-namespace-mtls.sh --namespace demo --mode PERMISSIVE --dry-run</code></td>
+<td><code>scripts\23-mtls\enable-namespace-mtls.bat --namespace demo --mode PERMISSIVE --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Set the mutual TLS mode of one workload, optionally with a different
+mode for single ports</td>
+<td><code>./scripts/23-mtls/enable-workload-mtls.sh --namespace demo --app java-api-server --mode STRICT --dry-run</code></td>
+<td><code>scripts\23-mtls\enable-workload-mtls.bat --namespace demo --app java-api-server --mode STRICT --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>List PeerAuthentication policies with workload selector, mode and
+port-level exceptions</td>
+<td><code>./scripts/23-mtls/get-peer-authentication.sh --namespace demo</code></td>
+<td><code>scripts\23-mtls\get-peer-authentication.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List the pods of a namespace with their service account and the mesh
+identity (SPIFFE ID) that follows from it</td>
+<td><code>./scripts/23-mtls/get-workload-identity.sh --namespace demo</code></td>
+<td><code>scripts\23-mtls\get-workload-identity.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List the certificates of one pod's sidecar with identity, validity
+and days left</td>
+<td><code>./scripts/23-mtls/get-proxy-certificates.sh --namespace demo --pod java-api-server-7c9d8b6f5-abcde</code></td>
+<td><code>scripts\23-mtls\get-proxy-certificates.bat --namespace demo --pod java-api-server-7c9d8b6f5-abcde</code></td>
+</tr>
+<tr class="odd">
+<td>Start a small temporary pod with curl plus an Istio sidecar to test
+from inside the cluster</td>
+<td><code>./scripts/11-networking/deploy-mesh-test-pod.sh --namespace demo</code></td>
+<td><code>scripts\11-networking\deploy-mesh-test-pod.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Start a small temporary pod with curl WITHOUT an Istio sidecar to
+test from inside the cluster</td>
+<td><code>./scripts/11-networking/deploy-nonmesh-test-pod.sh --namespace demo</code></td>
+<td><code>scripts\11-networking\deploy-nonmesh-test-pod.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Positive test: a caller INSIDE the mesh reaches a Service (the
+connection that must work)</td>
+<td><code>./scripts/23-mtls/test-mtls-success.sh --namespace demo --service java-api-server --path /api/hello</code></td>
+<td><code>scripts\23-mtls\test-mtls-success.bat --namespace demo --service java-api-server --path /api/hello</code></td>
+</tr>
+<tr class="even">
+<td>Negative test: a plain-text caller OUTSIDE the mesh must be refused
+by a STRICT workload</td>
+<td><code>./scripts/23-mtls/test-mtls-rejection.sh --namespace demo --service java-api-server --path /api/hello</code></td>
+<td><code>scripts\23-mtls\test-mtls-rejection.bat --namespace demo --service java-api-server --path /api/hello</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="get-mtls-status"><code>get-mtls-status</code></h3>
+<p>Show the mutual TLS situation of a namespace - the mode in force,
+exceptions, sidecar coverage and client-side TLS settings.</p>
+<p>This is the report card for 'do both sides show their badge here?'.
+It shows the rule that is in force, the exceptions, and who has no badge
+at all.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get peerauthentications.security.istio.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get destinationrules.networking.istio.io -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/get-mtls-status.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="enable-mtls-permissive"><code>enable-mtls-permissive</code></h3>
+<p>Set the mutual TLS mode of a namespace to PERMISSIVE (accept both
+mutual TLS and plain text).</p>
+<p>PERMISSIVE is the migration setting: the door accepts visitors with
+and without a badge, so that nothing breaks while workloads are still
+getting their sidecars.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: PeerAuthentication&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/enable-mtls-permissive.sh --namespace demo</code></li>
+</ul>
+<h3 id="enable-mtls-strict"><code>enable-mtls-strict</code></h3>
+<p>Set the mutual TLS mode of a namespace to STRICT (accept ONLY mutual
+TLS).</p>
+<p>STRICT makes the badge compulsory: a caller without a mesh
+certificate is turned away before a single byte of HTTP is
+exchanged.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: PeerAuthentication&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/enable-mtls-strict.sh --namespace demo</code></li>
+</ul>
+<h3 id="enable-namespace-mtls"><code>enable-namespace-mtls</code></h3>
+<p>Set the mutual TLS mode of a namespace with a PeerAuthentication
+(STRICT, PERMISSIVE or DISABLE).</p>
+<p>PERMISSIVE is a door that accepts visitors with and without a badge -
+useful while everyone is still getting their badge. STRICT is the same
+door once the badge is compulsory.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: PeerAuthentication&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/enable-namespace-mtls.sh --namespace demo --mode STRICT</code></li>
+</ul>
+<h3 id="enable-workload-mtls"><code>enable-workload-mtls</code></h3>
+<p>Set the mutual TLS mode of one workload, optionally with a different
+mode for single ports.</p>
+<p>mTLS is like two employees who both show their staff badges before
+they hand anything over, and then speak in a code nobody else
+understands. This script switches a feature on for the mTLS
+settings.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: PeerAuthentication&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/enable-workload-mtls.sh --namespace demo --app java-mtls-server --mode STRICT --port-mode 8443=DISABLE</code></li>
+</ul>
+<h3
+id="get-peer-authentication"><code>get-peer-authentication</code></h3>
+<p>List PeerAuthentication policies with workload selector, mode and
+port-level exceptions.</p>
+<p>mTLS is like two employees who both show their staff badges before
+they hand anything over, and then speak in a code nobody else
+understands. This script reads the current mTLS settings and shows them,
+so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get peerauthentications.security.istio.io [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/get-peer-authentication.sh --all-namespaces</code></li>
+</ul>
+<h3 id="get-workload-identity"><code>get-workload-identity</code></h3>
+<p>List the pods of a namespace with their service account and the mesh
+identity (SPIFFE ID) that follows from it.</p>
+<p>A workload's identity in the mesh is its service account, written as
+a web-style name: spiffe://cluster.local/ns/demo/sa/java-api-server. It
+is the name on the badge; authorization rules use exactly this name.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/get-workload-identity.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-proxy-certificates"><code>get-proxy-certificates</code></h3>
+<p>List the certificates of one pod's sidecar with identity, validity
+and days left.</p>
+<p>A mesh certificate is a day pass, not a passport: by default it is
+valid for 24 hours and the sidecar fetches a new one long before it runs
+out. That is certificate rotation, and it needs no restart.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/get-proxy-certificates.sh --namespace demo --pod java-api-server-7c9d8b6f5-abcde --output json</code></li>
+</ul>
+<h3 id="deploy-mesh-test-pod"><code>deploy-mesh-test-pod</code></h3>
+<p>Start a small temporary pod with curl plus an Istio sidecar to test
+from inside the cluster.</p>
+<p>To find out whether a phone line inside the store works, you pick up
+a phone inside the store. This pod is that phone: a tiny helper with
+curl plus an Istio sidecar that lives in the namespace you choose, so
+tests see the network exactly as your applications do.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: Pod&gt;</code></li>
+<li><code>kubectl wait --for=condition=Ready pod/&lt;name&gt; --timeout=&lt;timeout&gt;s</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/deploy-mesh-test-pod.sh --namespace demo --dry-run</code></li>
+</ul>
+<h3
+id="deploy-nonmesh-test-pod"><code>deploy-nonmesh-test-pod</code></h3>
+<p>Start a small temporary pod with curl WITHOUT an Istio sidecar to
+test from inside the cluster.</p>
+<p>To find out whether a phone line inside the store works, you pick up
+a phone inside the store. This pod is that phone: a tiny helper with
+curl WITHOUT an Istio sidecar that lives in the namespace you choose, so
+tests see the network exactly as your applications do.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: Pod&gt;</code></li>
+<li><code>kubectl wait --for=condition=Ready pod/&lt;name&gt; --timeout=&lt;timeout&gt;s</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/deploy-nonmesh-test-pod.sh --namespace demo --dry-run</code></li>
+</ul>
+<h3 id="test-mtls-success"><code>test-mtls-success</code></h3>
+<p>Positive test: a caller INSIDE the mesh reaches a Service (the
+connection that must work).</p>
+<p>mTLS is like two employees who both show their staff badges before
+they hand anything over, and then speak in a code nobody else
+understands. This script runs a controlled experiment against the mTLS
+settings and reports whether the result matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+</ul>
+<h3 id="test-mtls-rejection"><code>test-mtls-rejection</code></h3>
+<p>Negative test: a plain-text caller OUTSIDE the mesh must be refused
+by a STRICT workload.</p>
+<p>To prove that a lock works you must try the door WITHOUT a key. This
+test sends a visitor with no badge; the test passes when the visitor is
+turned away.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-mtls-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>enable-mtls-permissive</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>enable-mtls-strict</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>enable-namespace-mtls</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>enable-workload-mtls</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>get-peer-authentication</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, WORKLOAD,
+MODE, PORT-EXCEPTIONS, CREATED. With --output json, yaml, csv, markdown
+or html the same rows are printed in that format.</td>
+</tr>
+<tr class="odd">
+<td><code>get-workload-identity</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-proxy-certificates</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>deploy-mesh-test-pod</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>deploy-nonmesh-test-pod</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>test-mtls-success</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>test-mtls-rejection</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/23-mtls/verify-mtls.sh --namespace demo</code> -
+Verify mutual TLS in a namespace with evidence from configuration,
+controlled tests and (when available) telemetry.</li>
+<li><code>./scripts/23-mtls/test-mtls-success.sh --namespace demo --service java-api-server --path /api/hello</code>
+- Positive test: a caller INSIDE the mesh reaches a Service (the
+connection that must work).</li>
+<li><code>./scripts/23-mtls/test-mtls-rejection.sh --namespace demo --service java-api-server --path /api/hello</code>
+- Negative test: a plain-text caller OUTSIDE the mesh must be refused by
+a STRICT workload.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Taking an HTTP 200 as proof of mTLS.</td>
+<td>It is not. In PERMISSIVE mode plain text also gets a 200. You need
+the pair: accepted from inside, refused from outside.</td>
+</tr>
+<tr class="even">
+<td>Switching to STRICT while some pods have no sidecar.</td>
+<td>Those pods are cut off. Check <code>verify-sidecars</code>
+first.</td>
+</tr>
+<tr class="odd">
+<td>Forgetting probes and metrics from outside the mesh.</td>
+<td>Prometheus or a load balancer may need an exception for one
+port.</td>
+</tr>
+<tr class="even">
+<td>A DestinationRule that turns TLS off.</td>
+<td>It overrides the automatic mTLS.
+<code>get-destination-rule-tls</code> shows it.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Calls fail after switching to STRICT.</td>
+<td><code>diagnose-mtls</code></td>
+</tr>
+<tr class="even">
+<td>A pod has no sidecar.</td>
+<td><code>diagnose-sidecar</code></td>
+</tr>
+<tr class="odd">
+<td>"connection reset by peer" between services.</td>
+<td><code>diagnose-mtls</code></td>
+</tr>
+<tr class="even">
+<td>Certificates look expired.</td>
+<td><code>get-certificate-expiration</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>mTLS proves <strong>which workload</strong> is calling. It does not
+prove which <strong>user</strong> is behind the call: that is the job of
+tokens.</li>
+<li>Mesh certificates are short-lived and rotated automatically. Do not
+copy them out of pods.</li>
+<li>Move to STRICT in steps and test after each step.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/23-mtls/enable-mtls-permissive.sh --namespace demo --dry-run</code>
+- Set the mutual TLS mode of a namespace to PERMISSIVE (accept both
+mutual TLS and plain text).</li>
+<li><code>./scripts/45-cleanup/cleanup-test-pods.sh --namespace demo --dry-run</code>
+- Delete the test pods that the toolkit's network, mesh and token tests
+created.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://istio.io/latest/docs/concepts/security/#mutual-tls-authentication">https://istio.io/latest/docs/concepts/security/#mutual-tls-authentication</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/security/peer_authentication/">https://istio.io/latest/docs/reference/config/security/peer_authentication/</a></li>
+<li><a
+href="https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/">https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/</a></li>
+<li><a
+href="https://docs.spring.io/spring-boot/reference/features/ssl.html">https://docs.spring.io/spring-boot/reference/features/ssl.html</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/">https://kubernetes.io/docs/concepts/services-networking/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/network-policies/">https://kubernetes.io/docs/concepts/services-networking/network-policies/</a></li>
+<li><a
+href="https://gateway-api.sigs.k8s.io/">https://gateway-api.sigs.k8s.io/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/">https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="19-Keycloak-Installation.html">Keycloak
+Installation</a> - Back to the <a href="README.html">list of
+guides</a>.</p>
+</body>
+</html>

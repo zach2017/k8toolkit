@@ -1,0 +1,14 @@
+# example: 10-keycloak-realm
+# step: 04-test
+# title: Test
+# about: Exercises the example "the demonstration realm" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+list-keycloak-clients --realm demorealm
+list-keycloak-users --realm demorealm
+check-keycloak-discovery --realm demorealm
+check-keycloak-jwks --realm demorealm

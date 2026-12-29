@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Kind Guide - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="kind-guide">Kind Guide</h1>
+<blockquote>
+<p>A small Kubernetes cluster inside Docker on your own computer - the
+easiest place to try everything.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Kind ("Kubernetes in Docker") runs a whole cluster as Docker
+containers on your computer. It starts in a minute and is deleted in a
+second.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>You can break it without hurting anyone. That makes it the right
+place for the examples and for your first steps with Istio, Keycloak and
+KEDA.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Each Kind "node" is a Docker container. Images you build must be
+brought into those containers: either loaded directly
+(<code>load-image-into-kind</code>) or pushed to a small local registry
+that the nodes can reach.</p>
+<p>Kind has no cloud load balancer. The toolkit gives the Istio gateway
+fixed ports (30080 and 30443) and the cluster file
+<code>manifests/kind/kind-cluster.yaml</code> maps ports 80 and 443 of
+your computer to them.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Kind is like a practice store built inside a warehouse: small, cheap
+and safe to experiment in.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Kind is like a model school built for teacher training: small and
+safe to practise in.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Kubernetes architecture</strong></p>
+<figure><img src="img/kubernetes-architecture.png" alt="Diagram: Kubernetes architecture"><figcaption>Kubernetes architecture</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Docker (Docker Desktop, or Docker Engine on Linux).</li>
+<li>The program <code>kind</code> and <code>kubectl</code>.</li>
+<li>About 8 GB of free memory for the complete demonstration.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Check the tools: <code>check-kind</code> and
+<code>check-docker</code>.</li>
+<li>Create the cluster yourself - the toolkit does not create clusters
+for you:
+<code>kind create cluster --name demo-cluster --config manifests/kind/kind-cluster.yaml</code>.</li>
+<li>Create the profile: <code>initialize-config</code> with
+<code>--name kind</code>.</li>
+<li>Check it: <code>get-kind-cluster-status</code> and
+<code>check-kind-port-mappings</code>.</li>
+<li>Optional: a local registry with <code>create-local-registry</code>
+and <code>connect-kind-registry</code>.</li>
+<li>Run a demonstration: <code>run-basic-demo</code> with
+<code>--profile kind</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CLUSTER_NAME</code></td>
+<td><code>(empty)</code></td>
+<td>Name of the Kind cluster.</td>
+</tr>
+<tr class="even">
+<td><code>KUBE_CONTEXT</code></td>
+<td><code>(empty)</code></td>
+<td>For Kind this is <code>kind-</code> plus the cluster name.</td>
+</tr>
+<tr class="odd">
+<td><code>REGISTRY_HOST</code></td>
+<td><code>(empty)</code></td>
+<td>Local registry, or empty to load images directly.</td>
+</tr>
+<tr class="even">
+<td><code>IMAGE_PULL_POLICY</code></td>
+<td><code>IfNotPresent</code></td>
+<td>IfNotPresent, so that loaded images are used.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check that Kind is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-kind.sh</code></td>
+<td><code>scripts\00-prerequisites\check-kind.bat</code></td>
+</tr>
+<tr class="even">
+<td>List the Kind clusters on this computer</td>
+<td><code>./scripts/18-kind/list-kind-clusters.sh</code></td>
+<td><code>scripts\18-kind\list-kind-clusters.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check that a Kind cluster exists, its node containers run and its
+API server answers</td>
+<td><code>./scripts/18-kind/get-kind-cluster-status.sh --cluster-name demo-cluster</code></td>
+<td><code>scripts\18-kind\get-kind-cluster-status.bat --cluster-name demo-cluster</code></td>
+</tr>
+<tr class="even">
+<td>List the node containers of a Kind cluster with image, status and
+published ports</td>
+<td><code>./scripts/18-kind/get-kind-nodes.sh --cluster-name demo-cluster</code></td>
+<td><code>scripts\18-kind\get-kind-nodes.bat --cluster-name demo-cluster</code></td>
+</tr>
+<tr class="odd">
+<td>Copy a local Docker image straight into the nodes of a Kind cluster
+(no registry needed)</td>
+<td><code>./scripts/18-kind/load-image-into-kind.sh --image java-api-server:1.0.0 --cluster-name demo-cluster</code></td>
+<td><code>scripts\18-kind\load-image-into-kind.bat --image java-api-server:1.0.0 --cluster-name demo-cluster</code></td>
+</tr>
+<tr class="even">
+<td>Start a local container registry on localhost:5001 (or show that it
+already runs)</td>
+<td><code>./scripts/18-kind/create-local-registry.sh</code></td>
+<td><code>scripts\18-kind\create-local-registry.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Teach the nodes of a Kind cluster that localhost:5001 means the
+local registry container</td>
+<td><code>./scripts/18-kind/connect-kind-registry.sh --cluster-name demo-cluster</code></td>
+<td><code>scripts\18-kind\connect-kind-registry.bat --cluster-name demo-cluster</code></td>
+</tr>
+<tr class="even">
+<td>Check that the local registry runs, is reachable from this computer
+and is wired into the Kind nodes</td>
+<td><code>./scripts/18-kind/check-kind-registry.sh --cluster-name demo-cluster</code></td>
+<td><code>scripts\18-kind\check-kind-registry.bat --cluster-name demo-cluster</code></td>
+</tr>
+<tr class="odd">
+<td>Show which ports of a Kind cluster are published on this computer
+and what to do when none are</td>
+<td><code>./scripts/18-kind/check-kind-port-mappings.sh --cluster-name demo-cluster</code></td>
+<td><code>scripts\18-kind\check-kind-port-mappings.bat --cluster-name demo-cluster</code></td>
+</tr>
+<tr class="even">
+<td>Inspect the Docker network of Kind and explain which address means
+what</td>
+<td><code>./scripts/18-kind/check-kind-network.sh --cluster-name demo-cluster</code></td>
+<td><code>scripts\18-kind\check-kind-network.bat --cluster-name demo-cluster</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-kind"><code>check-kind</code></h3>
+<p>Check that Kind is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: Kind is used only for local Kind clusters
+(load images, inspect nodes). It tells you whether the tool is
+installed, which version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kind get clusters</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-kind.sh --output json</code></li>
+</ul>
+<h3 id="list-kind-clusters"><code>list-kind-clusters</code></h3>
+<p>List the Kind clusters on this computer.</p>
+<p>Kind is like a practice store built inside a warehouse: small, cheap
+and safe to experiment in. This script lists the Kind clusters that
+exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kind get clusters</code></li>
+</ul></li>
+</ul>
+<h3
+id="get-kind-cluster-status"><code>get-kind-cluster-status</code></h3>
+<p>Check that a Kind cluster exists, its node containers run and its API
+server answers.</p>
+<p>Kind is like a practice store built inside a warehouse: small, cheap
+and safe to experiment in. This script reads the current Kind clusters
+and shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker info --format {{.ServerVersion}}</code></li>
+<li><code>kind get clusters</code></li>
+<li><code>docker ps --all --filter=label=io.x-k8s.kind.cluster=&lt;cluster-name&gt; --format {{.Names}}: {{.Status}} ({{.Image}})</code></li>
+<li><code>docker ps --all --filter=label=io.x-k8s.kind.cluster=&lt;cluster-name&gt; --filter=status=exited --format {{.Names}}</code></li>
+<li><code>kubectl --context=kind-&lt;cluster-name&gt; --request-timeout=10s get --raw=/readyz</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/18-kind/get-kind-cluster-status.sh --cluster-name demo-cluster --output json</code></li>
+</ul>
+<h3 id="get-kind-nodes"><code>get-kind-nodes</code></h3>
+<p>List the node containers of a Kind cluster with image, status and
+published ports.</p>
+<p>Kind is like a practice store built inside a warehouse: small, cheap
+and safe to experiment in. This script reads the current Kind clusters
+and shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker ps --all --filter=label=io.x-k8s.kind.cluster=&lt;cluster-name&gt; --format {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/18-kind/get-kind-nodes.sh --cluster-name demo-cluster --output json</code></li>
+</ul>
+<h3 id="load-image-into-kind"><code>load-image-into-kind</code></h3>
+<p>Copy a local Docker image straight into the nodes of a Kind cluster
+(no registry needed).</p>
+<p>A Kind node is a computer inside your computer, with its own shelf of
+images. Building an image puts it on YOUR shelf, not on the node's. This
+script carries the image over to the node's shelf, so a pod can start
+from it without any registry.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kind load docker-image &lt;image&gt; --name=&lt;cluster-name&gt; [--nodes=&lt;nodes&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/18-kind/load-image-into-kind.sh --image localhost:5001/java-api-server:1.0.0 --cluster-name demo-cluster --dry-run</code></li>
+</ul>
+<h3 id="create-local-registry"><code>create-local-registry</code></h3>
+<p>Start a local container registry on localhost:5001 (or show that it
+already runs).</p>
+<p>Kind is like a practice store built inside a warehouse: small, cheap
+and safe to experiment in. This script creates new Kind clusters from
+the options you give it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker inspect --type=container &lt;registry-name&gt; --format {{.Name}}</code></li>
+<li><code>docker inspect --type=container &lt;registry-name&gt; --format {{.State.Running}}</code></li>
+<li><code>docker start &lt;registry-name&gt;</code></li>
+<li><code>docker run --detach --restart=always --publish=127.0.0.1:&lt;registry-port&gt;:5000 --network=bridge --name=&lt;registry-name&gt; &lt;image&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/18-kind/create-local-registry.sh --registry-port 5001 --dry-run</code></li>
+</ul>
+<h3 id="connect-kind-registry"><code>connect-kind-registry</code></h3>
+<p>Teach the nodes of a Kind cluster that localhost:5001 means the local
+registry container.</p>
+<p>Inside a Kind node, 'localhost' means the node itself - not your
+computer. So when a node is asked to pull localhost:5001/app, it would
+look in the wrong place. This script leaves a note on every node:
+'localhost:5001 really lives at kind-registry:5000', and plugs the
+registry into the same Docker network as the nodes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker inspect --type=container &lt;registry-name&gt; --format {{.Name}}</code></li>
+<li><code>kind get nodes --name=&lt;cluster-name&gt;</code></li>
+<li><code>docker exec &lt;_&gt; grep -q config_path /etc/containerd/config.toml</code></li>
+<li><code>docker exec &lt;_&gt; mkdir -p /etc/containerd/certs.d/localhost:&lt;registry-port&gt;</code></li>
+<li><code>docker cp &lt;tmp&gt;/hosts.toml &lt;_&gt;:/etc/containerd/certs.d/localhost:&lt;registry-port&gt;/hosts.toml</code></li>
+<li><code>docker network inspect kind --format {{range .Containers}}{{println .Name}}{{end}}</code></li>
+<li>... and 2 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/18-kind/connect-kind-registry.sh --cluster-name demo-cluster --dry-run</code></li>
+</ul>
+<h3 id="check-kind-registry"><code>check-kind-registry</code></h3>
+<p>Check that the local registry runs, is reachable from this computer
+and is wired into the Kind nodes.</p>
+<p>Kind is like a practice store built inside a warehouse: small, cheap
+and safe to experiment in. This script inspects the Kind clusters and
+tells you PASS or FAIL for each thing it looked at. It only looks; it
+never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker inspect --type=container &lt;registry-name&gt; --format {{.State.Running}}</code></li>
+<li><code>docker port &lt;registry-name&gt;</code></li>
+<li><code>curl -sS -o &lt;devnull&gt; -m 5 -w %{http_code} http://localhost:&lt;registry-port&gt;/v2/</code></li>
+<li><code>docker network inspect kind --format {{range .Containers}}{{println .Name}}{{end}}</code></li>
+<li><code>kind get nodes --name=&lt;cluster-name&gt;</code></li>
+<li><code>docker exec &lt;node&gt; test -f /etc/containerd/certs.d/localhost:&lt;registry-port&gt;/hosts.toml</code></li>
+<li>... and 2 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/18-kind/check-kind-registry.sh --cluster-name demo-cluster --output json</code></li>
+</ul>
+<h3
+id="check-kind-port-mappings"><code>check-kind-port-mappings</code></h3>
+<p>Show which ports of a Kind cluster are published on this computer and
+what to do when none are.</p>
+<p>A Kind cluster lives inside Docker, like a shop inside a shopping
+mall. A port mapping is a door from the street straight into the shop.
+Doors can only be built when the shop is built. If your cluster has
+none, you use the mall's side entrance instead: a port-forward.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker ps --filter=label=io.x-k8s.kind.cluster=&lt;cluster-name&gt; --format {{.Names}}: {{.Ports}}</code></li>
+<li><code>docker ps --filter=label=io.x-k8s.kind.cluster=&lt;cluster-name&gt; --format {{.Ports}}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/18-kind/check-kind-port-mappings.sh --cluster-name demo-cluster --output json</code></li>
+</ul>
+<h3 id="check-kind-network"><code>check-kind-network</code></h3>
+<p>Inspect the Docker network of Kind and explain which address means
+what.</p>
+<p>Kind is like a practice store built inside a warehouse: small, cheap
+and safe to experiment in. This script inspects the Kind clusters and
+tells you PASS or FAIL for each thing it looked at. It only looks; it
+never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker network inspect kind --format {{.Name}}</code></li>
+<li><code>docker network inspect kind --format {{range .IPAM.Config}}{{println .Subnet}}{{end}}</code></li>
+<li><code>docker network inspect kind --format {{range .Containers}}{{println .Name .IPv4Address}}{{end}}</code></li>
+<li><code>docker network inspect kind --format {{range .Containers}}{{println .Name}}{{end}}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/18-kind/check-kind-network.sh --cluster-name demo-cluster --output json</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-kind</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>list-kind-clusters</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-kind-cluster-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-kind-nodes</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>load-image-into-kind</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>create-local-registry</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>connect-kind-registry</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>check-kind-registry</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-kind-port-mappings</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-kind-network</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/18-kind/get-kind-cluster-status.sh --cluster-name demo-cluster</code>
+- Check that a Kind cluster exists, its node containers run and its API
+server answers.</li>
+<li><code>./scripts/18-kind/check-kind-port-mappings.sh --cluster-name demo-cluster</code>
+- Show which ports of a Kind cluster are published on this computer and
+what to do when none are.</li>
+<li><code>./scripts/18-kind/check-kind-registry.sh --cluster-name demo-cluster</code>
+- Check that the local registry runs, is reachable from this computer
+and is wired into the Kind nodes.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Building an image and expecting the cluster to find it.</td>
+<td>Load it with <code>load-image-into-kind</code>, or push it to the
+local registry.</td>
+</tr>
+<tr class="even">
+<td>Using the tag <code>latest</code>.</td>
+<td>With <code>latest</code> Kubernetes tries to pull from the internet.
+Use a real tag such as 1.0.0.</td>
+</tr>
+<tr class="odd">
+<td>Creating the cluster without port mappings.</td>
+<td>Then use <code>port-forward-ingress-gateway</code>, or recreate the
+cluster with the cluster file.</td>
+</tr>
+<tr class="even">
+<td>Too little memory for Docker.</td>
+<td>Give Docker more memory, or run the smaller demonstrations one by
+one.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Pods show ImagePullBackOff.</td>
+<td><code>diagnose-image-pull</code></td>
+</tr>
+<tr class="even">
+<td>The browser cannot reach the gateway.</td>
+<td><code>check-kind-port-mappings</code></td>
+</tr>
+<tr class="odd">
+<td>The registry is not reachable from the nodes.</td>
+<td><code>check-kind-registry</code></td>
+</tr>
+<tr class="even">
+<td>The cluster is slow or pods are evicted.</td>
+<td><code>get-cluster-capacity</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The cluster file binds the ports to 127.0.0.1, so only your own
+computer can reach the demonstration.</li>
+<li>A Kind cluster is for learning. Do not put real data or real
+passwords into it.</li>
+<li>The local registry has no sign-in: keep it on your own
+computer.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Delete the whole cluster with
+<code>kind delete cluster --name demo-cluster</code>. That removes
+everything in it.</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo --dry-run</code>
+- Remove what the complete demonstration installed - by default only in
+the demonstration namespace.</li>
+<li><code>./scripts/45-cleanup/cleanup-demo-hosts.sh</code> - Show the
+hosts-file lines of the demonstration, so that you can remove them
+yourself (nothing is changed).</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kind.sigs.k8s.io/docs/user/configuration/">https://kind.sigs.k8s.io/docs/user/configuration/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+<li><a
+href="https://kind.sigs.k8s.io/docs/user/quick-start/">https://kind.sigs.k8s.io/docs/user/quick-start/</a></li>
+<li><a
+href="https://kind.sigs.k8s.io/docs/user/local-registry/">https://kind.sigs.k8s.io/docs/user/local-registry/</a></li>
+<li><a
+href="https://kind.sigs.k8s.io/docs/user/loadbalancer/">https://kind.sigs.k8s.io/docs/user/loadbalancer/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="08-Azure-AKS-Guide.html">Azure AKS Guide</a> - Back to
+the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

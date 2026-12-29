@@ -1,0 +1,12 @@
+apiVersion: v2
+name: keda-scaling
+description: KEDA ScaledObjects, ScaledJobs and TriggerAuthentications for the demonstration workloads, driven by values
+type: application
+version: 1.0.0
+appVersion: "2.21.2"
+kubeVersion: ">=1.30.0-0"
+keywords: [keda, autoscaling, scaledobject]
+maintainers:
+  - name: Kubernetes Platform Toolkit
+annotations:
+  toolkit/category: autoscaling

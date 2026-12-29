@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Security events')}"><title>Security events</title></head>
+<body th:attr="data-session-seconds=${ui.sessionSeconds()}">
+<a class="skip" href="#main">Skip to the content</a>
+<header th:replace="~{fragments :: topbar('events')}"></header>
+<div th:replace="~{fragments :: sessionwarning}"></div>
+<main class="inner" id="main">
+  <h1>Security events</h1>
+  <p class="lead">The visitor book of this application: who signed in, who signed out, and who was refused.</p>
+  <div th:if="${flashText != null}" class="notice ok" th:text="${flashText}">The event list was emptied.</div>
+  <p class="muted">Try it: sign in as <em>user1</em> in another browser window and open this address. The attempt appears here as ACCESS_DENIED.
+    The same lines are written to the log (<code>get-java-application-logs --name java-admin --search security-event</code>).</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Time</th><th>Event</th><th>User</th><th>Detail</th></tr></thead>
+      <tbody>
+        <tr th:each="event : ${events}">
+          <td th:text="${event.time()}">2026-01-01 10:00:00 UTC</td>
+          <td><strong th:text="${event.type()}">SIGN_IN</strong></td>
+          <td th:text="${event.user()}">admin</td>
+          <td th:text="${event.detail()}">signed in with Keycloak</td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(events)}"><td colspan="4" class="muted">No events yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h2>Restricted action</h2>
+  <p>Only an administrator may empty the list. The form carries a CSRF token, so another web site cannot trigger it for you.</p>
+  <form th:action="@{/events/clear}" action="/events/clear" method="post">
+    <input type="hidden" th:if="${_csrf != null}" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+    <button class="btn danger" type="submit">Empty the event list</button>
+  </form>
+  <p class="muted">The list is kept in the memory of this pod (the newest 200 events). It is a demonstration, not an audit log:
+    for real auditing collect the log lines and Keycloak's own events.</p>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

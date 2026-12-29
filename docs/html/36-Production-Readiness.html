@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Production Readiness - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="production-readiness">Production Readiness</h1>
+<blockquote>
+<p>What must be true before real users arrive - a checklist with the
+script that checks each line.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>The demonstration is built to teach. Production must also survive
+failures, load, mistakes and attacks. This guide lists the differences
+and how to check each one.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>The same chart can run as a toy or as a service people depend on. The
+difference is in a dozen settings: replicas, limits, probes, disruption
+budgets, real certificates, backups, monitoring, access.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Go through the list below. Each line names a script that reads your
+cluster and says PASS, WARN or FAIL. A WARN is a decision you should
+make on purpose, not a fault.</p>
+<p><strong>Availability:</strong> more than one replica, spread over
+nodes, a PodDisruptionBudget, sessions that survive a pod restart.
+<strong>Resources:</strong> requests and limits on every container.
+<strong>Health:</strong> startup, readiness and liveness probes.
+<strong>Security:</strong> see the security guide.
+<strong>Data:</strong> tested backups. <strong>Operations:</strong>
+monitoring, alerts, a runbook.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be?</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Security checks are like the caretaker's evening round: are the doors
+locked and the windows shut?</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Complete platform architecture</strong></p>
+<figure><img src="img/complete-platform.png" alt="Diagram: Complete platform architecture"><figcaption>Complete platform architecture</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>A cluster that is meant for production: several nodes, a supported
+Kubernetes version, a real load balancer and storage.</li>
+<li>Read access for the checks.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Workloads: <code>check-deployment-readiness</code>,
+<code>check-deployment-resources</code>,
+<code>get-pods-without-probes</code>,
+<code>get-pod-disruption-budgets</code>.</li>
+<li>Security: <code>check-namespace-security</code> and
+<code>generate-security-report</code>.</li>
+<li>Certificates: <code>check-certificate-expiration</code>.</li>
+<li>Versions: <code>check-version-compatibility</code>.</li>
+<li>Data: <code>backup-namespace</code> plus a restore test.</li>
+<li>Everything in one report:
+<code>generate-full-platform-report</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PROTECTED_CONTEXTS</code></td>
+<td><code>*prod*,*production*</code></td>
+<td>Put your production context here: destructive scripts then refuse to
+run in it.</td>
+</tr>
+<tr class="even">
+<td><code>PROTECTED_NAMESPACES</code></td>
+<td><code>default,kube-system,kube-public,kube-node-lease,istio-system,aks-istio-system,gatekeeper-system,calico-system,tigera-operator</code></td>
+<td>Namespaces that must never be deleted by the toolkit.</td>
+</tr>
+<tr class="odd">
+<td><code>DEFAULT_TIMEOUT</code></td>
+<td><code>300</code></td>
+<td>Raise it for large clusters.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check that a Deployment has readiness probes and that all of its
+replicas are Ready</td>
+<td><code>./scripts/06-deployments/check-deployment-readiness.sh --namespace demo --name grocery-api</code></td>
+<td><code>scripts\06-deployments\check-deployment-readiness.bat --namespace demo --name grocery-api</code></td>
+</tr>
+<tr class="even">
+<td>Check that every container of a Deployment declares CPU and memory
+requests and a memory limit</td>
+<td><code>./scripts/06-deployments/check-deployment-resources.sh --namespace demo --name grocery-api</code></td>
+<td><code>scripts\06-deployments\check-deployment-resources.bat --namespace demo --name grocery-api</code></td>
+</tr>
+<tr class="odd">
+<td>List containers that have no readiness probe or no liveness
+probe</td>
+<td><code>./scripts/41-security/get-pods-without-probes.sh --namespace demo</code></td>
+<td><code>scripts\41-security\get-pods-without-probes.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List containers that lack CPU or memory requests or a memory
+limit</td>
+<td><code>./scripts/41-security/get-pods-without-limits.sh --namespace demo</code></td>
+<td><code>scripts\41-security\get-pods-without-limits.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List PodDisruptionBudgets and how many pods may be disrupted right
+now</td>
+<td><code>./scripts/06-deployments/get-pod-disruption-budgets.sh --namespace demo</code></td>
+<td><code>scripts\06-deployments\get-pod-disruption-budgets.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Review the security settings of one namespace (pod security, network
+isolation, quotas, service accounts, plain-text secrets)</td>
+<td><code>./scripts/41-security/check-namespace-security.sh --namespace demo</code></td>
+<td><code>scripts\41-security\check-namespace-security.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Check every TLS certificate of a namespace for expiry - TLS Secrets
+and cert-manager Certificates</td>
+<td><code>./scripts/38-certificates/check-certificate-expiration.sh --namespace istio-ingress</code></td>
+<td><code>scripts\38-certificates\check-certificate-expiration.bat --namespace istio-ingress</code></td>
+</tr>
+<tr class="even">
+<td>Check that the installed tools and the cluster fit the pinned,
+tested versions</td>
+<td><code>./scripts/00-prerequisites/check-version-compatibility.sh</code></td>
+<td><code>scripts\00-prerequisites\check-version-compatibility.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List CPU, memory and pod capacity of every node, and what is left
+for workloads</td>
+<td><code>./scripts/02-cluster/get-cluster-capacity.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-capacity.bat</code></td>
+</tr>
+<tr class="even">
+<td>Write the complete set of reports as HTML pages with an index -
+cluster, namespace, network, storage, security, Istio, mutual TLS,
+Keycloak and KEDA</td>
+<td><code>./scripts/44-reporting/generate-full-platform-report.sh --namespace demo</code></td>
+<td><code>scripts\44-reporting\generate-full-platform-report.bat --namespace demo</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3
+id="check-deployment-readiness"><code>check-deployment-readiness</code></h3>
+<p>Check that a Deployment has readiness probes and that all of its
+replicas are Ready.</p>
+<p>A Deployment is like the staffing plan for one counter: it says how
+many employees should be working and which uniform (image) they wear.
+This script inspects the deployments and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;name&gt; -o name</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o jsonpath={.spec.replicas}</code></li>
+<li><code>kubectl get pods --selector=&lt;sel&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/06-deployments/check-deployment-readiness.sh --namespace demo --name grocery-api --output json</code></li>
+</ul>
+<h3
+id="check-deployment-resources"><code>check-deployment-resources</code></h3>
+<p>Check that every container of a Deployment declares CPU and memory
+requests and a memory limit.</p>
+<p>A Deployment is like the staffing plan for one counter: it says how
+many employees should be working and which uniform (image) they wear.
+This script inspects the deployments and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;name&gt; -o name</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --selector=&lt;sel&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/06-deployments/check-deployment-resources.sh --namespace demo --name grocery-api --output json</code></li>
+</ul>
+<h3
+id="get-pods-without-probes"><code>get-pods-without-probes</code></h3>
+<p>List containers that have no readiness probe or no liveness
+probe.</p>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be? This script reads the current security settings and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/get-pods-without-probes.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="get-pods-without-limits"><code>get-pods-without-limits</code></h3>
+<p>List containers that lack CPU or memory requests or a memory
+limit.</p>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be? This script reads the current security settings and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/get-pods-without-limits.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="get-pod-disruption-budgets"><code>get-pod-disruption-budgets</code></h3>
+<p>List PodDisruptionBudgets and how many pods may be disrupted right
+now.</p>
+<p>Workloads are the different kinds of staffing plans in the store:
+permanent counters, one-off tasks and scheduled chores. This script
+reads the current workloads and shows them, so you can see what exists
+and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get poddisruptionbudgets [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/06-deployments/get-pod-disruption-budgets.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="check-namespace-security"><code>check-namespace-security</code></h3>
+<p>Review the security settings of one namespace (pod security, network
+isolation, quotas, service accounts, plain-text secrets).</p>
+<p>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be? This script inspects the security settings and tells you PASS or
+FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get networkpolicies -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get resourcequotas -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/41-security/check-namespace-security.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="check-certificate-expiration"><code>check-certificate-expiration</code></h3>
+<p>Check every TLS certificate of a namespace for expiry - TLS Secrets
+and cert-manager Certificates.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script inspects the
+certificates and tells you PASS or FAIL for each thing it looked at. It
+only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition certificates.cert-manager.io -o name</code></li>
+<li><code>kubectl get certificates.cert-manager.io -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/check-certificate-expiration.sh --namespace demo --min-days 60 --output json</code></li>
+</ul>
+<h3
+id="check-version-compatibility"><code>check-version-compatibility</code></h3>
+<p>Check that the installed tools and the cluster fit the pinned, tested
+versions.</p>
+<p>Before a grocery store can open, the lights, the tills and the scales
+must work. Prerequisites are the tools this toolkit needs before it can
+do anything. This script inspects the required tools and tells you PASS
+or FAIL for each thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get crd gateways.gateway.networking.k8s.io</code></li>
+<li><code>kubectl get crd gateways.gateway.networking.k8s.io -o jsonpath={.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-version-compatibility.sh --output json</code></li>
+</ul>
+<h3 id="get-cluster-capacity"><code>get-cluster-capacity</code></h3>
+<p>List CPU, memory and pod capacity of every node, and what is left for
+workloads.</p>
+<p>A node is like one work area of the store with its own counters and
+power outlets; employees (pods) are placed on it. This script reads the
+current nodes and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get nodes [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-capacity.sh --output json</code></li>
+</ul>
+<h3
+id="generate-full-platform-report"><code>generate-full-platform-report</code></h3>
+<p>Write the complete set of reports as HTML pages with an index -
+cluster, namespace, network, storage, security, Istio, mutual TLS,
+Keycloak and KEDA.</p>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page. This script collects information about
+the reports and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>mkdir -p &lt;dir&gt;</code></li>
+<li><code>toolkit script: generate-cluster-health-report --output html --output-file &lt;dir&gt;/cluster-health.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-namespace-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/namespace.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-error-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/errors.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-network-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/network.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-storage-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/storage.html [--context=&lt;ctx&gt;]</code></li>
+<li>... and 5 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/44-reporting/generate-full-platform-report.sh --namespace demo --output-dir /tmp/reports</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-deployment-readiness</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-deployment-resources</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-pods-without-probes</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, POD, CONTAINER,
+STARTUP, READINESS, LIVENESS. With --output json, yaml, csv, markdown or
+html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>get-pods-without-limits</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, POD, CONTAINER,
+CPU-REQUEST, MEMORY-REQUEST, CPU-LIMIT, MEMORY-LIMIT, QOS. With --output
+json, yaml, csv, markdown or html the same rows are printed in that
+format.</td>
+</tr>
+<tr class="odd">
+<td><code>get-pod-disruption-budgets</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME,
+MIN-AVAILABLE, MAX-UNAVAILABLE, CURRENT-HEALTHY, DESIRED-HEALTHY,
+ALLOWED-DISRUPTIONS, AGE. With --output json, yaml, csv, markdown or
+html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>check-namespace-security</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-certificate-expiration</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-version-compatibility</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-cluster-capacity</code></td>
+<td>A table with one row per item. Columns: NODE, CPU, CPU-ALLOCATABLE,
+MEMORY, MEMORY-ALLOCATABLE, PODS, EPHEMERAL-STORAGE. With --output json,
+yaml, csv, markdown or html the same rows are printed in that
+format.</td>
+</tr>
+<tr class="even">
+<td><code>generate-full-platform-report</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/44-reporting/generate-full-platform-report.sh --namespace demo</code>
+- Write the complete set of reports as HTML pages with an index -
+cluster, namespace, network, storage, security, Istio, mutual TLS,
+Keycloak and KEDA.</li>
+<li><code>./scripts/41-security/check-namespace-security.sh --namespace demo</code>
+- Review the security settings of one namespace (pod security, network
+isolation, quotas, service accounts, plain-text secrets).</li>
+<li><code>./scripts/00-prerequisites/check-version-compatibility.sh</code>
+- Check that the installed tools and the cluster fit the pinned, tested
+versions.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Taking the demonstration values to production.</td>
+<td>Use the <code>values-aks.yaml</code>-style files as a start and
+review every line: replicas, hosts, resources.</td>
+</tr>
+<tr class="even">
+<td>One replica of Keycloak or the gateway.</td>
+<td>One pod restart is then an outage. Run at least two, on different
+nodes.</td>
+</tr>
+<tr class="odd">
+<td>Sessions kept in the memory of one pod.</td>
+<td>Use sticky sessions or a shared session store before you add
+replicas to the web applications.</td>
+</tr>
+<tr class="even">
+<td>The demonstration users and the demonstration CA.</td>
+<td>Remove both. Use your identity source and your CA.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Pods are evicted or throttled.</td>
+<td><code>check-deployment-resources</code></td>
+</tr>
+<tr class="even">
+<td>An upgrade caused downtime.</td>
+<td><code>get-pod-disruption-budgets</code></td>
+</tr>
+<tr class="odd">
+<td>You are unsure about versions.</td>
+<td><code>check-version-compatibility</code></td>
+</tr>
+<tr class="even">
+<td>You need the whole picture.</td>
+<td><code>generate-full-platform-report</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Run Keycloak in production mode with HTTPS and a real host
+name.</li>
+<li>Keep administration interfaces off the public gateway.</li>
+<li>Rotate secrets and certificates on a schedule, and practise it.</li>
+<li>Limit who may deploy; review changes before they reach the
+cluster.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>The checks only read.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://learn.microsoft.com/azure/aks/best-practices">https://learn.microsoft.com/azure/aks/best-practices</a></li>
+<li><a
+href="https://istio.io/latest/docs/ops/best-practices/">https://istio.io/latest/docs/ops/best-practices/</a></li>
+<li><a
+href="https://www.keycloak.org/server/configuration-production">https://www.keycloak.org/server/configuration-production</a></li>
+<li><a
+href="https://kubernetes.io/docs/setup/production-environment/">https://kubernetes.io/docs/setup/production-environment/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">https://kubernetes.io/docs/concepts/workloads/controllers/deployment/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/controllers/job/">https://kubernetes.io/docs/concepts/workloads/controllers/job/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/">https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/pod-security-standards/">https://kubernetes.io/docs/concepts/security/pod-security-standards/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/pod-security-admission/">https://kubernetes.io/docs/concepts/security/pod-security-admission/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/security-checklist/">https://kubernetes.io/docs/concepts/security/security-checklist/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="37-Testing-Guide.html">Testing Guide</a> - Back to the
+<a href="README.html">list of guides</a>.</p>
+</body>
+</html>

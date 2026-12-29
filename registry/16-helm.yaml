@@ -1,0 +1,517 @@
+category: 16-helm
+title: Helm
+concept: helm
+doc: docs/12-Helm-Command-Reference.md
+traits: [ns]
+about: |
+  Manage Helm repositories, charts and releases: search, download, lint,
+  render, validate, diff, install, upgrade, roll back, uninstall and test.
+  Versions are always pinned, change scripts support --dry-run, and outputs
+  that can contain passwords (release values, manifests) are redacted unless
+  you ask for them with --show-secrets. Helm 3 (3.14 or newer) and Helm 4 are
+  both supported; where their flags differ the scripts pick the right one.
+docs:
+  - https://helm.sh/docs/
+  - https://helm.sh/docs/topics/charts/
+  - https://helm.sh/docs/chart_best_practices/
+  - https://helm.sh/docs/faq/troubleshooting/
+
+x-args:
+  chart: &chart "chart+|str|Chart: a local folder or .tgz file, REPO/NAME, or an oci:// address"
+  rel: &release "release+|k8sname|Helm release name"
+  set: &set "set*|kv|Override one value, KEY=VALUE (repeatable; never use it for passwords - they would show in the process list)"
+  dep: &dep "dependency-update!|Download the chart's dependencies first (helm dependency update)"
+x-notes:
+  pin: &pin "Remote charts must be pinned with --chart-version. 'latest' is never used, so that today's install and next month's install are the same."
+  h34: &h34 "Helm 3 and Helm 4: '--rollback-on-failure' is called '--atomic' in Helm 3; the scripts choose the right flag."
+  crd: &crd "CRDs: Helm installs CRDs from a chart's crds/ folder only on the first install. It never upgrades or deletes them."
+
+tasks:
+  # ------------------------------------------------------------------ local
+  get-helm-version:
+    p: Show the installed Helm version and whether it is Helm 3 or Helm 4.
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Helm version"
+      check "Helm is installed" ok "" 3 "Helm was not found on PATH." "install-local-tool check-helm" fn tk_tool_version helm
+      show "Version" x helm version --short
+      show "Major version" fn tk_helm_major
+      check "Version meets the minimum (3.14)" ok "" 3 "This Helm is older than the toolkit was written for. Upgrade it." "install-local-tool" fn tk_tool_at_least helm
+      infoline "Pinned by this toolkit: Helm ${VER.helm.version}. Helm 3 (3.14+) and Helm 4 both work."
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["Differences that matter here: Helm 4 renamed --atomic to --rollback-on-failure and uses server-side apply by default for new releases. The toolkit handles the flag names for you."]
+    rel: [check-helm, get-tool-versions, check-version-compatibility]
+
+  list-helm-repositories:
+    p: List the chart repositories configured on this computer.
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if ok x helm repo list
+        run helm repo list
+      else
+        note "No chart repositories are configured yet. Add one with add-helm-repository."
+      end
+    ex: [""]
+    noauto_ex: true
+    notes: ["Repositories are stored in your user profile, not in the cluster.", "Charts from oci:// registries need no repository entry."]
+    rel: [add-helm-repository, update-helm-repositories, search-helm-chart]
+
+  add-helm-repository:
+    p: Add a chart repository to this computer (or refresh its address).
+    a:
+      - "name+|name|Short local name for the repository"
+      - "repo-url+|url|Repository address"
+      - "username|str|User name for a private repository"
+      - "password-file|file|File that holds the password or token (default: hidden prompt)"
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      helm-repo-add ${name} ${repo-url}
+      note "Run update-helm-repositories to download the list of charts."
+    ex: ["--name prometheus-community --repo-url https://prometheus-community.github.io/helm-charts", "--name internal --repo-url https://charts.example.com --username deploy --password-file ./secrets/helm-password.txt"]
+    noauto_ex: true
+    notes: ["The password is given to Helm on standard input, never on the command line.", "Only add repositories you trust: a chart can create any resource in your cluster.", "The repositories this toolkit uses are listed in config/repositories.yaml; the install scripts add them automatically."]
+    rel: [list-helm-repositories, update-helm-repositories, remove-helm-repository, check-internal-repositories]
+
+  update-helm-repositories:
+    p: Download the newest chart lists of the configured repositories.
+    a: ["name|name|Only this repository"]
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: run helm repo update ?name:${name}
+    ex: ["", "--name prometheus-community"]
+    noauto_ex: true
+    notes: ["This only refreshes the catalog on your computer. It does not upgrade anything in the cluster."]
+    rel: [list-helm-repositories, search-helm-chart, get-helm-chart-versions]
+
+  remove-helm-repository:
+    p: Remove a chart repository from this computer.
+    a: ["name+|name|Local name of the repository", dry-run]
+    traits: [nons, confirm]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      confirm "Remove chart repository '${name}' from this computer?"
+      if dry-run
+        note "DRY RUN: would run: helm repo remove ${name}"
+      else
+        run helm repo remove ${name}
+      end
+    ex: ["--name demo-repo --yes", "--name demo-repo --dry-run"]
+    noauto_ex: true
+    notes: ["Releases that were installed from the repository keep running. Only the local catalog entry is removed."]
+    rel: [list-helm-repositories, add-helm-repository]
+
+  search-helm-chart:
+    p: Search the configured repositories (or Artifact Hub) for a chart.
+    a: ["search+|str|Text to look for", "versions!|List every version instead of only the newest", "hub!|Search Artifact Hub on the internet instead of the local repositories"]
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if hub
+        run helm search hub ${search} --max-col-width=60
+      else
+        run helm search repo ${search} ?versions:--versions --max-col-width=60
+      end
+    ex: ["--search keycloak", "--search kube-prometheus-stack --versions", "--search keda --hub"]
+    noauto_ex: true
+    notes: ["Run update-helm-repositories first to search current chart lists.", "--hub needs internet access."]
+    rel: [get-helm-chart-versions, get-helm-default-values, update-helm-repositories]
+
+  get-helm-chart-versions:
+    p: List the available versions of one chart, newest first.
+    a: [*chart, "max=20|posint|Show at most this many versions"]
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: print first ${max} x helm search repo ${chart} --versions --max-col-width=50
+    ex: ["--chart kedacore/keda", "--chart prometheus-community/kube-prometheus-stack --max 5"]
+    noauto_ex: true
+    notes: ["CHART VERSION is the version of the packaging; APP VERSION is the version of the software inside. Pin the chart version.", "The versions this toolkit was tested with are in config/versions.yaml and VERSION-MATRIX.md."]
+    rel: [search-helm-chart, download-helm-chart, get-version-matrix]
+
+  download-helm-chart:
+    p: Download one pinned chart version as a .tgz file (for review or for air-gapped use).
+    a: [*chart, "chart-version+|version|Chart version to download", "output-dir=./output/charts|path|Folder for the downloaded file", "untar!|Also unpack the chart into the folder"]
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      run helm pull ${chart} --version=${chart-version} --destination=${output-dir} ?untar:--untar
+      note "Saved ${chart} ${chart-version} to ${output-dir}."
+    ex: ["--chart kedacore/keda --chart-version 2.21.2", "--chart oci://registry-1.docker.io/bitnamicharts/redis --chart-version 1.0.0 --output-dir ./output/offline-bundle/charts --untar"]
+    noauto_ex: true
+    deps: [helm]
+    notes: ["The output folder must exist.", "For a complete offline bundle of every chart the toolkit needs use download-required-charts."]
+    rel: [download-required-charts, get-helm-default-values, get-helm-chart-versions]
+
+  get-helm-default-values:
+    p: Print the default values of a chart (the settings you can override).
+    a: [*chart, "chart-version|version|Chart version (required for remote charts)"]
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if !chart-version
+        if !ok fn tk_path_exists ${chart}
+          fail 2 "Remote charts must be pinned: add --chart-version VERSION."
+        end
+      end
+      run helm show values ${chart} [--version=${chart-version}]
+    ex: ["--chart ./helm/java-application", "--chart kedacore/keda --chart-version 2.21.2 --output-file ./output/keda-defaults.yaml"]
+    noauto_ex: true
+    notes: [*pin, "Copy only the settings you want to change into your own values file; do not copy the whole file."]
+    rel: [get-helm-release-values, template-helm-chart, lint-helm-chart]
+
+  lint-helm-chart:
+    p: Check a local chart for mistakes (helm lint), optionally with values files.
+    a: ["chart=./helm/java-application|dir|Chart folder", "values*|file|Values file to lint with (repeatable)", "strict!|Treat warnings as errors", *dep]
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      if dependency-update
+        run helm dependency update ${chart}
+      end
+      run helm lint ${chart} *values:--values=${_} ?strict:--strict
+    ex: ["--chart ./helm/java-application", "--chart ./helm/keycloak --values ./helm/keycloak/values-kind.yaml --strict"]
+    noauto_ex: true
+    notes: ["helm lint also checks the values against the chart's values.schema.json.", "A clean lint does not prove the chart installs; run validate-helm-chart for a server-side check."]
+    rel: [validate-helm-chart, template-helm-chart, run-helm-tests]
+
+  template-helm-chart:
+    p: Render a chart to plain Kubernetes manifests on this computer, without installing anything.
+    a: [*release, *chart, "chart-version|version|Chart version (required for remote charts)", "values*|file|Values file (repeatable)", *set, *dep, "include-crds!|Also render the chart's CRDs", "show-secrets!|Print Secret values instead of hiding them"]
+    op: local
+    fmt: text
+    b: |
+      if !chart-version
+        if !ok fn tk_path_exists ${chart}
+          fail 2 "Remote charts must be pinned: add --chart-version VERSION."
+        end
+      end
+      print-redacted x helm template ${release} ${chart} --namespace=${NS} [--version=${chart-version}] *values:--values=${_} *set:--set=${_} ?dependency-update:--dependency-update ?include-crds:--include-crds
+    ex: ["--namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0", "--namespace demo --release grocery-api --chart ./helm/java-application --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0 --output-file ./output/rendered.yaml"]
+    noauto_ex: true
+    nokubectl: true
+    x: "A chart is a recipe with blanks; values fill in the blanks. This script bakes nothing - it only shows you the finished recipe card, so you can read exactly what Helm would send to the cluster."
+    notes: ["Values of Secret objects are shown as *** unless --show-secrets is given. Use --show-secrets only when you need the real manifest, and protect the output.", "Rendering happens offline: charts that ask the cluster questions (lookup, Capabilities) can render differently during a real install. upgrade-helm-chart --dry-run shows the server-side view.", *pin]
+    rel: [lint-helm-chart, validate-helm-chart, diff-helm-release, install-helm-chart]
+
+  validate-helm-chart:
+    p: Lint a chart, render it and ask the API server to validate the result (server-side dry run).
+    a: [*release, *chart, "chart-version|version|Chart version (required for remote charts)", "values*|file|Values file (repeatable)", *set]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Helm chart validation"
+      field "Chart" "${chart} ${chart-version}"
+      field "Release" "${release}"
+      field "Namespace" "${NS}"
+      if ok fn tk_path_exists ${chart}
+        check "1. helm lint passes" ok "" 8 "The chart has errors. The lint output names the file and line." "lint-helm-chart" x helm lint ${chart} *values:--values=${_} *set:--set=${_}
+      else
+        skip "1. helm lint" "lint works on local charts only"
+      end
+      check "2. The templates render with these values" ok "" 8 "Helm could not render the chart. Typical reasons: a value fails values.schema.json, a required value is missing, or a template has a syntax error." "template-helm-chart get-helm-default-values" x helm template ${release} ${chart} --namespace=${NS} [--version=${chart-version}] *values:--values=${_} *set:--set=${_} --output-dir=${TMP}/rendered
+      check "3. The API server accepts every rendered object (nothing is changed)" ok "" 8 "The cluster rejected at least one object. Typical reasons: a CRD is not installed, an API version this cluster does not serve, a field is invalid, or Pod Security refuses the pod." "get-cluster-crds get-cluster-api-versions check-pod-security-standards" kn apply --dry-run=server --recursive -f ${TMP}/rendered
+      endreport
+    ex: ["--namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0", "--namespace keycloak --release keycloak --chart ./helm/keycloak --output json"]
+    noauto_ex: true
+    perms: ["create (dry run) on every kind the chart contains"]
+    notes: ["Step 3 needs a reachable cluster. Without one it is reported as UNKNOWN and steps 1 and 2 still count.", "Helm hooks and tests are rendered and validated too.", *pin]
+    rel: [lint-helm-chart, template-helm-chart, diff-helm-release, install-helm-chart]
+
+  package-helm-chart:
+    p: Package a local chart folder into a versioned .tgz file.
+    a: ["chart+|dir|Chart folder", "output-dir=./output/charts|path|Folder for the package", "chart-version|version|Override the chart version", "app-version|str|Override the appVersion", *dep]
+    traits: [nons]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: run helm package ${chart} --destination=${output-dir} [--version=${chart-version}] [--app-version=${app-version}] ?dependency-update:--dependency-update
+    ex: ["--chart ./helm/java-application", "--chart ./helm/keycloak --chart-version 1.0.1 --output-dir ./output/offline-bundle/charts"]
+    noauto_ex: true
+    notes: ["The package can be pushed to an OCI registry with 'helm push FILE oci://REGISTRY/charts' or copied into AIRGAP_CHART_DIR."]
+    rel: [lint-helm-chart, download-helm-chart, generate-offline-bundle]
+
+  # ------------------------------------------------------------------ releases
+  list-helm-releases:
+    p: List Helm releases with status, chart and app version, including failed and pending ones.
+    a: ["filter|regex|Only releases whose name matches this regular expression"]
+    traits: [ns, allns]
+    fmt: text
+    b: |
+      let hmajor = fn tk_helm_major
+      if hmajor == 3
+        set h3 = true
+      end
+      print h list ?h3:--all ?all-namespaces:--all-namespaces ?!all-namespaces:--namespace=${NS} [--filter=${filter}] --time-format=2006-01-02T15:04:05Z07:00
+    ex: ["--namespace demo", "--all-namespaces", "--all-namespaces --filter keycloak"]
+    noauto_ex: true
+    perms: ["list secrets in the namespace (Helm keeps its release records in Secrets)"]
+    notes: ["STATUS deployed is the healthy state. failed, pending-install, pending-upgrade and uninstalling need attention: see check-helm-errors.", "Helm 4 lists releases in every state by default; on Helm 3 the script adds --all to get the same result."]
+    rel: [get-helm-release-status, get-helm-release-history, check-helm-errors]
+
+  get-helm-release-status:
+    p: Show the status, revision, last deployment time and notes of one release.
+    a: [*release, "show-resources!|Also list the Kubernetes objects of the release"]
+    fmt: text
+    b: |
+      print h status ${release} --namespace=${NS}
+      if show-resources
+        note ""
+        note "Objects of the release (live state):"
+        write-to ${TMP}/release-manifest.yaml h get manifest ${release} --namespace=${NS}
+        kn get -f ${TMP}/release-manifest.yaml
+      end
+    ex: ["--namespace demo --release demo-release", "--namespace keycloak --release keycloak --show-resources"]
+    noauto_ex: true
+    perms: ["get secrets in the namespace (Helm release records)"]
+    rel: [get-helm-release-history, get-helm-release-values, check-helm-errors, list-helm-releases]
+
+  get-helm-release-values:
+    p: Print the values a release was installed with; password-like values are hidden.
+    a: [*release, "all!|Include the chart defaults, not only your overrides", "revision|posint|Values of this revision instead of the current one", "show-secrets!|Print password-like values instead of hiding them"]
+    fmt: text
+    b: print-masked h get values ${release} --namespace=${NS} ?all:--all [--revision=${revision}]
+    ex: ["--namespace demo --release demo-release", "--namespace keycloak --release keycloak --all --output-file ./output/keycloak-values.yaml"]
+    noauto_ex: true
+    perms: ["get secrets in the namespace (Helm release records)"]
+    notes: ["Lines whose key looks like a password, secret, token or key are shown as ***. The masking is a safety net; charts can use unusual names, so still review before sharing.", "Good practice: keep passwords out of values entirely and reference an existing Secret instead (the toolkit's charts do)."]
+    rel: [get-helm-default-values, get-helm-release-manifest, upgrade-helm-chart]
+
+  get-helm-release-manifest:
+    p: Print the Kubernetes manifests a release installed; values of Secret objects are hidden.
+    a: [*release, "revision|posint|Manifest of this revision instead of the current one", "show-secrets!|Print Secret values instead of hiding them"]
+    fmt: text
+    b: print-redacted h get manifest ${release} --namespace=${NS} [--revision=${revision}]
+    ex: ["--namespace demo --release demo-release", "--namespace demo --release demo-release --revision 2 --output-file ./output/manifest-r2.yaml"]
+    noauto_ex: true
+    perms: ["get secrets in the namespace (Helm release records)"]
+    notes: ["This is what Helm applied, not necessarily what is in the cluster now. Compare with diff-helm-release.", "Hooks are not part of the manifest; see 'helm get hooks'."]
+    rel: [get-helm-release-values, diff-helm-release, template-helm-chart]
+
+  get-helm-release-history:
+    p: Show the revisions of a release with status, chart version and description.
+    a: [*release, "max=10|posint|Show at most this many revisions"]
+    fmt: text
+    b: print h history ${release} --namespace=${NS} --max=${max}
+    ex: ["--namespace demo --release demo-release", "--namespace keycloak --release keycloak --max 5"]
+    noauto_ex: true
+    perms: ["list secrets in the namespace (Helm release records)"]
+    x: "Every install, upgrade and rollback of a release is one line in its logbook. The logbook tells you what changed when, which version was running before, and which revision to return to when an upgrade goes wrong."
+    rel: [rollback-helm-release, get-helm-release-status, check-helm-errors]
+
+  diff-helm-release:
+    p: Show what an install or upgrade would change in the cluster, without changing anything.
+    a: [*release, *chart, "chart-version|version|Chart version (required for remote charts)", "values*|file|Values file (repeatable)", *set, "include-crds!|Also compare the chart's CRDs"]
+    op: read
+    fmt: text
+    b: |
+      if !chart-version
+        if !ok fn tk_path_exists ${chart}
+          fail 2 "Remote charts must be pinned: add --chart-version VERSION."
+        end
+      end
+      write-to ${TMP}/rendered.yaml x helm template ${release} ${chart} --namespace=${NS} [--version=${chart-version}] *values:--values=${_} *set:--set=${_} --no-hooks ?include-crds:--include-crds
+      kdiff ${TMP}/rendered.yaml
+    ex: ["--namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0", "--namespace demo --release grocery-api --chart ./helm/java-application --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.1"]
+    noauto_ex: true
+    perms: ["get and patch (dry run) on every kind the chart contains"]
+    notes: ["The chart is rendered on this computer and compared with the live objects by 'kubectl diff' (a server-side dry run). kubectl hides Secret values in the diff.", "Objects that the new chart no longer contains are NOT shown as removed; Helm deletes those during the upgrade.", "Hooks are left out of the comparison."]
+    rel: [upgrade-helm-chart, template-helm-chart, validate-helm-chart, get-helm-release-manifest]
+
+  install-helm-chart:
+    p: Install a chart as a release (or upgrade it when it already exists), pinned and with a wait.
+    a:
+      - *release
+      - *chart
+      - "chart-version|version|Chart version (required for remote charts)"
+      - *set
+      - no-wait
+      - rollback-on-failure
+      - "skip-crds!|Do not install the chart's CRDs"
+      - "no-hooks!|Do not run the chart's hooks"
+      - *dep
+    b: |
+      if !chart-version
+        if !ok fn tk_path_exists ${chart}
+          fail 2 "Remote charts must be pinned: add --chart-version VERSION."
+        end
+      end
+      helm-install ${release} ${chart} ${NS} "${chart-version}" *set:--set=${_} ?skip-crds:--skip-crds ?no-hooks:--no-hooks ?dependency-update:--dependency-update
+    ex:
+      - "--namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0"
+      - "--namespace demo --release grocery-api --chart ./helm/java-application --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0 --dry-run"
+      - "--namespace keda --release keda --chart kedacore/keda --chart-version 2.21.2 --rollback-on-failure --timeout 10m"
+    noauto_ex: true
+    x: "Installing a chart is like setting up a new counter from a kit: Helm unpacks the kit, fills in your choices (values) and puts every piece in place. Helm remembers the result as a 'release', so the same kit can later be upgraded or removed as one unit."
+    notes:
+      - "The script runs 'helm upgrade --install', so running it twice is safe."
+      - "By default it waits until the workloads are ready (--timeout, default 5 minutes). --no-wait returns at once."
+      - "--rollback-on-failure undoes a failed install or upgrade automatically."
+      - *pin
+      - *h34
+      - *crd
+      - "Passwords do not belong in --set or in values files. Create a Secret first and point the chart at it."
+      - "If Helm reports 'invalid ownership metadata', an object with that name already exists and belongs to something else. See check-helm-errors."
+    rel: [upgrade-helm-chart, validate-helm-chart, diff-helm-release, get-helm-release-status, uninstall-helm-release]
+
+  upgrade-helm-chart:
+    p: Upgrade an existing release to a new chart version or new values, pinned and with a wait.
+    a:
+      - *release
+      - *chart
+      - "chart-version|version|Chart version (required for remote charts)"
+      - *set
+      - no-wait
+      - rollback-on-failure
+      - "reuse-values!|Keep the values of the current release and merge the new ones in"
+      - "no-hooks!|Do not run the chart's hooks"
+      - *dep
+    b: |
+      if !chart-version
+        if !ok fn tk_path_exists ${chart}
+          fail 2 "Remote charts must be pinned: add --chart-version VERSION."
+        end
+      end
+      if !ok h status ${release} --namespace=${NS}
+        fail 6 "Release '${release}' is not installed in namespace '${NS}'. Use install-helm-chart for a first install."
+      end
+      helm-install ${release} ${chart} ${NS} "${chart-version}" *set:--set=${_} ?reuse-values:--reuse-values ?no-hooks:--no-hooks ?dependency-update:--dependency-update
+    ex:
+      - "--namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.1 --rollback-on-failure"
+      - "--namespace demo --release grocery-api --chart ./helm/java-application --set replicaCount=3 --reuse-values --dry-run"
+    noauto_ex: true
+    downtime: possible
+    notes:
+      - "Without --reuse-values the release gets exactly the values you pass now (plus chart defaults). Values you passed last time but not this time are gone - keep your values in files."
+      - "Run diff-helm-release first to see what will change."
+      - "A failed upgrade leaves the release in state 'failed' with the old pods still running; fix and upgrade again, or use rollback-helm-release."
+      - *h34
+      - *crd
+    rel: [diff-helm-release, rollback-helm-release, get-helm-release-history, install-helm-chart]
+
+  rollback-helm-release:
+    p: Return a release to its previous revision (or to a chosen one).
+    a: [*release, "to-revision|posint|Revision to return to (default: the previous one)", no-wait]
+    traits: [ns, confirm, change, timeout]
+    op: change
+    b: |
+      if !ok h status ${release} --namespace=${NS}
+        fail 6 "Release '${release}' is not installed in namespace '${NS}'."
+      end
+      banner "Roll back Helm release '${release}'"
+      confirm "Roll back release '${release}' in namespace '${NS}'?"
+      if dry-run
+        let hmajor = fn tk_helm_major
+        if hmajor == 3
+          helm rollback ${release} ?to-revision:${to-revision} --namespace=${NS} --dry-run
+        else
+          helm rollback ${release} ?to-revision:${to-revision} --namespace=${NS} --dry-run=server
+        end
+        note "DRY RUN: nothing was changed."
+      else
+        helm rollback ${release} ?to-revision:${to-revision} --namespace=${NS} ?!no-wait:--wait --timeout=${timeout}s
+        note "Done. A rollback is recorded as a NEW revision in the history."
+      end
+    ex: ["--namespace demo --release demo-release --dry-run", "--namespace demo --release demo-release --to-revision 2 --yes"]
+    noauto_ex: true
+    downtime: possible
+    notes: ["A rollback restores the Kubernetes objects of the earlier revision. It does not restore data: database contents, realm changes and deleted volumes stay as they are.", "CRDs are not rolled back."]
+    rel: [get-helm-release-history, upgrade-helm-chart, rollback-deployment, check-helm-errors]
+
+  uninstall-helm-release:
+    p: Remove a release and the objects it installed, after confirmation.
+    a: [*release, "keep-history!|Keep the release history so that the uninstall can be rolled back"]
+    traits: [ns, confirm, change, timeout]
+    op: destroy
+    b: |
+      guard-namespace ${NS}
+      if keep-history
+        banner "Uninstall Helm release '${release}' (keeping its history)"
+        confirm "About to uninstall Helm release '${release}' from namespace '${NS}'."
+        if dry-run
+          helm uninstall ${release} --namespace=${NS} --keep-history --dry-run
+        else
+          helm uninstall ${release} --namespace=${NS} --keep-history --wait --timeout=${timeout}s
+        end
+      else
+        helm-uninstall ${release} ${NS}
+      end
+    ex: ["--namespace demo --release demo-release --dry-run", "--namespace demo --release demo-release --yes"]
+    noauto_ex: true
+    downtime: likely
+    notes:
+      - "Kept on purpose: PersistentVolumeClaims created by StatefulSets, CRDs, and objects with the annotation helm.sh/resource-policy: keep. Remove them yourself if you really want the data gone (delete-persistent-volume-claim)."
+      - "The namespace itself is not deleted."
+      - "Uninstalling a release in a protected namespace is refused."
+    rel: [list-helm-releases, delete-persistent-volume-claim, delete-namespace, cleanup-demo]
+
+  test-helm-release:
+    p: Run the test hooks of a release (the pods in the chart's tests folder).
+    a: [*release, "logs!|Print the logs of the test pods"]
+    traits: [ns, timeout]
+    op: change
+    dryrun: false
+    fmt: text
+    b: |
+      note "Running the Helm tests of release '${release}' in namespace '${NS}' (test pods are created in the cluster)."
+      helm test ${release} --namespace=${NS} --timeout=${timeout}s ?logs:--logs
+    ex: ["--namespace demo --release demo-release", "--namespace demo --release demo-release --logs --timeout 3m"]
+    noauto_ex: true
+    perms: ["create pods in the namespace (the test pods)"]
+    notes: ["Helm tests are small pods that call the application and exit 0 on success. Each toolkit chart ships at least one.", "Test pods stay in the namespace afterwards so you can read their logs; they are removed by the next test run or by uninstall."]
+    rel: [get-helm-release-status, check-helm-errors, test-java-api]
+
+  check-helm-errors:
+    p: Find releases that are failed or stuck and explain how to recover.
+    a: ["release|k8sname|Look closely at this release"]
+    traits: [ns, allns]
+    concept: error
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Helm error check"
+      field "Scope" "${NS}"
+      show "Helm version" x helm version --short
+      wcheck "No release is in state 'failed'" empty "" 13 "These releases failed during install, upgrade or rollback." "get-helm-release-status get-helm-release-history rollback-helm-release" h list --failed --short ?all-namespaces:--all-namespaces ?!all-namespaces:--namespace=${NS}
+      wcheck "No release is stuck in a pending state" empty "" 13 "A Helm command was interrupted (Ctrl+C, timeout, lost connection) and left the release locked. New upgrades answer 'another operation is in progress'." "get-helm-release-history rollback-helm-release uninstall-helm-release" h list --pending --short ?all-namespaces:--all-namespaces ?!all-namespaces:--namespace=${NS}
+      wcheck "No release is half uninstalled" empty "" 13 "An uninstall did not finish." "uninstall-helm-release" h list --uninstalling --short ?all-namespaces:--all-namespaces ?!all-namespaces:--namespace=${NS}
+      if release
+        section "Release ${release}"
+        evidence "Status" h status ${release} --namespace=${NS}
+        evidence "Last revisions" h history ${release} --namespace=${NS} --max=5
+        catalog join h status ${release} --namespace=${NS} -- tpl @warn-events events --field-selector=type=Warning
+      end
+      section "How to recover"
+      infoline "failed after an UPGRADE: the previous pods usually still run. Fix the values and upgrade again, or run rollback-helm-release."
+      infoline "failed after a first INSTALL: run uninstall-helm-release, fix the cause, install again."
+      infoline "pending-install / pending-upgrade: run rollback-helm-release (or uninstall-helm-release for a first install) to clear the lock."
+      infoline "'invalid ownership metadata' or 'already exists': an object with that name was created outside this release. Delete it, or rename your release."
+      infoline "'no matches for kind': a CRD is missing. Helm installs CRDs only on first install and never upgrades them; install the CRDs first."
+      infoline "'timed out waiting for the condition': pods did not become Ready in time. Look at get-pod-errors, then raise --timeout if the application is just slow."
+      endreport
+    ex: ["--all-namespaces", "--namespace demo --release demo-release", "--all-namespaces --output json --fail-on-warning"]
+    noauto_ex: true
+    perms: ["list secrets (Helm release records) in the namespaces you check"]
+    rel: [get-helm-release-history, rollback-helm-release, get-recent-errors, diagnose-helm]

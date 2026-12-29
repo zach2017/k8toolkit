@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "monitoring values",
+  "type": "object",
+  "properties": {
+    "selectorLabels": {"type": "object"},
+    "istio": {"type": "object"},
+    "keda": {"type": "object", "properties": {"enabled": {"type": "boolean"}, "namespace": {"type": "string"}, "interval": {"type": "string"}}},
+    "directPodMonitors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+          "namespaces": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+          "labels": {"type": "object", "minProperties": 1},
+          "port": {"type": "string"},
+          "path": {"type": "string", "pattern": "^/"},
+          "interval": {"type": "string"}
+        },
+        "required": ["name", "namespaces", "labels", "port"]
+      }
+    },
+    "rules": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "applicationNamespaces": {"type": "string", "minLength": 1},
+        "thresholds": {
+          "type": "object",
+          "properties": {
+            "podRestartsPerHour": {"type": "number", "minimum": 0},
+            "http5xxRatio": {"type": "number", "minimum": 0, "maximum": 1},
+            "latencyP95Seconds": {"type": "number", "exclusiveMinimum": 0},
+            "certificateExpiryDays": {"type": "number", "minimum": 1},
+            "cpuThrottlingRatio": {"type": "number", "minimum": 0, "maximum": 1},
+            "memoryLimitRatio": {"type": "number", "minimum": 0, "maximum": 1}
+          }
+        }
+      }
+    },
+    "dashboards": {"type": "object"}
+  }
+}

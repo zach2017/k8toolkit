@@ -1,0 +1,14 @@
+# Istio ingress gateway (chart "gateway" 1.32.2). The release name
+# istio-ingressgateway gives the pods the labels app=istio-ingressgateway and
+# istio=ingressgateway, and the service account istio-ingressgateway.
+autoscaling:
+  enabled: false
+replicaCount: 1
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    memory: 512Mi
+service:
+  type: LoadBalancer

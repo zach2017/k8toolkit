@@ -1,0 +1,228 @@
+category: 09-errors
+title: Events and Error Analysis
+concept: error
+doc: docs/33-Troubleshooting.md
+about: |
+  Find, explain and export errors: warning events, failed events, restart
+  history, termination reasons, error lines in application logs, and reports
+  that recognise well-known problems (CrashLoopBackOff, ImagePullBackOff,
+  OOMKilled, probe failures, HTTP 401/403/503 and many more) and explain each
+  one in plain language. Every script here is read-only: problems are
+  explained, never fixed automatically.
+docs:
+  - https://kubernetes.io/docs/tasks/debug/debug-application/
+  - https://kubernetes.io/docs/reference/kubectl/generated/kubectl_events/
+
+cols:
+  events: &ecols
+    "LAST-SEEN:age": '={{or .lastTimestamp .eventTime .metadata.creationTimestamp}}'
+    NAMESPACE: .metadata.namespace
+    TYPE: .type
+    REASON: .reason
+    OBJECT: '={{.involvedObject.kind}}/{{.involvedObject.name}}'
+    COUNT: '={{or .count 1}}'
+    "MESSAGE:unq": '={{printf "%q" .message}}'
+default_cols: events
+
+tpl:
+  event-lines: '{{range .items}}{{or .lastTimestamp .eventTime .metadata.creationTimestamp}}{{"\t"}}{{.involvedObject.kind}}/{{.involvedObject.name}} {{.reason}}: {{printf "%.200s" .message}}{{"\n"}}{{end}}'
+  state-lines: '{{range $p := .items}}{{range .status.initContainerStatuses}}{{with .state.waiting}}{{$p.metadata.name}} (init) {{.reason}}: {{printf "%.160s" (or .message "")}}{{"\n"}}{{end}}{{end}}{{range .status.containerStatuses}}{{$c := .name}}{{with .state.waiting}}{{$p.metadata.name}}/{{$c}} {{.reason}}: {{printf "%.160s" (or .message "")}}{{"\n"}}{{end}}{{with .state.terminated}}{{if ne .reason "Completed"}}{{$p.metadata.name}}/{{$c}} {{.reason}} exit code {{.exitCode}}{{"\n"}}{{end}}{{end}}{{with .lastState.terminated}}{{if ne .reason "Completed"}}{{$p.metadata.name}}/{{$c}} last terminated: {{.reason}} exit code {{.exitCode}}{{"\n"}}{{end}}{{end}}{{end}}{{if eq (or .status.reason "") "Evicted"}}{{$p.metadata.name}} Evicted: {{printf "%.160s" (or .status.message "")}}{{"\n"}}{{end}}{{end}}'
+  problem-text: '{{range .items}}{{.involvedObject.kind}}/{{.involvedObject.name}} {{.reason}}: {{printf "%.300s" .message}}{{"\n"}}{{end}}'
+  failed-pods: '{{range .items}}{{if or (eq .status.phase "Failed") (eq .status.phase "Unknown")}}{{.metadata.name}}: {{.status.phase}} {{or .status.reason ""}}{{"\n"}}{{end}}{{end}}'
+  restarted: '{{range $p := .items}}{{range .status.containerStatuses}}{{if gt .restartCount 0}}{{$p.metadata.name}}/{{.name}}: {{.restartCount}} restart(s){{with .lastState.terminated}}, last reason {{.reason}} (exit {{.exitCode}}){{end}}{{"\n"}}{{end}}{{end}}{{end}}'
+
+tasks:
+  get-warning-events:
+    p: List Warning events, newest last, optionally only those of the last minutes or hours.
+    a: [since]
+    concept: events
+    list: events
+    selector: false
+    sel: "--field-selector=type=Warning --sort-by=.lastTimestamp"
+    ex: ["--namespace demo", "--all-namespaces --since 30m", "--namespace demo --output json --output-file ./output/warnings.json"]
+    noauto_ex: true
+    w: ["Something is wrong and you want to see what Kubernetes itself has noticed.", "After a deployment, to confirm nothing complained."]
+    notes: ["Kubernetes keeps events for about one hour by default. Older problems are no longer listed.", "--since filters on the time the event was last seen."]
+    rel: [get-failed-events, get-recent-errors, get-namespace-events, summarize-errors, export-events]
+
+  get-failed-events:
+    p: List events that report a failure (Failed..., BackOff, Unhealthy, Evicted and similar).
+    a: [since]
+    concept: events
+    list: events
+    selector: false
+    where: 'or (eq (printf "%.6s" .reason) "Failed") (eq .reason "BackOff" "Unhealthy" "Evicted" "OOMKilling" "ErrImagePull" "ImagePullBackOff" "InspectFailed" "NodeNotReady" "Rebooted" "SystemOOM" "NetworkNotReady" "DeadlineExceeded" "BackoffLimitExceeded" "ProbeWarning" "InvalidDiskCapacity" "FreeDiskSpaceFailed" "KEDAScalerFailed" "ScaledObjectCheckFailed")'
+    sel: "--sort-by=.lastTimestamp"
+    ex: ["--namespace demo", "--all-namespaces --since 1h --output csv"]
+    noauto_ex: true
+    notes: ["Reasons that start with 'Failed' (FailedScheduling, FailedMount, FailedCreate ...) and a fixed list of failure reasons are shown.", "For the meaning of a reason run summarize-errors or generate-error-report."]
+    rel: [get-warning-events, get-recent-errors, summarize-errors, get-pod-events]
+
+  get-recent-errors:
+    p: Show what went wrong recently in a namespace (warning events, containers in error states, failed pods, restarts).
+    a: ["since=30m|duration|How far back to look for events"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Recent errors"
+      field "Namespace" "${NS}"
+      field "Looking back" "${since}"
+      stat "Warning events in the time window" warning_events count newer ${since} tpl @event-lines events --field-selector=type=Warning
+      wcheck "No warning events in the time window" empty "" 15 "Kubernetes recorded warnings. The newest are listed below." "get-warning-events get-failed-events" last 20 newer ${since} tpl @event-lines events --field-selector=type=Warning --sort-by=.lastTimestamp
+      wcheck "No container is waiting or terminated with an error" empty "" 15 "These containers are not running normally right now." "get-pod-errors diagnose-pod get-previous-logs" tpl @state-lines pods
+      wcheck "No pod is in phase Failed or Unknown" empty "" 15 "These pods ended with an error or lost contact with their node." "get-failed-pods describe-pod" tpl @failed-pods pods
+      wcheck "No container has restarted" empty "" 15 "Restarts mean a container crashed, was killed for memory, or failed its liveness probe." "get-restart-history get-termination-reasons" tpl @restarted pods
+      endreport
+    ex: ["--namespace demo", "--namespace demo --since 2h --output json", "--namespace demo --fail-on-warning"]
+    noauto_ex: true
+    w: ["First look when someone says 'the application is broken'.", "After a deployment or a cluster change."]
+    notes: ["Events older than about one hour are usually gone from the cluster.", "Restart counts are totals since the pod started, not only inside the time window."]
+    rel: [summarize-errors, generate-error-report, get-application-errors, diagnose-namespace]
+
+  get-application-errors:
+    p: Print the error lines from the logs of an application's pods.
+    a:
+      - "name|k8sname|Deployment whose pods to read"
+      - "selector|selector|Label selector of the pods (instead of --name)"
+      - "severity=ERROR|enum:ERROR,WARN,INFO,DEBUG|Lowest log level to keep"
+      - "since=1h|duration|Only logs newer than this"
+      - "tail=2000|int|Lines to read per container before filtering"
+    concept: logs
+    fmt: text,json
+    b: |
+      conflict name selector
+      if name
+        let sel = tpl @selector-of deployment ${name}
+        logs selector ${sel}
+      elif selector
+        logs selector ${selector}
+      else
+        logs all
+      end
+    ex: ["--namespace demo --name grocery-api", "--namespace demo --selector app=grocery-api --since 15m --exclude health", "--namespace demo --severity WARN --output json --output-file ./output/errors.json"]
+    noauto_ex: true
+    notes:
+      - "Error lines are found by text markers (ERROR, FATAL, Exception, 'Caused by:', Java stack frames). Applications that log in another style need --search."
+      - "Values that look like passwords or tokens are replaced with *** unless --no-mask is given."
+    rel: [search-logs, get-java-logs, summarize-errors, get-recent-errors]
+
+  get-restart-history:
+    p: List containers that restarted, with the reason, exit code and time of the last termination.
+    a: [pod]
+    concept: pod
+    list: pods
+    sub: .status.containerStatuses
+    where: 'gt .restartCount 0'
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      RESTARTS: .restartCount
+      LAST-REASON: .lastState.terminated.reason
+      EXIT-CODE: .lastState.terminated.exitCode
+      LAST-STARTED: .lastState.terminated.startedAt
+      "LAST-FINISHED:age": .lastState.terminated.finishedAt
+      RUNNING-SINCE: .state.running.startedAt
+    expect: ["One row per container that has restarted at least once. 'No resources found' means nothing restarted."]
+    notes: ["Kubernetes remembers only the most recent termination of each container.", "Exit code 137 = killed (often OOMKilled), 143 = asked to stop (SIGTERM), 1 = the application reported an error."]
+    rel: [get-termination-reasons, get-previous-logs, get-pod-restarts, diagnose-crashloop]
+
+  get-termination-reasons:
+    p: List why containers stopped (reason, exit code, signal and message), for current and previous terminations.
+    a: [pod]
+    concept: pod
+    list: pods
+    sub: .status.containerStatuses
+    rowpre: '{{$t := ""}}{{$when := "current"}}{{with .state.terminated}}{{$t = .}}{{else}}{{with .lastState.terminated}}{{$t = .}}{{$when = "previous"}}{{end}}{{end}}'
+    where: $t
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      WHICH: $when
+      REASON: $t.reason
+      EXIT-CODE: $t.exitCode
+      SIGNAL: $t.signal
+      "FINISHED:age": $t.finishedAt
+      "MESSAGE:unq": '={{printf "%q" (or $t.message "")}}'
+    x: "When a container stops, Kubernetes writes down why, like a note left on a closed counter: 'out of stock', 'sent home', 'finished for the day'. This script reads those notes. 'Completed' with exit code 0 is a normal end; anything else is worth a look."
+    notes:
+      - "Common exit codes: 0 finished normally; 1 application error; 126 command cannot be run; 127 command not found; 137 killed with SIGKILL (OOMKilled or forced stop); 139 crashed with a memory fault; 143 stopped with SIGTERM."
+      - "OOMKilled means the container went over its memory limit. See diagnose-oom."
+    rel: [get-restart-history, get-oom-killed-pods, get-previous-logs, diagnose-oom]
+
+  export-events:
+    p: Save the events of a namespace (or of all namespaces) to a file for an incident record.
+    a:
+      - since
+      - "warnings-only!|Save only Warning events"
+      - "file|path|File to write (default: output/events-TIMESTAMP.FORMAT)"
+      - force
+      - "output=json|enum:json,csv,yaml,markdown,html,table|File format"
+    concept: events
+    op: local
+    traits: [allns]
+    b: |
+      default file = ${OUT}/events-${STAMP}.${output}
+      if warnings-only
+        export-table ${file} "LAST-SEEN,NAMESPACE,TYPE,REASON,OBJECT,COUNT,MESSAGE:unq" newer ${since} tpl @rows events --field-selector=type=Warning --sort-by=.lastTimestamp
+      else
+        export-table ${file} "LAST-SEEN,NAMESPACE,TYPE,REASON,OBJECT,COUNT,MESSAGE:unq" newer ${since} tpl @rows events --sort-by=.lastTimestamp
+      end
+    tpl:
+      rows: '{{range .items}}{{or .lastTimestamp .eventTime .metadata.creationTimestamp}}{{"\t"}}{{.metadata.namespace}}{{"\t"}}{{.type}}{{"\t"}}{{.reason}}{{"\t"}}{{.involvedObject.kind}}/{{.involvedObject.name}}{{"\t"}}{{or .count 1}}{{"\t"}}{{printf "%q" .message}}{{"\n"}}{{end}}'
+    ex: ["--namespace demo", "--all-namespaces --warnings-only --since 2h --output csv", "--namespace demo --file ./output/incident-42-events.json --force"]
+    noauto_ex: true
+    expect: ["The name of the file that was written. Nothing in the cluster is changed."]
+    notes: ["Kubernetes deletes events after about one hour, so export them soon after an incident.", "An existing file is not overwritten unless --force is given."]
+    rel: [export-logs, get-warning-events, generate-error-report, collect-support-bundle]
+
+  summarize-errors:
+    p: Count the well-known problems found in events and container states, or list every problem the toolkit can recognise.
+    a: ["list!|List every problem in the catalog instead of scanning the cluster", "problem|name|Print the full explanation of one catalog entry, for example crashloopbackoff"]
+    traits: [allns]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      if problem
+        explain-error ${problem}
+      elif list
+        table "ID,PROBLEM,RELATED-SCRIPTS" fn tk_catalog_list
+      else
+        table "PROBLEM,OCCURRENCES,ID,EXAMPLE" catalog-count join tpl @problem-text events --field-selector=type=Warning -- tpl @state-lines pods
+        note "Run generate-error-report for the explanation of each problem, or summarize-errors --problem ID for one."
+      end
+    ex: ["--namespace demo", "--all-namespaces --output json", "--list", "--problem crashloopbackoff"]
+    noauto_ex: true
+    nokubectl: true
+    x: "Many different-looking error messages come from a small number of well-known problems. This script reads the warning events and container states and counts how often each known problem shows up - like a store manager tallying complaints by type instead of reading every note one by one."
+    expect: ["A table with one row per recognised problem: how many lines matched, the catalog ID and one example line.", "An empty table means no known problem pattern was found - it does not prove the namespace is healthy."]
+    notes: ["The catalog is in lib/common/error-catalog.tsv. --list and --problem work without a cluster."]
+    rel: [generate-error-report, get-recent-errors, get-warning-events, get-application-errors]
+
+  generate-error-report:
+    p: Produce a report that explains every well-known problem found in a namespace (evidence, causes, checks and fixes).
+    a: ["include-logs!|Also scan recent application logs (slower)", "since=1h|duration|How far back to read logs when --include-logs is set", "tail=500|int|Log lines per container to scan when --include-logs is set"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Error report"
+      field "Namespace" "${NS}"
+      stat "Warning events" warning_events count tpl @problem-text events --field-selector=type=Warning
+      stat "Containers not running normally" abnormal_containers count tpl @state-lines pods
+      evidence "Containers that are waiting, terminated or were terminated before" tpl @state-lines pods
+      section "Known problems found in events and container states"
+      catalog join tpl @problem-text events --field-selector=type=Warning -- tpl @state-lines pods
+      if include-logs
+        section "Known problems found in application logs"
+        catalog fn tk_logs all
+      end
+      section "How to read this report"
+      infoline "Each [FOUND] block is a confirmed observation followed by POSSIBLE causes. Verify a cause with the listed commands before changing anything. Nothing was changed by this report."
+      endreport
+    ex: ["--namespace demo", "--namespace demo --include-logs --since 30m", "--namespace demo --output html --output-file ./output/error-report.html"]
+    noauto_ex: true
+    w: ["You need one document that says what is wrong, why it may be wrong and what to check next.", "You are handing an incident over to someone else."]
+    expect:
+      - "For every recognised problem: 1) observed evidence, 2) plain-language explanation, 3) likely causes, 4) verification commands, 5) recommended actions, 6) related scripts, 7) documentation links."
+      - "Confirmed observations and possible causes are labelled separately. No change is made."
+    rel: [summarize-errors, get-recent-errors, diagnose-namespace, generate-troubleshooting-report]

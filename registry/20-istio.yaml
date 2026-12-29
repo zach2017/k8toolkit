@@ -1,0 +1,665 @@
+category: 20-istio
+title: Istio (installation and management)
+concept: istio
+doc: docs/15-Istio-Installation.md
+traits: [nons]
+about: |
+  Install, inspect, upgrade and remove a self-managed Istio service mesh with
+  Helm, in separate ordered stages, and work with an Istio that Azure AKS
+  manages for you. Sidecar mode is the main architecture of this toolkit.
+
+  Installation order (each stage has its own script and its own check):
+    1. check-istio-prerequisites     5. install-istio-gateway, verify-istio-gateway
+    2. detect-istio-installation     6. enable-sidecar-injection (per namespace)
+    3. add-istio-repository          7. restart-injected-deployment, verify-sidecars
+    4. install-istio-base, verify-istio-base, install-istiod, verify-istiod
+
+  If AKS manages Istio (the "Istio add-on"), the install, upgrade and uninstall
+  scripts refuse to run: two control planes fighting over the same pods is the
+  worst kind of outage. Use the read-only scripts and enable-sidecar-injection
+  with --revision instead.
+
+  Ambient mode (no sidecars) is a different data plane. The scripts never mix
+  the two: enable-sidecar-injection refuses a namespace that is labelled for
+  ambient mode.
+docs:
+  - https://istio.io/latest/docs/setup/install/helm/
+  - https://istio.io/latest/docs/setup/upgrade/helm/
+  - https://istio.io/latest/docs/releases/supported-releases/
+  - https://learn.microsoft.com/azure/aks/istio-about
+
+x-args:
+  pod: &pod "pod+|k8sname|Pod name (see get-istio-proxies)"
+  rev: &rev "revision|name|Istio revision (for revision-based installations and the AKS add-on, for example asm-1-27)"
+  notes:
+    managed: &managed "If AKS manages Istio (get-aks-istio-status, detect-istio-installation), this script stops with exit code 17 instead of installing a second control plane."
+    pinned: &pinned "The chart version is pinned in config/versions.yaml (see VERSION-MATRIX.md). --chart-version overrides it; use a version that supports your Kubernetes version."
+    ictl: &ictl "Needs istioctl of the same minor version as the control plane (check-istioctl)."
+
+tasks:
+  check-istio-prerequisites:
+    p: Check that this cluster and this computer are ready for a self-managed Istio installation.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Istio prerequisites"
+      field "Pinned Istio version" "${VER.istio.version}"
+      field "Kubernetes versions supported by it" "${VER.istio.k8s}"
+      show "Kubernetes version of the cluster" fn tk_k8s_server_version
+      show "Istio already present" fn tk_component_state istio
+      section "Tools on this computer"
+      check "Helm is installed" ok "" 3 "Helm was not found. The Istio installation scripts use Helm charts." "check-helm install-local-tool" fn tk_tool_at_least helm
+      wcheck "istioctl is installed" ok "" 3 "istioctl is optional, but the proxy inspection scripts (get-istio-proxy-status, analyze-istio) need it." "check-istioctl" fn tk_tool_at_least istioctl
+      section "Cluster"
+      check "The cluster answers" ok "" 4 "The API server did not answer." "check-cluster-access" k get --raw=/version
+      check "You may create CustomResourceDefinitions" eq yes 5 "Installing Istio needs cluster administrator rights (CRDs, cluster roles, admission webhooks)." "check-user-permission" k auth can-i create customresourcedefinitions.apiextensions.k8s.io
+      check "You may create admission webhooks" eq yes 5 "Installing istiod creates admission webhooks." "check-user-permission" k auth can-i create mutatingwebhookconfigurations.admissionregistration.k8s.io
+      wcheck "Istio is not managed by the platform (AKS add-on)" fail "" 17 "AKS already manages Istio in this cluster. Do not install a second one; use the managed mesh." "get-aks-istio-status detect-istio-installation" fn tk_component_managed istio
+      wcheck "No other Istio control plane is installed" fail "" 17 "An Istio control plane already exists. Upgrade it (upgrade-istiod) instead of installing another one." "detect-istio-installation get-istio-version" fn tk_component_installed istio
+      check "At least one node is Ready" ge 1 15 "No node is Ready: nothing can be scheduled." "get-node-status" count ctpl '{{range .items}}{{range .status.conditions}}{{if and (eq .type "Ready") (eq .status "True")}}x{{"\n"}}{{end}}{{end}}{{end}}' nodes
+      show "CPU and memory that pods may use, per node" ctpl '{{range .items}}{{.metadata.name}}: cpu={{.status.allocatable.cpu}} memory={{.status.allocatable.memory}}{{"\n"}}{{end}}' nodes
+      endreport
+    notes: ["Read-only. Nothing is installed or changed.", "Istio plus the demonstration needs about 2 CPU cores and 4 GiB of memory that pods may use."]
+    rel: [detect-istio-installation, add-istio-repository, install-istio-base, check-helm, check-istioctl]
+
+  get-istio-version:
+    p: Show the Istio version of the control plane, the gateways and this computer's istioctl.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Istio versions"
+      field "Pinned in this toolkit" "${VER.istio.version}"
+      show "Control plane image(s)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .spec.template.spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}' deployments --all-namespaces --selector=app=istiod
+      show "Ingress gateway proxy image(s)" ctpl '{{range .items}}{{.metadata.name}}: {{range .spec.containers}}{{if eq .name "istio-proxy"}}{{.image}}{{end}}{{end}}{{"\n"}}{{end}}' pods --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      show "Helm releases" h list --all-namespaces --filter=istio --no-headers
+      if ok has istioctl
+        show "istioctl on this computer" fn tk_tool_version istioctl
+      else
+        skip "istioctl on this computer" "istioctl is not installed"
+      end
+      endreport
+    notes: ["Control plane and sidecars should be on the same minor version; sidecars may lag one minor version behind during an upgrade.", "Sidecars keep their old version until their pods are restarted (restart-injected-deployment)."]
+    rel: [get-istio-proxies, get-istio-revisions, upgrade-istiod, check-istioctl]
+
+  detect-istio-installation:
+    p: Find out whether Istio is installed, by whom (Helm or the AKS add-on) and in which mode.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Istio installation"
+      show "State" fn tk_component_state istio
+      section "Who manages it"
+      wcheck "Istio is self-managed (not the AKS add-on)" fail "" 17 "AKS manages Istio here (namespace aks-istio-system). Do not install, upgrade or remove it with Helm; use az aks mesh commands." "get-aks-istio-status" k get namespace aks-istio-system -o name
+      show "Helm releases named istio*" h list --all-namespaces --filter=istio --no-headers
+      section "Control plane"
+      show "istiod deployments" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}} revision={{with index .metadata.labels "istio.io/rev"}}{{.}}{{end}} ready={{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}' deployments --all-namespaces --selector=app=istiod
+      show "Istio CRDs installed" count grep 'istio\.io' k get customresourcedefinitions -o name
+      section "Data plane mode"
+      show "Namespaces with sidecar injection" ctpl '{{range .items}}{{if or (eq (index .metadata.labels "istio-injection") "enabled") (index .metadata.labels "istio.io/rev")}}{{.metadata.name}} {{end}}{{end}}' namespaces
+      show "Namespaces in ambient mode" ctpl '{{range .items}}{{if eq (index .metadata.labels "istio.io/dataplane-mode") "ambient"}}{{.metadata.name}} {{end}}{{end}}' namespaces
+      show "ztunnel (ambient data plane) DaemonSets" count k get daemonsets --all-namespaces --selector=app=ztunnel -o name
+      endreport
+    notes: ["A namespace must use ONE data plane: sidecars or ambient. A namespace listed on both lines above is misconfigured.", "On AKS with the add-on, injection uses the label istio.io/rev=asm-X-Y instead of istio-injection=enabled."]
+    rel: [get-istio-status, get-istio-revisions, check-sidecar-injection, get-aks-istio-status]
+
+  add-istio-repository:
+    p: Add the official Istio Helm chart repository to this computer (or refresh it).
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      helm-repo-add ${VER.istio.repo_name} ${VER.istio.repo_url}
+      run helm repo update ${VER.istio.repo_name}
+      note "Done. Charts available: base, istiod, gateway, cni, ztunnel. See get-istio-chart-versions."
+    ex: [""]
+    noauto_ex: true
+    deps: [helm]
+    notes: ["This changes only Helm's settings on this computer, nothing in a cluster.", "In a network without internet access set INTERNAL_HELM_REPO_URL or AIRGAP_CHART_DIR in your profile instead (see the air-gap guide)."]
+    rel: [get-istio-chart-versions, install-istio-base, add-helm-repository]
+
+  get-istio-chart-versions:
+    p: List the chart versions that the Istio repository offers, newest first.
+    a: ["chart=istiod|enum:base,istiod,gateway,cni,ztunnel|Which Istio chart"]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      run helm search repo ${VER.istio.repo_name}/${chart} --versions --max-col-width=60
+      note "Pinned in this toolkit: ${VER.istio.version}. Use the SAME version for base, istiod and gateway."
+    ex: ["", "--chart gateway"]
+    noauto_ex: true
+    deps: [helm]
+    notes: ["Run add-istio-repository first.", "Check the Kubernetes versions an Istio release supports before choosing it (istio.io, supported releases)."]
+    rel: [add-istio-repository, get-istio-version, upgrade-istiod]
+
+  install-istio-base:
+    p: "Stage 1 of the Istio installation: install the base chart (CRDs and cluster-wide resources)."
+    op: change
+    admin: yes
+    b: |
+      if ok fn tk_component_managed istio
+        fail 17 "AKS manages Istio in this cluster. Not installing a second one. Use get-aks-istio-status."
+      end
+      censure "Namespace ${CFG.ISTIO_NAMESPACE}" namespace ${CFG.ISTIO_NAMESPACE}
+      helm-component istio
+      if !dry-run
+        note "Next: verify-istio-base, then install-istiod."
+      end
+    ex: ["--dry-run", "", "--profile kind --timeout 5m"]
+    noauto_ex: true
+    notes: [*managed, *pinned, "Running it again is safe (helm upgrade --install).", "The CRDs stay in the cluster when the release is removed; uninstall-istio-base explains how to remove them."]
+    rel: [check-istio-prerequisites, verify-istio-base, install-istiod, uninstall-istio-base]
+
+  verify-istio-base:
+    p: Verify stage 1 - the Istio base release is deployed and every Istio CRD is established.
+    fmt: text,json,yaml,csv,markdown,html
+    tpl:
+      crd-established: '{{range .status.conditions}}{{if eq .type "Established"}}{{.status}}{{end}}{{end}}'
+    b: |
+      report "Istio base verification"
+      check "Helm release ${VER.istio.release} is deployed" match deployed 13 "The base release is missing or not in state 'deployed'." "install-istio-base get-helm-release-status" h status ${VER.istio.release} --namespace=${CFG.ISTIO_NAMESPACE} --output=json
+      check "CRD virtualservices.networking.istio.io" eq True 6 "CRD missing or not established." "install-istio-base" ctpl @crd-established customresourcedefinition virtualservices.networking.istio.io
+      check "CRD destinationrules.networking.istio.io" eq True 6 "CRD missing or not established." "install-istio-base" ctpl @crd-established customresourcedefinition destinationrules.networking.istio.io
+      check "CRD gateways.networking.istio.io" eq True 6 "CRD missing or not established." "install-istio-base" ctpl @crd-established customresourcedefinition gateways.networking.istio.io
+      check "CRD serviceentries.networking.istio.io" eq True 6 "CRD missing or not established." "install-istio-base" ctpl @crd-established customresourcedefinition serviceentries.networking.istio.io
+      check "CRD peerauthentications.security.istio.io" eq True 6 "CRD missing or not established." "install-istio-base" ctpl @crd-established customresourcedefinition peerauthentications.security.istio.io
+      check "CRD requestauthentications.security.istio.io" eq True 6 "CRD missing or not established." "install-istio-base" ctpl @crd-established customresourcedefinition requestauthentications.security.istio.io
+      check "CRD authorizationpolicies.security.istio.io" eq True 6 "CRD missing or not established." "install-istio-base" ctpl @crd-established customresourcedefinition authorizationpolicies.security.istio.io
+      check "CRD telemetries.telemetry.istio.io" eq True 6 "CRD missing or not established." "install-istio-base" ctpl @crd-established customresourcedefinition telemetries.telemetry.istio.io
+      endreport
+    rel: [install-istio-base, get-istio-crds, install-istiod]
+
+  install-istiod:
+    p: "Stage 2 of the Istio installation: install the control plane (istiod)."
+    a: [*rev]
+    op: change
+    admin: yes
+    b: |
+      if ok fn tk_component_managed istio
+        fail 17 "AKS manages Istio in this cluster. Not installing a second control plane. Use get-aks-istio-status."
+      end
+      if !ok k get customresourcedefinition virtualservices.networking.istio.io -o name
+        fail 6 "The Istio CRDs are missing. Run install-istio-base (and verify-istio-base) first."
+      end
+      helm-component istiod [--set=revision=${revision}]
+      if !dry-run
+        note "Next: verify-istiod, then install-istio-gateway."
+      end
+    ex: ["--dry-run", "", "--profile kind --timeout 10m", "--revision 1-32-2 --dry-run"]
+    noauto_ex: true
+    notes:
+      - *managed
+      - *pinned
+      - "Settings come from config/values/istiod.yaml (access log on, small resource requests, metrics merging, the tracing provider)."
+      - "--revision installs a revision-based control plane: namespaces then choose it with the label istio.io/rev=REVISION (enable-sidecar-injection --revision). This allows canary upgrades with two control planes side by side."
+      - "Running it again is safe (helm upgrade --install)."
+    rel: [install-istio-base, verify-istiod, install-istio-gateway, upgrade-istiod, get-istio-revisions]
+
+  verify-istiod:
+    p: Verify stage 2 - istiod is running, its Service has endpoints and its admission webhooks exist.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Istio control plane verification"
+      field "Namespace" "${CFG.ISTIO_NAMESPACE}"
+      check "An istiod Deployment exists" nonempty "" 6 "No Deployment with the label app=istiod was found." "install-istiod detect-istio-installation" k get deployments --namespace=${CFG.ISTIO_NAMESPACE} --selector=app=istiod -o name
+      check "Every istiod replica is ready" empty "" 15 "Some istiod replicas are not ready." "get-pod-status get-pod-logs" ctpl '{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --namespace=${CFG.ISTIO_NAMESPACE} --selector=app=istiod
+      check "The istiod Service has endpoints" nonempty "" 15 "The Service has no ready endpoints: sidecars cannot fetch configuration." "get-service-endpoints" ctpl '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}} {{end}}{{end}}{{end}}{{end}}' endpointslices.discovery.k8s.io --namespace=${CFG.ISTIO_NAMESPACE} --selector=app=istiod
+      check "A sidecar injector webhook is registered" nonempty "" 6 "No MutatingWebhookConfiguration for sidecar injection. Pods will not get sidecars." "install-istiod" k get mutatingwebhookconfigurations --selector=app=sidecar-injector -o name
+      wcheck "The configuration validation webhook is registered" nonempty "" 6 "No Istio ValidatingWebhookConfiguration: mistakes in Istio resources are not rejected at apply time." "analyze-istio" k get validatingwebhookconfigurations --selector=app=istiod -o name
+      wcheck "No warning events in the namespace" empty "" 20 "There are warning events." "get-namespace-events" tpl @warn-events events --namespace=${CFG.ISTIO_NAMESPACE}
+      show "Image" ctpl '{{range .items}}{{range .spec.template.spec.containers}}{{.image}} {{end}}{{end}}' deployments --namespace=${CFG.ISTIO_NAMESPACE} --selector=app=istiod
+      endreport
+    rel: [install-istiod, get-istio-status, get-istio-errors, install-istio-gateway]
+
+  install-istio-gateway:
+    p: "Stage 3 of the Istio installation: install the ingress gateway (the front door of the mesh)."
+    a: [*rev]
+    op: change
+    admin: yes
+    b: |
+      if ok fn tk_component_managed istio
+        fail 17 "AKS manages Istio in this cluster and provides its own ingress gateway (namespace aks-istio-ingress). Not installing another one."
+      end
+      let? ctl = k get deployments --namespace=${CFG.ISTIO_NAMESPACE} --selector=app=istiod -o name
+      if !ctl
+        fail 6 "istiod was not found in namespace ${CFG.ISTIO_NAMESPACE}. Run install-istiod (and verify-istiod) first."
+      end
+      censure "Namespace ${CFG.ISTIO_GATEWAY_NAMESPACE}" namespace ${CFG.ISTIO_GATEWAY_NAMESPACE}
+      if revision
+        cmutate "Label namespace ${CFG.ISTIO_GATEWAY_NAMESPACE} for injection by revision ${revision}" label namespace ${CFG.ISTIO_GATEWAY_NAMESPACE} istio.io/rev=${revision} istio-injection- --overwrite
+      else
+        cmutate "Label namespace ${CFG.ISTIO_GATEWAY_NAMESPACE} for sidecar injection" label namespace ${CFG.ISTIO_GATEWAY_NAMESPACE} istio-injection=enabled --overwrite
+      end
+      helm-component istio_gateway
+      if !dry-run
+        note "Next: verify-istio-gateway, then install-gateway-config (hosts and TLS)."
+        set plat = ${CFG.PLATFORM}
+        if plat == aks
+          warn "On AKS the gateway Service of type LoadBalancer created an Azure load balancer and a public IP address. Both are charged by Azure."
+        end
+      end
+    ex: ["--dry-run", "", "--profile kind", "--profile aks --timeout 10m"]
+    noauto_ex: true
+    notes:
+      - *managed
+      - *pinned
+      - "The gateway pod is an Envoy proxy that gets its configuration by sidecar injection; the namespace is therefore labelled for injection first."
+      - "Service type per platform: config/values/istio_gateway.<platform>.yaml (Kind: NodePort 30080 and 30443; Docker Desktop and AKS: LoadBalancer)."
+      - "On a cloud cluster a LoadBalancer Service creates a load balancer with a public address. That costs money and opens a door to the internet."
+      - "The gateway serves nothing until a Gateway resource and routes exist (install-gateway-config, install-istio-routing)."
+    rel: [install-istiod, verify-istio-gateway, get-ingress-gateway-status, port-forward-ingress-gateway, install-gateway-config]
+
+  verify-istio-gateway:
+    p: Verify stage 3 - the ingress gateway pods are ready and the Service has an address.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Istio ingress gateway verification"
+      field "Namespace" "${CFG.ISTIO_GATEWAY_NAMESPACE}"
+      field "Pod selector" "${CFG.ISTIO_GATEWAY_SELECTOR}"
+      check "Gateway pods exist" nonempty "" 6 "No pod matches the gateway selector. Check ISTIO_GATEWAY_NAMESPACE and ISTIO_GATEWAY_SELECTOR in your profile." "install-istio-gateway get-istio-components" k get pods --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR} -o name
+      check "Every gateway pod is ready" empty "" 15 "Some gateway pods are not ready. A gateway pod stays unready until it reaches istiod." "get-pod-status get-ingress-gateway-logs verify-istiod" tpl @not-ready-pods pods --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      check "A Service selects the gateway" nonempty "" 6 "No Service for the gateway pods." "install-istio-gateway" k get services --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR} -o name
+      show "Service type, address and ports" ctpl '{{range .items}}{{.metadata.name}} type={{.spec.type}} address={{range .status.loadBalancer.ingress}}{{.ip}}{{.hostname}} {{end}}ports={{range .spec.ports}}{{.port}}{{with .nodePort}}:{{.}}{{end}} {{end}}{{"\n"}}{{end}}' services --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      wcheck "Gateway resources exist" nonempty "" 6 "No Istio Gateway resource in the cluster: the gateway pod accepts no host yet." "install-gateway-config get-istio-gateways" k get gateways.networking.istio.io --all-namespaces -o name
+      endreport
+    notes: ["A LoadBalancer Service without an address is normal on Kind (no cloud load balancer). Use port-forward-ingress-gateway or the NodePort values.", "This check does not send traffic. Use test-gateway-route for that."]
+    rel: [install-istio-gateway, get-ingress-gateway-status, port-forward-ingress-gateway, test-gateway-route]
+
+  get-ingress-gateway-status:
+    p: Show the ingress gateway pods, Service address, ports and the Gateway resources bound to it.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Ingress gateway status"
+      field "Namespace" "${CFG.ISTIO_GATEWAY_NAMESPACE}"
+      show "Pods" tpl @pod-states pods --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      show "Service" ctpl '{{range .items}}{{.metadata.name}} type={{.spec.type}} cluster-ip={{.spec.clusterIP}} external={{range .status.loadBalancer.ingress}}{{.ip}}{{.hostname}} {{end}}{{"\n"}}{{range .spec.ports}}  port {{.name}}: {{.port}} -> {{.targetPort}}{{with .nodePort}} (node port {{.}}){{end}}{{"\n"}}{{end}}{{end}}' services --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      show "Gateway resources (namespace/name: hosts)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .spec.servers}}{{.port.number}}/{{.port.protocol}} {{range .hosts}}{{.}} {{end}}{{end}}{{"\n"}}{{end}}' gateways.networking.istio.io --all-namespaces
+      show "TLS Secrets in the gateway namespace" ctpl '{{range .items}}{{if eq .type "kubernetes.io/tls"}}{{.metadata.name}} {{end}}{{end}}' secrets --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE}
+      endreport
+    rel: [verify-istio-gateway, get-ingress-gateway-logs, port-forward-ingress-gateway, get-istio-gateways, check-gateway-routes]
+
+  get-ingress-gateway-logs:
+    p: Show the access and error log of the ingress gateway (every request that came in through the front door).
+    op: read
+    fmt: text,json
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      logs selector ${CFG.ISTIO_GATEWAY_SELECTOR}
+    ex: ["--tail 50", "--since 10m --search ' 503 '", "--follow --timeout 60"]
+    noauto_ex: true
+    traits: [kube, ns]
+    notes: ["Each access-log line ends with response flags: UF (upstream connection failure), UH (no healthy upstream), NR (no route), UT (upstream timeout), DC (client disconnected). summarize-errors explains them.", "The access log exists because config/values/istiod.yaml sets meshConfig.accessLogFile; the AKS add-on needs a Telemetry resource or mesh config for it."]
+    rel: [get-ingress-gateway-status, diagnose-404, diagnose-503, summarize-errors]
+
+  port-forward-ingress-gateway:
+    p: Forward local ports to the ingress gateway so that the demo host names work on a computer without a load balancer.
+    a: ["http-port=8080|port|Local port for HTTP", "https-port=8443|port|Local port for HTTPS", "address=127.0.0.1|str|Local address to listen on (keep 127.0.0.1 unless you mean to share it)"]
+    op: local
+    stream: true
+    fmt: text
+    b: |
+      let svc = ctpl '{{range $i, $e := .items}}{{if eq $i 0}}{{$e.metadata.name}}{{end}}{{end}}' services --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      if !svc
+        fail 6 "No ingress gateway Service was found in namespace ${CFG.ISTIO_GATEWAY_NAMESPACE}. Run install-istio-gateway or check your profile."
+      end
+      if address == 0.0.0.0
+        warn "Listening on 0.0.0.0 opens the gateway to every computer on your network."
+      end
+      note "Forwarding http://localhost:${http-port} and https://localhost:${https-port} to service/${svc}. Stop with Ctrl+C."
+      note "Host names must still point here: add them to your hosts file (configure-demo-hosts) and use the port, e.g. https://app.demo.local:${https-port}/"
+      kstream port-forward --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --address=${address} service/${svc} ${http-port}:80 ${https-port}:443
+    ex: ["", "--https-port 9443 --http-port 9080"]
+    noauto_ex: true
+    traits: [kube]
+    notes: ["A port-forward is a debugging aid for one person. It ends when the script stops or the gateway pod restarts.", "Ports below 1024 (80, 443) need administrator rights on most systems; that is why the defaults are 8080 and 8443."]
+    rel: [get-ingress-gateway-status, configure-demo-hosts, test-gateway-route, port-forward-service]
+
+  get-istio-status:
+    p: Show a one-page health summary of the mesh - control plane, gateways, CRDs, injection and proxies.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Istio status"
+      show "Installation" fn tk_component_state istio
+      section "Control plane"
+      check "istiod replicas are ready" empty "" 15 "Some istiod replicas are not ready." "verify-istiod get-pod-logs" ctpl '{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.namespace}}/{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --all-namespaces --selector=app=istiod
+      check "At least one istiod exists" nonempty "" 6 "No istiod Deployment in the cluster." "detect-istio-installation install-istiod" k get deployments --all-namespaces --selector=app=istiod -o name
+      section "Ingress gateway"
+      wcheck "Gateway pods are ready" empty "" 15 "Some gateway pods are not ready." "verify-istio-gateway" tpl @not-ready-pods pods --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      section "Mesh"
+      stat "Istio CRDs" istioCrds count grep 'istio\.io' k get customresourcedefinitions -o name
+      stat "Namespaces with sidecar injection" injectedNamespaces count ctpl '{{range .items}}{{if or (eq (index .metadata.labels "istio-injection") "enabled") (index .metadata.labels "istio.io/rev")}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' namespaces
+      stat "Pods with a sidecar" proxies count ctpl '{{range $p := .items}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$p.metadata.name}}{{"\n"}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$p.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}' pods --all-namespaces
+      wcheck "No warning events in ${CFG.ISTIO_NAMESPACE}" empty "" 20 "There are warning events in the control plane namespace." "get-namespace-events get-istio-errors" tpl @warn-events events --namespace=${CFG.ISTIO_NAMESPACE}
+      endreport
+    rel: [detect-istio-installation, verify-istiod, verify-istio-gateway, get-istio-proxies, get-istio-errors, analyze-istio]
+
+  get-istio-components:
+    p: List the Istio workloads (control plane, gateways, CNI, ztunnel) with readiness and image.
+    clist: deployments,daemonsets
+    sel: "--all-namespaces '--selector=app in (istiod,istio-ingressgateway,istio-egressgateway,istio-cni-node,ztunnel,aks-istio-ingressgateway-external,aks-istio-ingressgateway-internal)'"
+    cols: {NAMESPACE: .metadata.namespace, KIND: .kind, NAME: .metadata.name, READY: '={{if eq .kind "Deployment"}}{{.status.readyReplicas}}/{{.spec.replicas}}{{else}}{{.status.numberReady}}/{{.status.desiredNumberScheduled}}{{end}}', REVISION: '={{with index .metadata.labels "istio.io/rev"}}{{.}}{{end}}', IMAGE: '.spec.template.spec.containers[].image'}
+    selector: false
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["A gateway installed under another name is not listed here; see get-ingress-gateway-status, which uses the selector from your profile."]
+    rel: [get-istio-status, get-istio-version, get-ingress-gateway-status]
+
+  get-istio-crds:
+    p: List the Istio CustomResourceDefinitions with API group, served versions and age.
+    clist: customresourcedefinitions
+    where: 'or (eq .spec.group "networking.istio.io") (eq .spec.group "security.istio.io") (eq .spec.group "telemetry.istio.io") (eq .spec.group "extensions.istio.io")'
+    cols: {NAME: .metadata.name, GROUP: .spec.group, KIND: .spec.names.kind, VERSIONS: '.spec.versions[].name', CREATED: .metadata.creationTimestamp}
+    selector: false
+    notes: ["CRDs are installed by the base chart and are NOT removed by Helm when the release is uninstalled, so that your VirtualServices and policies survive."]
+    rel: [verify-istio-base, get-cluster-crds, uninstall-istio-base]
+
+  get-istio-revisions:
+    p: List the installed Istio control plane revisions and the tags that point to them.
+    clist: mutatingwebhookconfigurations
+    sel: "--selector=app=sidecar-injector"
+    cols: {WEBHOOK: .metadata.name, REVISION: '={{with index .metadata.labels "istio.io/rev"}}{{.}}{{end}}', TAG: '={{with index .metadata.labels "istio.io/tag"}}{{.}}{{end}}', CREATED: .metadata.creationTimestamp}
+    selector: false
+    x: "A revision is a named copy of the control plane. Two revisions can run side by side, like an old and a new manager during a hand-over; each namespace says which one it listens to with the label istio.io/rev=NAME."
+    notes: ["Revision 'default' is the ordinary, single control plane (namespaces use istio-injection=enabled).", "The AKS add-on names its revisions asm-MAJOR-MINOR, for example asm-1-27.", "Canary upgrade: install-istiod --revision NEW, relabel one namespace (enable-sidecar-injection --revision NEW), restart its pods, verify, then continue."]
+    rel: [get-istio-version, enable-sidecar-injection, install-istiod, upgrade-istiod]
+
+  get-istio-proxies:
+    p: List the pods that have an Istio sidecar proxy, with the proxy image and pod state.
+    list: pods
+    sub: [.spec.containers, .spec.initContainers]
+    where: 'eq .name "istio-proxy"'
+    cols: {NAMESPACE: $p.metadata.namespace, POD: $p.metadata.name, PHASE: $p.status.phase, PROXY-IMAGE: .image, NODE: $p.spec.nodeName}
+    traits: [kube, ns, allns]
+    ex: ["--namespace demo", "--all-namespaces", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: ["On newer Kubernetes versions Istio runs the proxy as a 'native sidecar' (an init container that keeps running); both forms are listed.", "A pod without a row here has no sidecar: see check-sidecar-injection."]
+    rel: [verify-sidecars, get-istio-proxy-status, check-sidecar-injection, get-pod-containers]
+
+  get-istio-proxy-status:
+    p: Show whether every proxy has received the latest configuration from istiod (SYNCED or STALE).
+    a: ["pod|k8sname|Only this pod (default: every proxy)"]
+    fmt: text
+    b: |
+      if pod
+        istioctl proxy-status ${pod}.${NS}
+      else
+        istioctl proxy-status
+      end
+    traits: [kube, ns]
+    ex: ["", "--namespace demo --pod grocery-api-7c9d8b6f5-abcde"]
+    noauto_ex: true
+    deps: [istioctl]
+    x: "istiod is the head office that sends every doorman (proxy) the current rule book. This shows which doormen have the newest edition."
+    notes: [*ictl, "SYNCED: the proxy has the current configuration. STALE: istiod sent an update that the proxy has not acknowledged - usually a network problem between the pod and istiod.", "With --pod the output compares istiod's view with the proxy's, section by section."]
+    rel: [get-istio-proxies, get-istio-proxy-config, analyze-istio, verify-istiod]
+
+  get-istio-proxy-config:
+    p: Show the complete configuration of one pod's sidecar proxy (listeners, routes, clusters, endpoints, secrets) in one view.
+    a: [*pod, "format=short|enum:short,json,yaml|Output detail"]
+    fmt: text
+    b: |
+      istioctl proxy-config all ${pod}.${NS} --output=${format}
+    traits: [kube, ns]
+    ex: ["--namespace demo --pod grocery-api-7c9d8b6f5-abcde", "--namespace demo --pod grocery-api-7c9d8b6f5-abcde --format json --output-file ./output/proxy-config.json"]
+    noauto_ex: true
+    deps: [istioctl]
+    x: "This is the doorman's complete rule book as he holds it right now: which doors he watches, his directory, his phone book and his badge."
+    notes: [*ictl, "The json form is large; save it with --output-file and search it, or use the focused scripts get-istio-listeners, get-istio-routes, get-istio-clusters, get-istio-endpoints and get-istio-certificates.", "Private keys are never shown: the secret section lists certificates and their validity only."]
+    rel: [get-istio-listeners, get-istio-routes, get-istio-clusters, get-istio-endpoints, get-istio-certificates, get-istio-proxy-status]
+
+  get-istio-errors:
+    p: Collect the signs of trouble in the mesh - unready components, warning events and known errors in the istiod log.
+    a: ["since=30m|duration|How far back to look"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Istio errors"
+      field "Period" "last ${since}"
+      section "Components"
+      check "istiod replicas are ready" empty "" 15 "Some istiod replicas are not ready." "verify-istiod" ctpl '{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.namespace}}/{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --all-namespaces --selector=app=istiod
+      wcheck "Gateway pods are ready" empty "" 15 "Some gateway pods are not ready." "verify-istio-gateway" tpl @not-ready-pods pods --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      section "Events"
+      wcheck "No warning events in ${CFG.ISTIO_NAMESPACE}" empty "" 20 "Warning events found." "get-namespace-events" tpl @warn-events events --namespace=${CFG.ISTIO_NAMESPACE}
+      wcheck "No warning events in ${CFG.ISTIO_GATEWAY_NAMESPACE}" empty "" 20 "Warning events found." "get-namespace-events" tpl @warn-events events --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE}
+      section "istiod log"
+      wcheck "No error lines in the istiod log" empty "" 20 "The control plane logged errors." "get-pod-logs summarize-errors" last 15 grep '(^|[^a-z])(error|fatal|panic)' k logs --namespace=${CFG.ISTIO_NAMESPACE} --selector=app=istiod --since=${since} --tail=2000 --prefix
+      section "Known problems in the gateway log"
+      catalog k logs --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR} --since=${since} --tail=2000
+      endreport
+    notes: ["Possible causes are listed as possibilities; a confirmed error is something the cluster itself reported.", "For one request that failed, the fastest route is the gateway access log: get-ingress-gateway-logs --search ' 503 '."]
+    rel: [get-istio-status, analyze-istio, summarize-errors, diagnose-503, get-ingress-gateway-logs]
+
+  analyze-istio:
+    p: Run Istio's configuration analyzer to find mistakes in routing and security resources.
+    a: ["revision|name|Analyze for this control plane revision"]
+    fmt: text
+    b: |
+      if all-namespaces
+        istioctl analyze --all-namespaces [--revision=${revision}]
+      else
+        istioctl analyze --namespace=${NS} [--revision=${revision}]
+      end
+    traits: [kube, ns, allns]
+    ex: ["--namespace demo", "--all-namespaces"]
+    noauto_ex: true
+    deps: [istioctl]
+    x: "The analyzer is a spell checker for mesh configuration: it reads your routes and policies and points at lines that cannot work, such as a route to a Service that does not exist."
+    notes: [*ictl, "Read-only. It reports; it never changes anything.", "Typical findings: a VirtualService names a gateway or host that does not exist, a DestinationRule subset has no matching pods, a namespace is not labelled for injection, conflicting mutual TLS settings.", "Exit code 1 means the analyzer found errors."]
+    rel: [get-istio-status, check-route-conflicts, check-gateway-routes, diagnose-mtls]
+
+  check-sidecar-injection:
+    p: Check whether a namespace is set up for sidecar injection and whether its pods really have sidecars.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Sidecar injection check"
+      field "Namespace" "${NS}"
+      show "Label istio-injection" ctpl '{{with index .metadata.labels "istio-injection"}}{{.}}{{end}}' namespace ${NS}
+      show "Label istio.io/rev" ctpl '{{with index .metadata.labels "istio.io/rev"}}{{.}}{{end}}' namespace ${NS}
+      check "The namespace is labelled for injection" nonempty "" 8 "Neither istio-injection=enabled nor istio.io/rev is set: new pods get no sidecar." "enable-sidecar-injection" ctpl '{{if eq (index .metadata.labels "istio-injection") "enabled"}}enabled{{end}}{{with index .metadata.labels "istio.io/rev"}}{{.}}{{end}}' namespace ${NS}
+      check "The namespace is not in ambient mode as well" ne ambient 17 "The namespace is labelled for ambient mode AND for sidecars. Use one data plane only." "disable-sidecar-injection" ctpl '{{with index .metadata.labels "istio.io/dataplane-mode"}}{{.}}{{end}}' namespace ${NS}
+      check "A sidecar injector webhook exists" nonempty "" 6 "No injector webhook: istiod is missing or broken." "verify-istiod" k get mutatingwebhookconfigurations --selector=app=sidecar-injector -o name
+      wcheck "Every running pod has a sidecar" empty "" 20 "These pods have no istio-proxy container. They were created before injection was enabled, or they opt out with sidecar.istio.io/inject=false. Restart them to inject." "restart-injected-deployment" tpl '{{range $p := .items}}{{if eq .status.phase "Running"}}{{$has := false}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}' pods
+      endreport
+    traits: [kube, ns]
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    x: "Injection is the rule 'every new employee in this department gets a security escort (the sidecar)'. The rule only applies to people who start AFTER it was made, which is why existing pods must be restarted."
+    rel: [enable-sidecar-injection, restart-injected-deployment, verify-sidecars, get-istio-proxies]
+
+  enable-sidecar-injection:
+    p: Label a namespace so that new pods in it get an Istio sidecar.
+    a: [*rev]
+    op: change
+    b: |
+      guard-namespace ${NS}
+      let? mode = ctpl '{{with index .metadata.labels "istio.io/dataplane-mode"}}{{.}}{{end}}' namespace ${NS}
+      if mode == ambient
+        fail 17 "Namespace ${NS} is in ambient mode (istio.io/dataplane-mode=ambient). Sidecar and ambient must not be mixed. Remove that label first if you really want sidecars."
+      end
+      if !revision
+        if ok k get namespace aks-istio-system -o name
+          fail 2 "AKS manages Istio here: injection needs the revision label. Run get-istio-revisions and pass --revision (for example asm-1-27)."
+        end
+      end
+      if revision
+        cmutate "Enable sidecar injection (revision ${revision}) in namespace ${NS}" label namespace ${NS} istio.io/rev=${revision} istio-injection- --overwrite
+      else
+        cmutate "Enable sidecar injection in namespace ${NS}" label namespace ${NS} istio-injection=enabled istio.io/rev- --overwrite
+      end
+      if !dry-run
+        note "Done. Pods that already run keep running WITHOUT a sidecar until they are restarted: restart-injected-deployment --namespace ${NS}"
+      end
+    traits: [kube, ns, change]
+    ex: ["--namespace demo --dry-run", "--namespace demo", "--namespace demo --revision asm-1-27"]
+    noauto_ex: true
+    notes: ["Only the namespace label changes. No pod is restarted by this script.", "Protected namespaces (kube-system and others in PROTECTED_NAMESPACES) are refused: injecting sidecars into system components can break the cluster.", "Do not inject the database namespace: PostgreSQL in this toolkit runs without a sidecar on purpose."]
+    rel: [check-sidecar-injection, restart-injected-deployment, verify-sidecars, disable-sidecar-injection, get-istio-revisions]
+
+  disable-sidecar-injection:
+    p: Remove the injection labels from a namespace so that new pods get no sidecar.
+    op: change
+    b: |
+      guard-namespace ${NS}
+      cmutate "Disable sidecar injection in namespace ${NS}" label namespace ${NS} istio-injection- istio.io/rev-
+      if !dry-run
+        note "Done. Running pods KEEP their sidecars until they are restarted (restart-deployment)."
+        warn "Pods without a sidecar cannot talk to workloads that require mutual TLS (PeerAuthentication STRICT)."
+      end
+    traits: [kube, ns, change]
+    ex: ["--namespace demo --dry-run", "--namespace demo"]
+    noauto_ex: true
+    rel: [enable-sidecar-injection, check-sidecar-injection, restart-deployment, diagnose-mtls]
+
+  restart-injected-deployment:
+    p: Restart the Deployments of a namespace (or one of them) so that their pods are created again with a sidecar.
+    a: ["deployment|k8sname|Only this Deployment (default: every Deployment in the namespace)"]
+    op: change
+    b: |
+      guard-namespace ${NS}
+      let label = ctpl '{{if eq (index .metadata.labels "istio-injection") "enabled"}}enabled{{end}}{{with index .metadata.labels "istio.io/rev"}}{{.}}{{end}}' namespace ${NS}
+      if !label
+        warn "Namespace ${NS} is not labelled for injection: the restarted pods will NOT get a sidecar. Run enable-sidecar-injection first."
+      end
+      if deployment
+        mutate-preview "Rolling restart of deployment/${deployment}" rollout restart deployment/${deployment}
+        if !dry-run
+          rollout-wait deployment/${deployment}
+        end
+      else
+        confirm "About to restart EVERY Deployment in namespace ${NS}, one rolling restart each."
+        mutate-preview "Rolling restart of every Deployment in namespace ${NS}" rollout restart deployment
+      end
+    traits: [kube, ns, change, timeout]
+    ex: ["--namespace demo --deployment grocery-api --dry-run", "--namespace demo --deployment grocery-api", "--namespace demo --yes"]
+    noauto_ex: true
+    downtime: "A rolling restart replaces pods one after another. With one replica and no PodDisruptionBudget there is a short interruption."
+    notes: ["Kubernetes replaces the pods gradually (a rolling restart); the new pods pass through the injector and come up with istio-proxy.", "StatefulSets and DaemonSets are not touched. Restart them with restart-statefulset or restart-daemonset."]
+    rel: [enable-sidecar-injection, verify-sidecars, restart-deployment, get-deployment-status]
+
+  verify-sidecars:
+    p: Verify that every running pod of a namespace has a ready sidecar proxy.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Sidecar verification"
+      field "Namespace" "${NS}"
+      check "The namespace has pods" nonempty "" 6 "No pods in this namespace." "get-pods" kn get pods -o name
+      check "Every running pod has an istio-proxy container" empty "" 15 "Pods without a sidecar." "check-sidecar-injection restart-injected-deployment" tpl '{{range $p := .items}}{{if eq .status.phase "Running"}}{{$has := false}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}' pods
+      check "Every istio-proxy container is ready" empty "" 15 "Sidecars that are not ready: the pod cannot send or receive mesh traffic. Usual cause: the proxy cannot reach istiod." "get-istio-proxy-status verify-istiod get-pod-logs" tpl '{{range $p := .items}}{{range .status.containerStatuses}}{{if and (eq .name "istio-proxy") (not .ready)}}{{$p.metadata.name}}{{"\n"}}{{end}}{{end}}{{range .status.initContainerStatuses}}{{if and (eq .name "istio-proxy") (not .ready)}}{{$p.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}' pods
+      stat "Pods with a sidecar" proxies count tpl '{{range $p := .items}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$p.metadata.name}}{{"\n"}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$p.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}' pods
+      endreport
+    traits: [kube, ns]
+    ex: ["--namespace demo"]
+    noauto_ex: true
+    notes: ["A sidecar being present proves injection, not mutual TLS. verify-mtls checks the encryption itself."]
+    rel: [check-sidecar-injection, get-istio-proxies, get-istio-proxy-status, verify-mtls]
+
+  uninstall-istio-gateway:
+    p: Remove the ingress gateway release (the Gateway resources and routes are kept).
+    op: destroy
+    admin: yes
+    b: |
+      if ok fn tk_component_managed istio
+        fail 17 "AKS manages Istio and its gateways in this cluster. Use az aks mesh commands, not this script."
+      end
+      helm-uninstall ${VER.istio_gateway.release} ${CFG.ISTIO_GATEWAY_NAMESPACE}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "Every host served through this gateway becomes unreachable immediately."
+    notes: ["On a cloud cluster the load balancer and its public address are released; a new installation usually gets a DIFFERENT address, so DNS records must be updated.", "Gateway, VirtualService and TLS Secrets stay. Remove them with uninstall-gateway-config and uninstall-istio-routing if wanted."]
+    rel: [install-istio-gateway, uninstall-istiod, get-ingress-gateway-status]
+
+  uninstall-istiod:
+    p: Remove the Istio control plane release (running sidecars keep their last configuration).
+    op: destroy
+    admin: yes
+    b: |
+      if ok fn tk_component_managed istio
+        fail 17 "AKS manages Istio in this cluster. Use az aks mesh commands, not this script."
+      end
+      let? n = count ctpl '{{range $p := .items}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$p.metadata.name}}{{"\n"}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$p.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}' pods --all-namespaces
+      if n
+        warn "${n} pod(s) still run an Istio proxy. Without istiod they keep their last configuration but get no updates and no new certificates (workload certificates last 24 hours by default)."
+      end
+      helm-uninstall ${VER.istiod.release} ${CFG.ISTIO_NAMESPACE}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "Existing connections keep working for a while; new pods cannot join the mesh and certificates are no longer renewed. Mutual TLS traffic fails once certificates expire."
+    notes: ["Order for a full removal: routing and security policies, uninstall-istio-gateway, uninstall-istiod, uninstall-istio-base.", "Remove injection labels and restart workloads (disable-sidecar-injection, restart-deployment) BEFORE removing istiod, otherwise pods keep proxies that nobody manages."]
+    rel: [uninstall-istio-gateway, uninstall-istio-base, disable-sidecar-injection, get-istio-proxies]
+
+  uninstall-istio-base:
+    p: Remove the Istio base release. The CRDs (and with them all Istio resources) are kept unless --delete-crds is given.
+    a: ["delete-crds!|Also delete the Istio CRDs. This deletes EVERY VirtualService, Gateway, DestinationRule and security policy in the cluster"]
+    op: destroy
+    admin: yes
+    b: |
+      if ok fn tk_component_managed istio
+        fail 17 "AKS manages Istio in this cluster. Use az aks mesh commands, not this script."
+      end
+      let? d = k get deployments --namespace=${CFG.ISTIO_NAMESPACE} --selector=app=istiod -o name
+      if d
+        fail 17 "istiod is still installed (${d}). Run uninstall-istiod first."
+      end
+      helm-uninstall ${VER.istio.release} ${CFG.ISTIO_NAMESPACE}
+      if delete-crds
+        confirm-name istio "Deleting the Istio CRDs deletes every Istio resource in every namespace. This cannot be undone."
+        set yes = true
+        let crds = grep 'istio\.io' k get customresourcedefinitions -o name
+        each crds
+          cdestroy "Delete ${_}" delete ${_}
+        end
+      else
+        note "The Istio CRDs were kept. To remove them and every Istio resource, run this script again with --delete-crds."
+      end
+    ex: ["--dry-run", "--yes", "--delete-crds --dry-run"]
+    noauto_ex: true
+    notes: ["Helm never deletes CRDs by itself, to protect your resources.", "--delete-crds asks you to type the word 'istio' as an extra confirmation (or use --yes in automation)."]
+    rel: [uninstall-istiod, get-istio-crds, backup-istio-configuration]
+
+families:
+  - rows:
+      - {what: listeners, sub: listener, title: "listeners (the ports the proxy accepts traffic on)", sim: "A listener is a door the doorman watches. If no listener exists for a port, traffic to that port is not handled by the mesh rules.", extra: "?port:--port=${port}", xargs: ["port|port|Only this port"]}
+      - {what: routes, sub: route, title: "HTTP routes (which host and path goes to which cluster)", sim: "A route is the doorman's directory: 'visitors for the bakery go to aisle 3'. A request whose host or path is not in the directory gets a 404 with the flag NR.", extra: "?name:--name=${name}", xargs: ["name|str|Only this route configuration (for example http.8080 or 8080)"]}
+      - {what: clusters, sub: cluster, title: "clusters (the destinations the proxy knows, with their TLS settings)", sim: "A cluster is an entry in the doorman's phone book: a destination Service, and whether to call it over an encrypted line.", extra: "?fqdn:--fqdn=${fqdn}", xargs: ["fqdn|host|Only this destination host (for example java-api-server.demo.svc.cluster.local)"]}
+      - {what: endpoints, sub: endpoint, title: "endpoints (the pod addresses behind each destination, with health)", sim: "Endpoints are the actual desks behind a phone number. UNHEALTHY or missing endpoints explain most 503 answers.", extra: "?cluster:--cluster=${cluster}", xargs: ["cluster|str|Only this Envoy cluster, as shown by get-istio-clusters"]}
+      - {what: certificates, sub: secret, title: "certificates (the workload identity the proxy presents for mutual TLS)", sim: "The certificate is the employee badge of the pod. It names the namespace and service account, is issued by istiod and is replaced automatically, by default every 24 hours.", extra: "", xargs: []}
+    tasks:
+      "get-istio-<<what>>":
+        p: "Show the <<title>> of one pod's sidecar proxy."
+        a: [*pod, "<<xargs>>", "format=short|enum:short,json,yaml|Output detail"]
+        fmt: text
+        b: |
+          istioctl proxy-config <<sub>> ${pod}.${NS} --output=${format} <<extra>>
+        traits: [kube, ns]
+        ex: ["--namespace demo --pod grocery-api-7c9d8b6f5-abcde", "--namespace demo --pod grocery-api-7c9d8b6f5-abcde --format json"]
+        noauto_ex: true
+        deps: [istioctl]
+        x: "<<sim>>"
+        notes: [*ictl, "This is what the proxy really has in memory, which is the final truth when a rule does not seem to apply.", "For the ingress gateway use its pod name and the gateway namespace (istio-ingress by default)."]
+        rel: [get-istio-proxy-status, get-istio-proxy-config, get-istio-proxies, analyze-istio]
+  - rows:
+      - {comp: istio-base, key: istio, ns: "${CFG.ISTIO_NAMESPACE}", stage: "base chart (CRDs)", next: "upgrade-istiod"}
+      - {comp: istiod, key: istiod, ns: "${CFG.ISTIO_NAMESPACE}", stage: "control plane", next: "upgrade-istio-gateway, then restart-injected-deployment for every meshed namespace"}
+      - {comp: istio-gateway, key: istio_gateway, ns: "${CFG.ISTIO_GATEWAY_NAMESPACE}", stage: "ingress gateway", next: "verify-istio-gateway"}
+    tasks:
+      "upgrade-<<comp>>":
+        p: "Upgrade the Istio <<stage>> release to the pinned (or given) chart version."
+        op: change
+        admin: yes
+        b: |
+          if ok fn tk_component_managed istio
+            fail 17 "AKS manages Istio in this cluster. Upgrade it with az aks mesh upgrade, not with this script."
+          end
+          if !ok h status ${VER.<<key>>.release} --namespace=<<ns>>
+            warn "Release ${VER.<<key>>.release} was not found in namespace <<ns>>; this will be a fresh installation."
+          end
+          helm-component <<key>>
+          if !dry-run
+            note "Next: <<next>>."
+          end
+        ex: ["--dry-run", "--chart-version 1.32.2 --dry-run", "--timeout 10m"]
+        noauto_ex: true
+        downtime: "The upgrade is rolling. Sidecars keep working while istiod restarts; they only miss configuration updates for a moment."
+        notes:
+          - *managed
+          - "Upgrade ORDER: base, then istiod, then the gateway, then restart workloads so that sidecars pick up the new proxy version."
+          - "Upgrade ONE minor version at a time (1.31 to 1.32, not 1.30 to 1.32) and read the upgrade notes of the release first."
+          - "Run with --dry-run first: Helm renders the new manifests and the API server validates them without changing anything."
+          - "For a canary upgrade install a second control plane instead: install-istiod --revision NEW (see get-istio-revisions)."
+        rel: [get-istio-version, get-istio-chart-versions, verify-istiod, verify-istio-gateway, rollback-helm-release]

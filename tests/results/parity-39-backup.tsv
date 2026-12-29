@@ -1,0 +1,14 @@
+backup-namespace	39-backup	read-only	0	0	OK	ok
+backup-application	39-backup	read-only	0	0	OK	ok
+backup-persistent-data	39-backup	change	16	16	OK	ok
+backup-helm-release	39-backup	read-only	0	0	OK	ok
+backup-keycloak-realm	39-backup	read-only	0	0	OK	ok
+backup-keycloak-database	39-backup	read-only	0	0	OK	ok
+validate-backup	39-backup	read-only	8	8	OK	ok
+backup-deployment	39-backup	read-only	0	0	OK	ok
+backup-service	39-backup	read-only	0	0	OK	ok
+backup-configmaps	39-backup	read-only	0	0	OK	ok
+backup-istio-configuration	39-backup	read-only	6	6	OK	ok
+backup-keda-configuration	39-backup	read-only	0	0	OK	ok
+backup-secrets	39-backup	read-only	0	0	OK	ok
+backup-rbac	39-backup	read-only	0	0	OK	ok

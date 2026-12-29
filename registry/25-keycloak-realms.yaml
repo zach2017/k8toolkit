@@ -1,0 +1,394 @@
+category: 25-keycloak-realms
+title: Keycloak realms, roles and groups
+concept: realm
+doc: docs/20-Keycloak-Realm-Configuration.md
+nskey: KEYCLOAK_NAMESPACE
+about: |
+  Configure Keycloak realms - separately from the Keycloak installation.
+
+  The demonstration realm (demorealm, "Kubernetes Security Demo") is managed
+  by its own Helm chart, helm/keycloak-realm. The chart runs a Kubernetes Job
+  that talks to Keycloak's administration interface with the supported admin
+  CLI. The Job waits for Keycloak, signs in with the administrator Secret,
+  creates what is missing and leaves everything else alone:
+    - existing users keep their passwords (a password is only set at creation);
+    - client secrets come from Kubernetes Secrets and are never regenerated;
+    - resources you added by hand are not touched;
+    - removing the Helm release does NOT delete the realm.
+  Why a Job and not "import at startup": a startup import only runs when the
+  realm does not exist yet, cannot update anything later, and needs the realm
+  file (with its secrets) inside the Keycloak pod.
+
+  The other scripts change single things directly. Every one of them runs the
+  helper kc-admin.sh inside the Keycloak pod, which signs in with the mounted
+  administrator Secret - no password travels to or from your computer.
+docs:
+  - https://www.keycloak.org/docs/latest/server_admin/#admin-cli
+  - https://www.keycloak.org/docs/latest/server_admin/#configuring-realms
+  - https://www.keycloak.org/server/importExport
+
+x-args:
+  realm: &realm "realm=@CFG:KEYCLOAK_REALM|name|Keycloak realm"
+  n:
+    exec: &exec "Runs the helper kc-admin.sh inside the Keycloak pod (kubectl exec). Needs the pods/exec permission in the Keycloak namespace."
+    preview: &preview "Keycloak has no dry run: --dry-run prints the command that WOULD run and changes nothing."
+    again: &again "Safe to run again: when the object already exists the script says so and changes nothing."
+
+tpl:
+  realm-update: |
+    {
+      "%{k}": %{v|q}, #*set
+      "realm": %{realm|q}
+    }
+
+tasks:
+  install-keycloak-realm:
+    p: Install the demonstration realm (roles, groups, clients, users, mappers) with the toolkit's Helm chart.
+    a: [*realm, "release=keycloak-realm|k8sname|Helm release name", "update-realm-settings!|Also overwrite realm settings (token lifetimes, login options) that were changed by hand"]
+    op: change
+    b: |
+      if !ok kn get secret keycloak-admin -o name
+        fail 6 "Secret keycloak-admin is missing in namespace ${NS}: the configuration Job signs in with it."
+      end
+      if !ok kn get secret keycloak-demo-users -o name
+        fail 6 "Secret keycloak-demo-users is missing in namespace ${NS}. Run create-keycloak-demo-users-secret first (it generates the demonstration passwords)."
+      end
+      if !ok kn get secret java-web-client-oidc -o name
+        fail 6 "Client Secret java-web-client-oidc is missing in namespace ${NS}. Run create-keycloak-client-secret for java-web-client, java-service-client and java-admin first."
+      end
+      set pv = ${ROOT}/helm/keycloak-realm/values-${CFG.PLATFORM}.yaml
+      if !ok fn tk_path_exists ${pv}
+        set pv = ""
+      end
+      set upd = false
+      if update-realm-settings
+        set upd = true
+      end
+      helm-install ${release} ${ROOT}/helm/keycloak-realm ${NS} "" [--values=${pv}] --set=realm.name=${realm} --set=keycloak.url=http://keycloak.${NS}.svc.${DOMAIN}:8080 --set=manage.updateRealmSettings=${upd}
+      if !dry-run
+        note "The configuration Job has run. Verify: validate-keycloak-realm --realm ${realm}"
+      end
+    ex: ["--dry-run", "", "--profile aks --values ./my-realm-values.yaml --timeout 10m"]
+    noauto_ex: true
+    x: "The realm is the rule book of the ID office: who works here (users), which badges exist (roles), which departments (groups) and which applications may ask the office for passes (clients). This script hands the office a complete rule book and lets a clerk (the Job) copy in whatever is not there yet."
+    notes:
+      - "The Job runs as a Helm hook after install and after upgrade. Helm waits for it; when it fails, the release is marked failed and the Job's log says why: get-job-logs --namespace NS --job RELEASE-configure."
+      - "Redirect URIs and hosts come from the chart's values-PLATFORM.yaml. For your own host names pass a values file; the chart refuses wildcard redirect URIs."
+      - "Passwords: the Job sets a user's password only when it CREATES the user. Later changes to the Secret do not reset passwords; use reset-keycloak-password."
+      - "Client secrets are read from the Secrets NAME-oidc and written to Keycloak; Keycloak never invents one."
+    rel: [create-keycloak-demo-users-secret, create-keycloak-client-secret, validate-keycloak-realm, upgrade-keycloak-realm, uninstall-keycloak-realm]
+
+  upgrade-keycloak-realm:
+    p: Run the realm configuration again after changing its values (adds what is missing, updates managed clients).
+    a: [*realm, "release=keycloak-realm|k8sname|Helm release name", "update-realm-settings!|Also overwrite realm settings that were changed by hand"]
+    op: change
+    b: |
+      if !ok h status ${release} --namespace=${NS}
+        fail 6 "Release ${release} is not installed in namespace ${NS}. Use install-keycloak-realm."
+      end
+      set pv = ${ROOT}/helm/keycloak-realm/values-${CFG.PLATFORM}.yaml
+      if !ok fn tk_path_exists ${pv}
+        set pv = ""
+      end
+      set upd = false
+      if update-realm-settings
+        set upd = true
+      end
+      helm-install ${release} ${ROOT}/helm/keycloak-realm ${NS} "" [--values=${pv}] --set=realm.name=${realm} --set=keycloak.url=http://keycloak.${NS}.svc.${DOMAIN}:8080 --set=manage.updateRealmSettings=${upd}
+    ex: ["--dry-run", "--values ./my-realm-values.yaml", "--update-realm-settings --dry-run"]
+    noauto_ex: true
+    notes:
+      - "What an upgrade does: creates missing roles, groups, clients, mappers and users; updates the settings of the clients the chart manages; syncs client secrets from the Kubernetes Secrets."
+      - "What it never does: delete anything, reset the password of an existing user, touch clients or users the chart does not list."
+      - "Realm-wide settings are only overwritten with --update-realm-settings, so that manual tuning survives."
+    rel: [install-keycloak-realm, validate-keycloak-realm, get-job-logs]
+
+  uninstall-keycloak-realm:
+    p: Remove the realm configuration release. The realm itself, its users and clients stay in Keycloak.
+    a: ["release=keycloak-realm|k8sname|Helm release name"]
+    op: destroy
+    b: |
+      helm-uninstall ${release} ${NS}
+      if !dry-run
+        note "Only the Helm release (ConfigMap and Job) was removed. The realm is still in Keycloak; delete-keycloak-realm removes it, on purpose and separately."
+      end
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    rel: [install-keycloak-realm, delete-keycloak-realm, list-keycloak-realms]
+
+  validate-keycloak-realm:
+    p: Verify that the demonstration realm is complete - roles, groups, clients, users - and free of unsafe settings.
+    a: [*realm]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Keycloak realm validation"
+      field "Realm" "${realm}"
+      check "The realm exists" ok "" 6 "The realm was not found." "install-keycloak-realm list-keycloak-realms" fn tk_kc ${NS} get realms/${realm} --fields realm
+      section "Roles"
+      check "Role admin" ok "" 6 "Role missing." "create-keycloak-role upgrade-keycloak-realm" fn tk_kc ${NS} id roles ${realm} admin
+      check "Role developer" ok "" 6 "Role missing." "create-keycloak-role upgrade-keycloak-realm" fn tk_kc ${NS} id roles ${realm} developer
+      check "Role user" ok "" 6 "Role missing." "create-keycloak-role upgrade-keycloak-realm" fn tk_kc ${NS} id roles ${realm} user
+      check "Role viewer" ok "" 6 "Role missing." "create-keycloak-role upgrade-keycloak-realm" fn tk_kc ${NS} id roles ${realm} viewer
+      check "Role service-reader" ok "" 6 "Role missing." "create-keycloak-role upgrade-keycloak-realm" fn tk_kc ${NS} id roles ${realm} service-reader
+      check "Role service-writer" ok "" 6 "Role missing." "create-keycloak-role upgrade-keycloak-realm" fn tk_kc ${NS} id roles ${realm} service-writer
+      section "Groups"
+      check "Group administrators" ok "" 6 "Group missing." "create-keycloak-group upgrade-keycloak-realm" fn tk_kc ${NS} id groups ${realm} administrators
+      check "Group developers" ok "" 6 "Group missing." "create-keycloak-group upgrade-keycloak-realm" fn tk_kc ${NS} id groups ${realm} developers
+      check "Group users" ok "" 6 "Group missing." "create-keycloak-group upgrade-keycloak-realm" fn tk_kc ${NS} id groups ${realm} users
+      check "Group viewers" ok "" 6 "Group missing." "create-keycloak-group upgrade-keycloak-realm" fn tk_kc ${NS} id groups ${realm} viewers
+      section "Clients"
+      check "Client java-web-client (Authorization Code with PKCE)" ok "" 6 "Client missing." "create-keycloak-client upgrade-keycloak-realm" fn tk_kc ${NS} id clients ${realm} java-web-client
+      check "Client java-api-server (resource server)" ok "" 6 "Client missing." "create-keycloak-client upgrade-keycloak-realm" fn tk_kc ${NS} id clients ${realm} java-api-server
+      check "Client java-service-client (Client Credentials)" ok "" 6 "Client missing." "create-keycloak-client upgrade-keycloak-realm" fn tk_kc ${NS} id clients ${realm} java-service-client
+      check "Client java-admin (Authorization Code with PKCE)" ok "" 6 "Client missing." "create-keycloak-client upgrade-keycloak-realm" fn tk_kc ${NS} id clients ${realm} java-admin
+      section "Users"
+      check "User admin" ok "" 6 "User missing." "create-keycloak-user upgrade-keycloak-realm" fn tk_kc ${NS} id users ${realm} admin
+      check "User developer" ok "" 6 "User missing." "create-keycloak-user upgrade-keycloak-realm" fn tk_kc ${NS} id users ${realm} developer
+      check "User user1" ok "" 6 "User missing." "create-keycloak-user upgrade-keycloak-realm" fn tk_kc ${NS} id users ${realm} user1
+      check "User viewer" ok "" 6 "User missing." "create-keycloak-user upgrade-keycloak-realm" fn tk_kc ${NS} id users ${realm} viewer
+      section "Safety"
+      check "No client allows the password grant (direct access grants)" empty "" 8 "These clients accept user names and passwords directly (Resource Owner Password Credentials). Applications then see passwords; the flow is deprecated." "update-keycloak-client describe-keycloak-client" grep '[[:space:]]true$' fn tk_kc_table ${NS} clientId,directAccessGrantsEnabled clients -r ${realm}
+      check "No client allows the implicit flow" empty "" 8 "These clients receive tokens in the browser address bar (implicit flow), where they leak into history and logs." "update-keycloak-client" grep '[[:space:]]true$' fn tk_kc_table ${NS} clientId,implicitFlowEnabled clients -r ${realm}
+      wcheck "No client has a wildcard redirect URI" empty "" 20 "A wildcard lets an attacker have login codes sent to an address of their choice below that pattern." "configure-keycloak-redirect-uri" grep '[*]' fn tk_kc_table ${NS} clientId,redirectUris clients -r ${realm}
+      endreport
+    ex: ["", "--realm demorealm --output json"]
+    noauto_ex: true
+    notes: [*exec, "The built-in Keycloak clients (account, admin-cli, ...) are part of the lists that the safety checks read.", "This validates configuration. A real sign-in is tested by test-oidc-login and test-client-credentials."]
+    rel: [install-keycloak-realm, list-keycloak-clients, list-keycloak-users, test-client-credentials, check-keycloak-discovery]
+
+  list-keycloak-realms:
+    p: List the realms of this Keycloak with their state and display name.
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "REALM,ENABLED,DISPLAY-NAME" fn tk_kc_table ${NS} realm,enabled,displayName realms
+    ex: ["", "--output json"]
+    noauto_ex: true
+    x: "A realm is one self-contained ID office inside Keycloak, with its own users, roles and applications. 'master' is the office that manages Keycloak itself; applications get their own realm."
+    notes: [*exec, "Keep application users out of 'master': it exists to administer Keycloak."]
+    rel: [describe-keycloak-realm, create-keycloak-realm, validate-keycloak-realm, check-keycloak-admin-access]
+
+  create-keycloak-realm:
+    p: Create an empty realm.
+    a: ["realm+|name|Name of the new realm (lower-case letters, digits, hyphens)", "display-name|str|Name shown on the sign-in page"]
+    op: change
+    b: |
+      if ok fn tk_kc ${NS} get realms/${realm} --fields realm
+        note "Realm ${realm} already exists. Nothing was changed."
+      else
+        if display-name
+          kc-run ${NS} create realms -s realm=${realm} -s enabled=true -s "displayName=${display-name}"
+        else
+          kc-run ${NS} create realms -s realm=${realm} -s enabled=true
+        end
+        if !dry-run
+          note "Realm ${realm} was created (empty). Issuer: https://${CFG.KEYCLOAK_HOST}/realms/${realm}"
+        end
+      end
+    ex: ["--realm shop --display-name 'Shop Demo' --dry-run", "--realm shop --display-name 'Shop Demo'"]
+    noauto_ex: true
+    notes: [*exec, *preview, *again, "For the complete demonstration realm use install-keycloak-realm instead."]
+    rel: [list-keycloak-realms, update-keycloak-realm, create-keycloak-client, create-keycloak-user, delete-keycloak-realm]
+
+  describe-keycloak-realm:
+    p: Show the main settings of a realm - sign-in options, token and session lifetimes, security defences.
+    a: [*realm]
+    fmt: text
+    b: |
+      print fn tk_kc ${NS} get realms/${realm} --fields realm,enabled,displayName,sslRequired,registrationAllowed,resetPasswordAllowed,rememberMe,verifyEmail,loginWithEmailAllowed,bruteForceProtected,accessTokenLifespan,ssoSessionIdleTimeout,ssoSessionMaxLifespan,refreshTokenMaxReuse,revokeRefreshToken,passwordPolicy
+    ex: ["", "--realm demorealm"]
+    noauto_ex: true
+    notes: [*exec, "Lifetimes are in seconds. accessTokenLifespan: how long an access token is valid. ssoSessionIdleTimeout: sign-out after this long without activity. ssoSessionMaxLifespan: sign-out after this long whatever happens.", "sslRequired 'external' means every request from outside private networks must use HTTPS."]
+    rel: [update-keycloak-realm, list-keycloak-realms, export-keycloak-realm]
+
+  update-keycloak-realm:
+    p: Change settings of a realm, given as NAME=VALUE pairs.
+    a: [*realm, "set+*|kv|Setting to change as NAME=VALUE, for example accessTokenLifespan=300 (repeatable)"]
+    op: change
+    b: |
+      render-to ${TMP}/realm-update.json @realm-update
+      kc-file ${NS} ${TMP}/realm-update.json update realms/${realm} -m -f -
+      if !dry-run
+        note "Realm ${realm} was updated. Show the result with describe-keycloak-realm."
+      end
+    ex:
+      - "--set accessTokenLifespan=300 --set ssoSessionIdleTimeout=1800 --dry-run"
+      - "--set bruteForceProtected=true --set revokeRefreshToken=true --set refreshTokenMaxReuse=0"
+    noauto_ex: true
+    x: "Token lifetimes are a trade-off like the validity of a visitor badge: short badges limit the damage when one is stolen, but people must fetch new ones more often (the refresh token does that quietly)."
+    notes:
+      - *exec
+      - *preview
+      - "Useful settings: accessTokenLifespan (seconds; 300 is common), ssoSessionIdleTimeout, ssoSessionMaxLifespan, revokeRefreshToken=true with refreshTokenMaxReuse=0 (a refresh token works once), bruteForceProtected=true."
+      - "Only the settings you name are changed. The demonstration chart overwrites realm settings only with --update-realm-settings."
+    rel: [describe-keycloak-realm, upgrade-keycloak-realm, get-keycloak-sessions]
+
+  export-keycloak-realm:
+    p: Export a realm's configuration to files - settings, clients (without secrets), roles and groups.
+    a: [*realm, "output-dir=./backups/keycloak|path|Folder for the export files", "include-users!|Also export the user list (names and attributes; never passwords)", force]
+    op: read
+    fmt: text
+    b: |
+      save-to ${output-dir}/${realm}-realm.json fn tk_kc ${NS} get realms/${realm}
+      save-to ${output-dir}/${realm}-clients.json fn tk_kc ${NS} get clients -r ${realm} --fields id,clientId,name,description,enabled,publicClient,bearerOnly,protocol,standardFlowEnabled,implicitFlowEnabled,directAccessGrantsEnabled,serviceAccountsEnabled,rootUrl,baseUrl,redirectUris,webOrigins,attributes,protocolMappers,defaultClientScopes,optionalClientScopes
+      save-to ${output-dir}/${realm}-roles.json fn tk_kc ${NS} get roles -r ${realm}
+      save-to ${output-dir}/${realm}-groups.json fn tk_kc ${NS} get groups -r ${realm}
+      if include-users
+        save-to ${output-dir}/${realm}-users.json fn tk_kc ${NS} get users -r ${realm} --offset 0 --limit 1000
+        warn "The user list contains personal data (names, e-mail addresses). Store and share it accordingly."
+      end
+      note "Exported realm ${realm} to ${output-dir}. No client secret and no password is in these files."
+    ex: ["", "--realm demorealm --output-dir ./backups/keycloak-review --include-users"]
+    noauto_ex: true
+    notes:
+      - *exec
+      - "The client list is fetched WITHOUT the secret field. Keycloak never returns user passwords."
+      - "This is a readable inventory for reviews and for rebuilding a test realm. A complete backup (with credentials) is the database dump: backup-keycloak."
+      - "Existing files are not overwritten unless --force is given."
+    rel: [import-keycloak-realm, backup-keycloak, describe-keycloak-realm, list-keycloak-clients]
+
+  import-keycloak-realm:
+    p: Import clients, roles, groups and users from a JSON file into an existing realm (partial import).
+    a: [*realm, "file+|file|JSON file in Keycloak's realm format (clients, roles, groups, users)", "if-exists=SKIP|enum:SKIP,FAIL,OVERWRITE|What to do with objects that already exist"]
+    op: change
+    b: |
+      if if-exists == OVERWRITE
+        confirm "OVERWRITE replaces existing clients, roles, groups and users of realm ${realm} with the content of the file, including their secrets and passwords."
+      end
+      kc-file ${NS} ${file} create partialImport -r ${realm} -s ifResourceExists=${if-exists} -o -f -
+    traits: [kube, ns, change, confirm]
+    ex: ["--file ./examples/realm/extra-clients.json --dry-run", "--file ./examples/realm/extra-clients.json --if-exists SKIP"]
+    noauto_ex: true
+    notes:
+      - *exec
+      - *preview
+      - "SKIP (default) keeps what exists - safe to repeat. FAIL stops at the first duplicate. OVERWRITE replaces and asks for confirmation."
+      - "The file travels to the pod on standard input. If it contains secrets or passwords, protect it like a secret and delete it afterwards; never commit it."
+      - "The answer lists how many objects were added, skipped and overwritten."
+    rel: [export-keycloak-realm, install-keycloak-realm, validate-keycloak-realm]
+
+  delete-keycloak-realm:
+    p: Delete a realm with everything in it - users, clients, roles, groups and sessions.
+    a: ["realm+|name|Realm to delete"]
+    op: destroy
+    b: |
+      if realm == master
+        fail 16 "The realm 'master' administers Keycloak itself and cannot be deleted."
+      end
+      if !ok fn tk_kc ${NS} get realms/${realm} --fields realm
+        note "Realm ${realm} does not exist. Nothing to do."
+      else
+        confirm-name ${realm} "Deleting realm ${realm} removes ALL its users, clients, roles, groups and sessions. This cannot be undone."
+        set yes = true
+        kc-run ${NS} delete realms/${realm}
+        if !dry-run
+          note "Realm ${realm} was deleted. Applications that use it can no longer sign users in."
+        end
+      end
+    traits: [kube, ns, change, confirm]
+    ex: ["--realm shop --dry-run", "--realm shop --yes"]
+    noauto_ex: true
+    downtime: "Every application of the realm loses sign-in at once; tokens that were already issued stop validating as soon as the applications refresh the realm's keys."
+    notes: [*exec, *preview, "You are asked to type the realm name (or pass --yes in automation).", "Take a backup first: backup-keycloak. Removing a Helm release never deletes a realm; only this script does."]
+    rel: [backup-keycloak, list-keycloak-realms, uninstall-keycloak-realm]
+
+  list-keycloak-roles:
+    p: List the realm roles.
+    a: [*realm]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "ROLE,COMPOSITE,DESCRIPTION" fn tk_kc_table ${NS} name,composite,description roles -r ${realm}
+    ex: ["", "--realm demorealm --output json"]
+    noauto_ex: true
+    x: "A role is a badge colour: 'admin', 'developer', 'viewer'. Keycloak writes a user's roles into the token, and applications and the mesh decide by them."
+    notes: [*exec, "The built-in roles default-roles-REALM, offline_access and uma_authorization are listed too."]
+    rel: [create-keycloak-role, assign-keycloak-user-role, assign-keycloak-group-role, allow-jwt-role]
+
+  create-keycloak-role:
+    p: Create a realm role.
+    a: [*realm, "role+|name|Name of the role", "description|str|What the role is for"]
+    op: change
+    b: |
+      if ok fn tk_kc ${NS} get roles/${role} -r ${realm} --fields name
+        note "Role ${role} already exists in realm ${realm}. Nothing was changed."
+      else
+        if description
+          kc-run ${NS} create roles -r ${realm} -s name=${role} -s "description=${description}"
+        else
+          kc-run ${NS} create roles -r ${realm} -s name=${role}
+        end
+      end
+    ex: ["--role auditor --description 'May read audit reports' --dry-run", "--role auditor --description 'May read audit reports'"]
+    noauto_ex: true
+    notes: [*exec, *preview, *again, "Give roles to groups (assign-keycloak-group-role) rather than to single users: membership is then the only thing to maintain."]
+    rel: [list-keycloak-roles, assign-keycloak-group-role, assign-keycloak-user-role]
+
+  list-keycloak-groups:
+    p: List the groups of a realm.
+    a: [*realm]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "GROUP,PATH" fn tk_kc_table ${NS} name,path groups -r ${realm}
+    ex: ["", "--realm demorealm"]
+    noauto_ex: true
+    x: "A group is a department list: put a person on the list and they get every badge (role) the department has."
+    rel: [create-keycloak-group, assign-keycloak-group-role, assign-keycloak-user-group]
+
+  create-keycloak-group:
+    p: Create a group in a realm.
+    a: [*realm, "group+|name|Name of the group"]
+    op: change
+    b: |
+      if ok fn tk_kc ${NS} id groups ${realm} ${group}
+        note "Group ${group} already exists in realm ${realm}. Nothing was changed."
+      else
+        kc-run ${NS} create groups -r ${realm} -s name=${group}
+      end
+    ex: ["--group auditors --dry-run", "--group auditors"]
+    noauto_ex: true
+    notes: [*exec, *preview, *again]
+    rel: [list-keycloak-groups, assign-keycloak-group-role, assign-keycloak-user-group]
+
+  assign-keycloak-group-role:
+    p: Give realm roles to a group (every member then has them).
+    a: [*realm, "group+|name|Group that receives the roles", "role+*|name|Realm role to give (repeatable)"]
+    op: change
+    b: |
+      each role
+        kc-run ${NS} add-roles -r ${realm} --gname ${group} --rolename ${_}
+      end
+      if !dry-run
+        note "Group ${group} now has the role(s). Members get them in their NEXT token (after signing in again or refreshing)."
+      end
+    ex: ["--group developers --role developer --role user --dry-run", "--group developers --role developer --role user"]
+    noauto_ex: true
+    notes: [*exec, *preview, "Adding a role a group already has changes nothing.", "The demonstration: administrators = admin, developer, user; developers = developer, user; users = user; viewers = viewer."]
+    rel: [list-keycloak-groups, list-keycloak-roles, assign-keycloak-user-group, get-keycloak-user]
+
+  enable-keycloak-events:
+    p: Switch on the storage of sign-in events (and optionally administration events) for a realm.
+    a: [*realm, "admin-events!|Also store administration events (who changed what)"]
+    op: change
+    b: |
+      kc-run ${NS} update events/config -r ${realm} -s eventsEnabled=true
+      if admin-events
+        kc-run ${NS} update events/config -r ${realm} -s adminEventsEnabled=true -s adminEventsDetailsEnabled=true
+      end
+      if !dry-run
+        note "Events of realm ${realm} are stored from now on. Read them with get-keycloak-events."
+      end
+    ex: ["--dry-run", "--admin-events"]
+    noauto_ex: true
+    notes: [*exec, *preview, "Stored events grow the database. Set an expiry in the realm (events expiration) for anything but a demonstration.", "Events contain IP addresses and user IDs: treat them as personal data."]
+    rel: [get-keycloak-events, get-keycloak-logs, get-keycloak-sessions]
+
+  get-keycloak-events:
+    p: List the latest stored sign-in events of a realm (logins, failed logins, token errors).
+    a: [*realm, "limit=50|posint|How many events to show (newest first)"]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "TIME-MS,TYPE,CLIENT,USER-ID,IP-ADDRESS,ERROR" fn tk_kc_table ${NS} time,type,clientId,userId,ipAddress,error events -r ${realm} --offset 0 --limit ${limit}
+    ex: ["", "--limit 100 --output json"]
+    noauto_ex: true
+    x: "Events are the visitor log of the ID office: who came to which counter, when, and who was turned away and why."
+    notes: [*exec, "An empty table usually means event storage is off: enable-keycloak-events.", "TIME-MS is milliseconds since 1970 (UTC), as Keycloak stores it.", "Typical errors: invalid_user_credentials (wrong password), invalid_redirect_uri (the client's redirect URI list is wrong), invalid_client_credentials (wrong client secret)."]
+    rel: [enable-keycloak-events, get-keycloak-logs, get-keycloak-sessions, diagnose-keycloak]

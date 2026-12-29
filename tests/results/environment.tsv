@@ -1,0 +1,22 @@
+Operating system	Ubuntu 24.04.5 LTS, x86_64 (a Linux container; no Windows, no macOS)
+Bash	5.2.21
+PowerShell	7.7.0 on Linux (Windows PowerShell 5.1 not available)
+kubectl	1.38.0
+Kubernetes API server (simulated cluster)	1.38.0, with etcd, controller manager and scheduler; two simulated nodes; no kubelet
+Helm	4.3.3
+helm-unittest	standalone build, used for the chart unit tests
+ShellCheck	0.11.0
+Bats	1.14.0
+Pester	not installed (the PowerShell tests ran with the built-in runner in tests/pester/run.ps1)
+PSScriptAnalyzer	not installed
+kubeconform	not installed
+jq / yq	1.7 / 4.55.1
+OpenSSL / keytool	3.0.13 / from Java 21
+Java	21.0.13 (the applications need 25: not compiled)
+Maven	3.9.11 (Maven Central not reachable)
+Docker	client 29.10.2 without a running engine
+kind, istioctl, Azure CLI, kubelogin	not installed
+Python / Node.js	3.13.18 / 22.24.0 (generator and document tools)
+actionlint	1.7.12
+LibreOffice / pandoc	24.2.7 / 3.1.3 (Word, PDF and HTML documents)
+Network	Only package registries reachable. Chart repositories, container registries and Maven Central are not.

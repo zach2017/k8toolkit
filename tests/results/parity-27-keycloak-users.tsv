@@ -1,0 +1,12 @@
+create-keycloak-demo-users-secret	27-keycloak-users	change	0	0	OK	ok
+export-demo-user-credentials	27-keycloak-users	read-only	0	0	OK	ok
+list-keycloak-users	27-keycloak-users	read-only	0	0	OK	ok
+get-keycloak-user	27-keycloak-users	read-only	0	0	OK	ok
+create-keycloak-user	27-keycloak-users	change	2	2	OK	ok
+reset-keycloak-password	27-keycloak-users	change	0	0	OK	ok
+assign-keycloak-user-role	27-keycloak-users	change	0	0	OK	ok
+assign-keycloak-user-group	27-keycloak-users	change	0	0	OK	ok
+get-keycloak-sessions	27-keycloak-users	read-only	0	0	OK	ok
+logout-keycloak-user	27-keycloak-users	change	0	0	OK	ok
+disable-keycloak-user	27-keycloak-users	change	0	0	OK	ok
+enable-keycloak-user	27-keycloak-users	change	0	0	OK	ok

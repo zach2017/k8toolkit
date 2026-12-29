@@ -1,0 +1,11 @@
+list-kind-clusters	18-kind	local	3	3	OK	ok
+get-kind-nodes	18-kind	local	1	1	OK	ok
+get-kind-cluster-status	18-kind	local	3	3	OK	ok
+get-kind-kubeconfig	18-kind	local	3	3	OK	ok
+load-image-into-kind	18-kind	local	3	3	OK	ok
+load-image-archive-into-kind	18-kind	local	2	2	OK	ok
+create-local-registry	18-kind	local	1	1	OK	ok
+connect-kind-registry	18-kind	change	3	3	OK	ok
+check-kind-registry	18-kind	local	3	3	OK	ok
+check-kind-network	18-kind	local	6	6	OK	ok
+check-kind-port-mappings	18-kind	local	0	0	OK	ok

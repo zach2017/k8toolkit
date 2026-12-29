@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Helm Command Reference - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="helm-command-reference">Helm Command Reference</h1>
+<blockquote>
+<p>Which <code>helm</code> commands the scripts run, what a chart, a
+release and a revision are, and how to roll back.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Helm is the package manager for Kubernetes. A <strong>chart</strong>
+is a package: templates plus default values. Installing a chart creates
+a <strong>release</strong>. Every upgrade of a release is a new
+<strong>revision</strong> that you can return to.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Keycloak, PostgreSQL, Istio or one of the Java applications each
+consist of many objects. Helm installs them together, remembers what
+belongs together, and can undo an upgrade that went wrong.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The toolkit ships nine charts of its own in <code>helm/</code> and
+installs third-party charts (Istio, KEDA, Prometheus) with exact
+versions from <code>config/versions.yaml</code>. It always uses
+<code>helm upgrade --install</code>, so running an installation twice is
+safe.</p>
+<p>It works with Helm 3 and Helm 4 and picks the right flags for
+each.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Helm is like a classroom setup kit: desks, posters and instructions
+delivered as one package.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Application deployments</strong></p>
+<figure><img src="img/application-deployments.png" alt="Diagram: Application deployments"><figcaption>Application deployments</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>helm</code> (version 4 is pinned; 3.14 or newer works).</li>
+<li>Permission to create objects in the target namespace.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Check Helm: <code>check-helm</code>.</li>
+<li>Look at what is installed: <code>list-helm-releases</code>.</li>
+<li>Before installing a chart, look at it: <code>lint-helm-chart</code>,
+<code>template-helm-chart</code>, <code>validate-helm-chart</code>.</li>
+<li>Install or upgrade with <code>install-helm-chart</code> or
+<code>upgrade-helm-chart</code> - always with <code>--dry-run</code>
+first.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check that Helm is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-helm.sh</code></td>
+<td><code>scripts\00-prerequisites\check-helm.bat</code></td>
+</tr>
+<tr class="even">
+<td>List Helm releases with status, chart and app version, including
+failed and pending ones</td>
+<td><code>./scripts/16-helm/list-helm-releases.sh --namespace demo</code></td>
+<td><code>scripts\16-helm\list-helm-releases.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Show the status, revision, last deployment time and notes of one
+release</td>
+<td><code>./scripts/16-helm/get-helm-release-status.sh --namespace demo --release demo-release</code></td>
+<td><code>scripts\16-helm\get-helm-release-status.bat --namespace demo --release demo-release</code></td>
+</tr>
+<tr class="even">
+<td>Show the revisions of a release with status, chart version and
+description</td>
+<td><code>./scripts/16-helm/get-helm-release-history.sh --namespace demo --release demo-release</code></td>
+<td><code>scripts\16-helm\get-helm-release-history.bat --namespace demo --release demo-release</code></td>
+</tr>
+<tr class="odd">
+<td>Print the values a release was installed with; password-like values
+are hidden</td>
+<td><code>./scripts/16-helm/get-helm-release-values.sh --namespace demo --release demo-release</code></td>
+<td><code>scripts\16-helm\get-helm-release-values.bat --namespace demo --release demo-release</code></td>
+</tr>
+<tr class="even">
+<td>Check a local chart for mistakes (helm lint), optionally with values
+files</td>
+<td><code>./scripts/16-helm/lint-helm-chart.sh --chart ./helm/java-application</code></td>
+<td><code>scripts\16-helm\lint-helm-chart.bat --chart .\helm/java-application</code></td>
+</tr>
+<tr class="odd">
+<td>Render a chart to plain Kubernetes manifests on this computer,
+without installing anything</td>
+<td><code>./scripts/16-helm/template-helm-chart.sh --namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0</code></td>
+<td><code>scripts\16-helm\template-helm-chart.bat --namespace demo --release grocery-api --chart .\helm/java-application --values .\helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0</code></td>
+</tr>
+<tr class="even">
+<td>Lint a chart, render it and ask the API server to validate the
+result (server-side dry run)</td>
+<td><code>./scripts/16-helm/validate-helm-chart.sh --namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0</code></td>
+<td><code>scripts\16-helm\validate-helm-chart.bat --namespace demo --release grocery-api --chart .\helm/java-application --values .\helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>Install a chart as a release (or upgrade it when it already exists),
+pinned and with a wait</td>
+<td><code>./scripts/16-helm/install-helm-chart.sh --namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0</code></td>
+<td><code>scripts\16-helm\install-helm-chart.bat --namespace demo --release grocery-api --chart .\helm/java-application --values .\helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0</code></td>
+</tr>
+<tr class="even">
+<td>Upgrade an existing release to a new chart version or new values,
+pinned and with a wait</td>
+<td><code>./scripts/16-helm/upgrade-helm-chart.sh --namespace demo --release grocery-api --chart ./helm/java-application --values ./helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.1 --rollback-on-failure</code></td>
+<td><code>scripts\16-helm\upgrade-helm-chart.bat --namespace demo --release grocery-api --chart .\helm/java-application --values .\helm/java-application/values-kind.yaml --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.1 --rollback-on-failure</code></td>
+</tr>
+<tr class="odd">
+<td>Return a release to its previous revision (or to a chosen one)</td>
+<td><code>./scripts/16-helm/rollback-helm-release.sh --namespace demo --release demo-release --dry-run</code></td>
+<td><code>scripts\16-helm\rollback-helm-release.bat --namespace demo --release demo-release --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Remove a release and the objects it installed, after
+confirmation</td>
+<td><code>./scripts/16-helm/uninstall-helm-release.sh --namespace demo --release demo-release --dry-run</code></td>
+<td><code>scripts\16-helm\uninstall-helm-release.bat --namespace demo --release demo-release --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="every-helm-command-the-toolkit-runs">Every helm command the
+toolkit runs</h3>
+<p>This list is made from the scripts themselves.
+<code>&lt;name&gt;</code> stands for a value you give,
+<code>[...]</code> for an optional part.</p>
+<h3 id="helm-dependency"><code>helm dependency</code></h3>
+<p>Downloads the charts a chart depends on.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>helm dependency update &lt;chart&gt;</code> - for example in
+<code>lint-helm-chart</code></li>
+</ul>
+<h3 id="helm-get"><code>helm get</code></h3>
+<p>Reads something from a release: its values, its manifest or its
+notes.</p>
+<p>Used by 3 script(s). Typical forms:</p>
+<ul>
+<li><code>helm get manifest &lt;release&gt; --namespace=&lt;ns&gt;</code>
+- for example in <code>get-helm-release-status</code></li>
+<li><code>helm get manifest &lt;release&gt; --namespace=&lt;ns&gt; [--revision=&lt;revision&gt;]</code>
+- for example in <code>get-helm-release-manifest</code></li>
+<li><code>helm get values &lt;release&gt; --namespace=&lt;ns&gt; [--all] [--revision=&lt;revision&gt;]</code>
+- for example in <code>get-helm-release-values</code></li>
+</ul>
+<h3 id="helm-history"><code>helm history</code></h3>
+<p>Shows the revisions of a release.</p>
+<p>Used by 4 script(s). Typical forms:</p>
+<ul>
+<li><code>helm history &lt;name&gt; --namespace=&lt;ns&gt; --max=2 -o yaml</code>
+- for example in <code>rollback-java-application</code></li>
+<li><code>helm history &lt;release&gt; --namespace=&lt;ns&gt;</code> -
+for example in <code>diagnose-helm</code></li>
+<li><code>helm history &lt;release&gt; --namespace=&lt;ns&gt; --max=5</code>
+- for example in <code>check-helm-errors</code></li>
+<li><code>helm history &lt;release&gt; --namespace=&lt;ns&gt; --max=&lt;max&gt;</code>
+- for example in <code>get-helm-release-history</code></li>
+</ul>
+<h3 id="helm-lint"><code>helm lint</code></h3>
+<p>Checks a chart for mistakes.</p>
+<p>Used by 2 script(s). Typical forms:</p>
+<ul>
+<li><code>helm lint &lt;chart&gt; [--values=&lt;_&gt;] [--set=&lt;_&gt;]</code>
+- for example in <code>validate-helm-chart</code></li>
+<li><code>helm lint &lt;chart&gt; [--values=&lt;_&gt;] [--strict]</code>
+- for example in <code>lint-helm-chart</code></li>
+</ul>
+<h3 id="helm-list"><code>helm list</code></h3>
+<p>Lists releases.</p>
+<p>Used by 29 script(s). Typical forms:</p>
+<ul>
+<li><code>helm list --namespace=&lt;namespace&gt; --filter=^&lt;release&gt;$ --no-headers</code>
+- for example in <code>get-argocd-status</code> and 19 more</li>
+<li><code>helm list --all-namespaces --filter=istio --no-headers</code>
+- for example in <code>detect-istio-installation</code> and 1 more</li>
+<li><code>helm list --all-namespaces --filter=keda --no-headers</code> -
+for example in <code>detect-keda-installation</code> and 1 more</li>
+<li><code>helm list --all-namespaces --no-headers</code> - for example
+in <code>get-optional-components</code></li>
+<li><code>helm list --failed --short [--all-namespaces] [--namespace=&lt;ns&gt;]</code>
+- for example in <code>check-helm-errors</code></li>
+</ul>
+<h3 id="helm-package"><code>helm package</code></h3>
+<p>Packs a chart folder into an archive.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>helm package &lt;chart&gt; --destination=&lt;output-dir&gt; [--version=&lt;chart-version&gt;] [--app-version=&lt;app-version&gt;] [--dependency-update]</code>
+- for example in <code>package-helm-chart</code></li>
+</ul>
+<h3 id="helm-pull"><code>helm pull</code></h3>
+<p>Downloads a chart archive.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>helm pull &lt;chart&gt; --version=&lt;chart-version&gt; --destination=&lt;output-dir&gt; [--untar]</code>
+- for example in <code>download-helm-chart</code></li>
+</ul>
+<h3 id="helm-repo"><code>helm repo</code></h3>
+<p>Adds, lists, updates or removes chart repositories on this
+computer.</p>
+<p>Used by 5 script(s). Typical forms:</p>
+<ul>
+<li><code>helm repo update &lt;repo_name&gt;</code> - for example in
+<code>add-istio-repository</code> and 1 more</li>
+<li><code>helm repo list</code> - for example in
+<code>list-helm-repositories</code></li>
+<li><code>helm repo remove &lt;name&gt;</code> - for example in
+<code>remove-helm-repository</code></li>
+<li><code>helm repo update [&lt;name&gt;]</code> - for example in
+<code>update-helm-repositories</code></li>
+</ul>
+<h3 id="helm-rollback"><code>helm rollback</code></h3>
+<p>Returns a release to an earlier revision.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>helm rollback &lt;release&gt; [&lt;to-revision&gt;] --namespace=&lt;ns&gt; --dry-run</code>
+- for example in <code>rollback-helm-release</code></li>
+<li><code>helm rollback &lt;release&gt; [&lt;to-revision&gt;] --namespace=&lt;ns&gt; --dry-run=server</code>
+- for example in <code>rollback-helm-release</code></li>
+<li><code>helm rollback &lt;release&gt; [&lt;to-revision&gt;] --namespace=&lt;ns&gt; [--wait] --timeout=&lt;timeout&gt;s</code>
+- for example in <code>rollback-helm-release</code></li>
+</ul>
+<h3 id="helm-search"><code>helm search</code></h3>
+<p>Searches chart repositories.</p>
+<p>Used by 3 script(s). Typical forms:</p>
+<ul>
+<li><code>helm search hub &lt;search&gt; --max-col-width=60</code> - for
+example in <code>search-helm-chart</code></li>
+<li><code>helm search repo &lt;chart&gt; --versions --max-col-width=50</code>
+- for example in <code>get-helm-chart-versions</code></li>
+<li><code>helm search repo &lt;repo_name&gt;/&lt;chart&gt; --versions --max-col-width=60</code>
+- for example in <code>get-istio-chart-versions</code></li>
+<li><code>helm search repo &lt;search&gt; [--versions] --max-col-width=60</code>
+- for example in <code>search-helm-chart</code></li>
+</ul>
+<h3 id="helm-show"><code>helm show</code></h3>
+<p>Shows the default values or the description of a chart.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>helm show values &lt;chart&gt; [--version=&lt;chart-version&gt;]</code>
+- for example in <code>get-helm-default-values</code></li>
+</ul>
+<h3 id="helm-status"><code>helm status</code></h3>
+<p>Shows the state of one release.</p>
+<p>Used by 34 script(s). Typical forms:</p>
+<ul>
+<li><code>helm status &lt;release&gt; --namespace=&lt;namespace&gt;</code>
+- for example in <code>upgrade-argocd</code> and 9 more</li>
+<li><code>helm status &lt;release&gt; --namespace=&lt;ns&gt;</code> -
+for example in <code>check-helm-errors</code> and 7 more</li>
+<li><code>helm status &lt;name&gt; --namespace=&lt;ns&gt;</code> - for
+example in <code>delete-java-application</code> and 2 more</li>
+<li><code>helm status &lt;release&gt; --namespace=&lt;istio_namespace&gt;</code>
+- for example in <code>configure-kiali</code> and 2 more</li>
+<li><code>helm status &lt;release&gt; --namespace=&lt;monitoring_namespace&gt; --output=json</code>
+- for example in <code>install-grafana</code> and 1 more</li>
+</ul>
+<h3 id="helm-template"><code>helm template</code></h3>
+<p>Renders a chart on this computer without talking to the cluster.</p>
+<p>Used by 3 script(s). Typical forms:</p>
+<ul>
+<li><code>helm template &lt;release&gt; &lt;chart&gt; --namespace=&lt;ns&gt; [--version=&lt;chart-version&gt;] [--values=&lt;_&gt;] [--set=&lt;_&gt;] --no-hooks [--include-crds]</code>
+- for example in <code>diff-helm-release</code></li>
+<li><code>helm template &lt;release&gt; &lt;chart&gt; --namespace=&lt;ns&gt; [--version=&lt;chart-version&gt;] [--values=&lt;_&gt;] [--set=&lt;_&gt;] --output-dir=&lt;tmp&gt;/rendered</code>
+- for example in <code>validate-helm-chart</code></li>
+<li><code>helm template &lt;release&gt; &lt;chart&gt; --namespace=&lt;ns&gt; [--version=&lt;chart-version&gt;] [--values=&lt;_&gt;] [--set=&lt;_&gt;] [--dependency-update] [--include-crds]</code>
+- for example in <code>template-helm-chart</code></li>
+</ul>
+<h3 id="helm-test"><code>helm test</code></h3>
+<p>Runs the test pods of a release.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>helm test &lt;release&gt; --namespace=&lt;ns&gt; --timeout=&lt;timeout&gt;s [--logs]</code>
+- for example in <code>test-helm-release</code></li>
+</ul>
+<h3 id="helm-uninstall"><code>helm uninstall</code></h3>
+<p>Removes a release and the objects it created. Asks for
+<code>--yes</code>.</p>
+<p>Used by 31 script(s). Typical forms:</p>
+<ul>
+<li><code>helm uninstall &lt;release&gt; --namespace &lt;namespace&gt; --wait</code>
+- for example in <code>uninstall-argocd</code> and 9 more</li>
+<li><code>helm uninstall &lt;release&gt; --namespace &lt;ns&gt; --wait</code>
+- for example in <code>uninstall-gateway-config</code> and 8 more</li>
+<li><code>helm uninstall &lt;release&gt; --namespace &lt;monitoring_namespace&gt; --wait</code>
+- for example in <code>uninstall-grafana</code> and 3 more</li>
+<li><code>helm uninstall &lt;release&gt; --namespace &lt;istio_namespace&gt; --wait</code>
+- for example in <code>uninstall-istio-base</code> and 2 more</li>
+<li><code>helm uninstall &lt;_v&gt; --namespace &lt;_k&gt; --wait</code>
+- for example in <code>cleanup-demo</code></li>
+</ul>
+<h3 id="helm-upgrade"><code>helm upgrade</code></h3>
+<p>Installs a chart, or upgrades the release when it exists
+(<code>upgrade --install</code>). The toolkit always pins the chart
+version and waits until the workload is ready.</p>
+<p>Used by 59 script(s). Typical forms:</p>
+<ul>
+<li><code>helm upgrade --install &lt;pinned argocd chart from config/versions.yaml&gt; --wait</code>
+- for example in <code>install-argocd</code> and 1 more</li>
+<li><code>helm upgrade --install &lt;pinned external_secrets chart from config/versions.yaml&gt; --wait</code>
+- for example in <code>install-external-secrets</code> and 1 more</li>
+<li><code>helm upgrade --install &lt;pinned istio chart from config/versions.yaml&gt; --wait</code>
+- for example in <code>install-istio-base</code> and 1 more</li>
+<li><code>helm upgrade --install &lt;pinned istio_gateway chart from config/versions.yaml&gt; --wait</code>
+- for example in <code>install-istio-gateway</code> and 1 more</li>
+<li><code>helm upgrade --install &lt;pinned jenkins chart from config/versions.yaml&gt; --wait</code>
+- for example in <code>install-jenkins</code> and 1 more</li>
+</ul>
+<h3 id="helm-version"><code>helm version</code></h3>
+<p>Prints the version of Helm.</p>
+<p>Used by 3 script(s). Typical forms:</p>
+<ul>
+<li><code>helm version --short</code> - for example in
+<code>check-helm</code> and 2 more</li>
+</ul>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-helm"><code>check-helm</code></h3>
+<p>Check that Helm is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: Helm is the package manager used to install
+components and applications. It tells you whether the tool is installed,
+which version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm version --short</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-helm.sh --output json</code></li>
+</ul>
+<h3 id="list-helm-releases"><code>list-helm-releases</code></h3>
+<p>List Helm releases with status, chart and app version, including
+failed and pending ones.</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script lists the Helm releases that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm list [--all] [--all-namespaces] [--namespace=&lt;ns&gt;] [--filter=&lt;filter&gt;] --time-format=2006-01-02T15:04:05Z07:00</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/list-helm-releases.sh --all-namespaces</code></li>
+</ul>
+<h3
+id="get-helm-release-status"><code>get-helm-release-status</code></h3>
+<p>Show the status, revision, last deployment time and notes of one
+release.</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script reads the current Helm releases and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm status &lt;release&gt; --namespace=&lt;ns&gt;</code></li>
+<li><code>helm get manifest &lt;release&gt; --namespace=&lt;ns&gt;</code></li>
+<li><code>kubectl get -f &lt;tmp&gt;/release-manifest.yaml</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/get-helm-release-status.sh --namespace keycloak --release keycloak --show-resources</code></li>
+</ul>
+<h3
+id="get-helm-release-history"><code>get-helm-release-history</code></h3>
+<p>Show the revisions of a release with status, chart version and
+description.</p>
+<p>Every install, upgrade and rollback of a release is one line in its
+logbook. The logbook tells you what changed when, which version was
+running before, and which revision to return to when an upgrade goes
+wrong.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm history &lt;release&gt; --namespace=&lt;ns&gt; --max=&lt;max&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/get-helm-release-history.sh --namespace keycloak --release keycloak --max 5</code></li>
+</ul>
+<h3
+id="get-helm-release-values"><code>get-helm-release-values</code></h3>
+<p>Print the values a release was installed with; password-like values
+are hidden.</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script reads the current Helm releases and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm get values &lt;release&gt; --namespace=&lt;ns&gt; [--all] [--revision=&lt;revision&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/get-helm-release-values.sh --namespace keycloak --release keycloak --all --output-file ./output/keycloak-values.yaml</code></li>
+</ul>
+<h3 id="lint-helm-chart"><code>lint-helm-chart</code></h3>
+<p>Check a local chart for mistakes (helm lint), optionally with values
+files.</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script proofreads the Helm releases for mistakes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm dependency update &lt;chart&gt;</code></li>
+<li><code>helm lint &lt;chart&gt; [--values=&lt;_&gt;] [--strict]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/lint-helm-chart.sh --chart ./helm/keycloak --values ./helm/keycloak/values-kind.yaml --strict</code></li>
+</ul>
+<h3 id="template-helm-chart"><code>template-helm-chart</code></h3>
+<p>Render a chart to plain Kubernetes manifests on this computer,
+without installing anything.</p>
+<p>A chart is a recipe with blanks; values fill in the blanks. This
+script bakes nothing - it only shows you the finished recipe card, so
+you can read exactly what Helm would send to the cluster.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm template &lt;release&gt; &lt;chart&gt; --namespace=&lt;ns&gt; [--version=&lt;chart-version&gt;] [--values=&lt;_&gt;] [--set=&lt;_&gt;] [--dependency-update] [--include-crds]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/template-helm-chart.sh --namespace demo --release grocery-api --chart ./helm/java-application --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0 --output-file ./output/rendered.yaml</code></li>
+</ul>
+<h3 id="validate-helm-chart"><code>validate-helm-chart</code></h3>
+<p>Lint a chart, render it and ask the API server to validate the result
+(server-side dry run).</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script checks the Helm releases against the rules before anything is
+applied.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm lint &lt;chart&gt; [--values=&lt;_&gt;] [--set=&lt;_&gt;]</code></li>
+<li><code>helm template &lt;release&gt; &lt;chart&gt; --namespace=&lt;ns&gt; [--version=&lt;chart-version&gt;] [--values=&lt;_&gt;] [--set=&lt;_&gt;] --output-dir=&lt;tmp&gt;/rendered</code></li>
+<li><code>kubectl apply --dry-run=server --recursive -f &lt;tmp&gt;/rendered</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/validate-helm-chart.sh --namespace keycloak --release keycloak --chart ./helm/keycloak --output json</code></li>
+</ul>
+<h3 id="install-helm-chart"><code>install-helm-chart</code></h3>
+<p>Install a chart as a release (or upgrade it when it already exists),
+pinned and with a wait.</p>
+<p>Installing a chart is like setting up a new counter from a kit: Helm
+unpacks the kit, fills in your choices (values) and puts every piece in
+place. Helm remembers the result as a 'release', so the same kit can
+later be upgraded or removed as one unit.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install &lt;release&gt; &lt;chart&gt; --namespace &lt;ns&gt; [--version &lt;chart-version&gt;] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/install-helm-chart.sh --namespace demo --release grocery-api --chart ./helm/java-application --set image.repository=localhost:5001/java-api-server --set image.tag=1.0.0 --dry-run</code></li>
+</ul>
+<h3 id="upgrade-helm-chart"><code>upgrade-helm-chart</code></h3>
+<p>Upgrade an existing release to a new chart version or new values,
+pinned and with a wait.</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script moves the Helm releases to the pinned version with Helm.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm status &lt;release&gt; --namespace=&lt;ns&gt;</code></li>
+<li><code>helm upgrade --install &lt;release&gt; &lt;chart&gt; --namespace &lt;ns&gt; [--version &lt;chart-version&gt;] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/upgrade-helm-chart.sh --namespace demo --release grocery-api --chart ./helm/java-application --set replicaCount=3 --reuse-values --dry-run</code></li>
+</ul>
+<h3 id="rollback-helm-release"><code>rollback-helm-release</code></h3>
+<p>Return a release to its previous revision (or to a chosen one).</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script goes back to an earlier version of the Helm releases.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm status &lt;release&gt; --namespace=&lt;ns&gt;</code></li>
+<li><code>helm rollback &lt;release&gt; [&lt;to-revision&gt;] --namespace=&lt;ns&gt; --dry-run</code></li>
+<li><code>helm rollback &lt;release&gt; [&lt;to-revision&gt;] --namespace=&lt;ns&gt; --dry-run=server</code></li>
+<li><code>helm rollback &lt;release&gt; [&lt;to-revision&gt;] --namespace=&lt;ns&gt; [--wait] --timeout=&lt;timeout&gt;s</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/rollback-helm-release.sh --namespace demo --release demo-release --to-revision 2 --yes</code></li>
+</ul>
+<h3 id="uninstall-helm-release"><code>uninstall-helm-release</code></h3>
+<p>Remove a release and the objects it installed, after
+confirmation.</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script removes the Helm releases from the cluster after asking for
+confirmation.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm uninstall &lt;release&gt; --namespace=&lt;ns&gt; --keep-history --dry-run</code></li>
+<li><code>helm uninstall &lt;release&gt; --namespace=&lt;ns&gt; --keep-history --wait --timeout=&lt;timeout&gt;s</code></li>
+<li><code>helm uninstall &lt;release&gt; --namespace &lt;ns&gt; --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/uninstall-helm-release.sh --namespace demo --release demo-release --yes</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-helm</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>list-helm-releases</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-helm-release-status</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-helm-release-history</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-helm-release-values</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>lint-helm-chart</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>template-helm-chart</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>validate-helm-chart</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>install-helm-chart</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>upgrade-helm-chart</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>rollback-helm-release</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>uninstall-helm-release</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/16-helm/get-helm-release-status.sh --namespace demo --release demo-release</code>
+- Show the status, revision, last deployment time and notes of one
+release.</li>
+<li><code>./scripts/16-helm/check-helm-errors.sh --all-namespaces</code>
+- Find releases that are failed or stuck and explain how to
+recover.</li>
+<li><code>./scripts/16-helm/test-helm-release.sh --namespace demo --release demo-release</code>
+- Run the test hooks of a release (the pods in the chart's tests
+folder).</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Installing a chart without a version.</td>
+<td>Then you get whatever is newest that day. The toolkit always pins
+the version.</td>
+</tr>
+<tr class="even">
+<td>Putting passwords into a values file.</td>
+<td>Values are stored in the release. Use
+<code>existingSecret</code>-style values that name a Secret.</td>
+</tr>
+<tr class="odd">
+<td>Changing objects of a release with <code>kubectl</code>.</td>
+<td>The next upgrade reverts it. Change values and upgrade.</td>
+</tr>
+<tr class="even">
+<td>Uninstalling to "fix" a failed upgrade.</td>
+<td>Use <code>rollback-helm-release</code>; uninstalling can delete
+data.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A release is stuck in pending-upgrade.</td>
+<td><code>check-helm-errors</code></td>
+</tr>
+<tr class="even">
+<td>An upgrade failed.</td>
+<td><code>diagnose-helm</code></td>
+</tr>
+<tr class="odd">
+<td>You want to see what an upgrade would change.</td>
+<td><code>diff-helm-release</code></td>
+</tr>
+<tr class="even">
+<td>A chart does not render.</td>
+<td><code>lint-helm-chart</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li><code>get-helm-release-values</code> masks values that look like
+secrets.</li>
+<li>Chart repositories are only added when you start a script that says
+so.</li>
+<li>Uninstalling asks for <code>--yes</code> and never deletes volumes
+or namespaces by itself.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/16-helm/uninstall-helm-release.sh --namespace demo --release demo-release --dry-run</code>
+- Remove a release and the objects it installed, after
+confirmation.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://helm.sh/docs/helm/helm_upgrade/">https://helm.sh/docs/helm/helm_upgrade/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+<li><a href="https://helm.sh/docs/">https://helm.sh/docs/</a></li>
+<li><a
+href="https://helm.sh/docs/topics/charts/">https://helm.sh/docs/topics/charts/</a></li>
+<li><a
+href="https://helm.sh/docs/chart_best_practices/">https://helm.sh/docs/chart_best_practices/</a></li>
+<li><a
+href="https://helm.sh/docs/faq/troubleshooting/">https://helm.sh/docs/faq/troubleshooting/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="13-Docker-Guide.html">Docker Guide</a> - Back to the
+<a href="README.html">list of guides</a>.</p>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# Your own profiles (the *.example files and defaults.env are shared).
+config/*.env
+!config/defaults.env
+
+# Secrets and keys never belong in a repository.
+secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.kubeconfig
+kubeconfig
+.env
+
+# Folders the scripts write into. Each keeps only its README.
+output/*
+!output/README.md
+backups/*
+!backups/README.md
+reports/*
+!reports/README.md
+certificates/*
+!certificates/README.md
+offline-bundle/
+
+# Build results.
+applications/*/target/
+applications/*/.mvn/wrapper/maven-wrapper.jar
+**/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+__pycache__/
+*.pyc
+
+# Editors and operating systems.
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,376 @@
+category: 08-logs
+title: Logs
+concept: logs
+doc: docs/33-Troubleshooting.md
+fmt: text,json
+about: |
+  Read, search, filter, follow and export container logs. Every log script
+  accepts the same options (--since, --since-time, --tail, --previous,
+  --timestamps, --container, --all-containers, --search, --exclude,
+  --severity, --max-pods). Values that look like passwords or tokens are
+  replaced with *** unless --no-mask is given. All scripts are read-only.
+docs:
+  - https://kubernetes.io/docs/concepts/cluster-administration/logging/
+  - https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+
+tpl:
+  init-names: '{{range .spec.initContainers}}{{.name}}{{"\n"}}{{end}}'
+  has-proxy: '{{range .spec.containers}}{{if eq .name "istio-proxy"}}yes{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}yes{{end}}{{end}}'
+
+x-notes:
+  common: &lognotes
+    - "--search, --exclude and --severity are applied on your computer after the lines are fetched. They are case-insensitive regular expressions."
+    - "--severity ERROR keeps lines with an error marker (ERROR, FATAL, Exception, 'Caused by:' and Java stack frames). WARN adds warnings, INFO adds info lines."
+    - "Masking is a safety net, not a guarantee: review logs before you share them."
+  errors: &logerrors
+    - "No logs because the container has not started: see get-pod-events."
+    - "'previous terminated container not found': the container never restarted; run without --previous."
+    - "Forbidden (exit 5): your account needs the pods/log permission in this namespace."
+
+tasks:
+  get-pod-logs:
+    p: Print the logs of one pod.
+    a: [pod+]
+    b: logs pod ${pod}
+    ex:
+      - "--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q"
+      - "--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q --since 30m --tail 500 --timestamps"
+      - "--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q --search Exception --exclude health --output json --output-file ./output/errors.json"
+    noauto_ex: true
+    notes: *lognotes
+    errors: *logerrors
+    rel: [get-previous-logs, get-container-logs, follow-logs, search-logs, get-pod-events]
+
+  get-container-logs:
+    p: Print the logs of one named container of a pod.
+    a: [pod+, "container+|k8sname|Container name"]
+    b: logs pod ${pod}
+    ex: ["--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q --container api --tail 200"]
+    noauto_ex: true
+    notes: *lognotes
+    errors: *logerrors
+    rel: [get-pod-containers, get-pod-logs, get-init-container-logs, get-istio-proxy-logs]
+
+  get-previous-logs:
+    p: Print the logs of the previous run of a container, from before it last restarted.
+    a: [pod+]
+    b: |
+      set previous = true
+      logs pod ${pod}
+    ex: ["--namespace demo --pod crash", "--namespace demo --pod crash --container app --tail 100"]
+    noauto_ex: true
+    w: ["A container is in CrashLoopBackOff: the reason it died is in the previous logs, not the current ones.", "A pod restarted and you want to know why."]
+    notes:
+      - "Kubernetes keeps the logs of only one previous run per container."
+      - "If the container never restarted there are no previous logs; the script says so."
+    errors: *logerrors
+    rel: [get-crashloop-pods, get-termination-reasons, get-restart-history, diagnose-crashloop]
+
+  get-deployment-logs:
+    p: Print the logs of every pod of a Deployment, each line prefixed with its pod.
+    a: ["name+|k8sname|Deployment name"]
+    b: |
+      let sel = tpl @selector-of deployment ${name}
+      logs selector ${sel}
+    ex: ["--namespace demo --name grocery-api --since 15m", "--namespace demo --name grocery-api --severity ERROR --max-pods 5"]
+    noauto_ex: true
+    notes: *lognotes
+    errors: *logerrors
+    rel: [get-pod-logs, get-service-logs, get-application-errors, follow-logs]
+
+  get-namespace-logs:
+    p: Print recent logs of every pod in a namespace, each line prefixed with its pod.
+    a: ["tail=50|int|Number of most recent lines per container"]
+    b: logs all
+    ex: ["--namespace demo --since 10m", "--namespace demo --severity ERROR --max-pods 30 --output json"]
+    noauto_ex: true
+    notes:
+      - "Reads at most --max-pods pods (default 20) and --tail lines per container (default 50) so a busy namespace cannot flood your terminal."
+      - "--search, --exclude and --severity are case-insensitive regular expressions applied after the lines are fetched."
+    errors: *logerrors
+    rel: [get-deployment-logs, search-logs, export-logs, get-namespace-errors]
+
+  get-service-logs:
+    p: Print the logs of the pods behind a Service.
+    a: ["service+|k8sname|Service name"]
+    b: |
+      let sel = tpl @svc-selector-of service ${service}
+      if !sel
+        fail 6 "Service '${service}' has no selector, so Kubernetes does not know which pods belong to it (ExternalName or manually managed endpoints)."
+      end
+      logs selector ${sel}
+    ex: ["--namespace demo --service grocery-api --since 15m"]
+    noauto_ex: true
+    notes: *lognotes
+    errors: *logerrors
+    rel: [get-service-endpoints, get-service-selectors, get-deployment-logs, diagnose-service]
+
+  get-job-logs:
+    p: Print the logs of the pods that a Job started.
+    a: ["job+|k8sname|Job name"]
+    b: |
+      if !ok kn get job ${job} -o name
+        fail 6 "Job '${job}' was not found in namespace ${NS}. A finished Job is removed after its time-to-live; list what is left with get-jobs."
+      end
+      logs selector batch.kubernetes.io/job-name=${job}
+    ex: ["--namespace demo --job tk-load-test", "--namespace identity --job keycloak-realm-config --tail 200"]
+    noauto_ex: true
+    notes: *lognotes
+    errors: *logerrors
+    rel: [get-jobs, get-failed-jobs, get-pod-logs, get-previous-logs]
+
+  get-init-container-logs:
+    p: Print the logs of the init containers of a pod.
+    a: [pod+]
+    b: |
+      if container
+        logs pod ${pod}
+      else
+        let inits = tpl @init-names pod ${pod}
+        if !inits
+          note "Pod '${pod}' has no init containers."
+        end
+        each inits
+          note "----- init container: ${_} -----"
+          set container = ${_}
+          logs pod ${pod}
+        end
+      end
+    ex: ["--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q", "--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q --container istio-init"]
+    noauto_ex: true
+    w: ["A pod is stuck in Init:Error or Init:CrashLoopBackOff.", "You want to see what a database-migration or wait-for-dependency init container printed."]
+    x: "Init containers are the opening checklist a store runs before the doors open: unlock, switch on the lights, count the till. Only when every step has finished does the real work start. This script shows what each of those opening steps wrote down."
+    errors: *logerrors
+    rel: [get-pod-containers, get-pod-status, get-pod-events, diagnose-pod]
+
+  get-istio-proxy-logs:
+    p: Print the logs of the Istio sidecar (istio-proxy) of a pod.
+    a: [pod+, "tail=200|int|Number of most recent lines"]
+    concept: sidecar
+    b: |
+      let? has = tpl @has-proxy pod ${pod}
+      if !has
+        fail 6 "Pod '${pod}' has no istio-proxy container. It is not part of the sidecar mesh (check-istio-injection shows why), or the mesh runs in ambient mode where ztunnel handles traffic."
+      end
+      set container = istio-proxy
+      logs pod ${pod}
+    ex: ["--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q", "--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q --search 'rbac|503|upstream' --since 10m"]
+    noauto_ex: true
+    w: ["A request fails with 503, 'upstream connect error' or 'RBAC: access denied'.", "You want to see whether the sidecar received its configuration."]
+    notes:
+      - "Access logs appear only when mesh access logging is on (see get-ingress-gateway-logs)."
+      - "Response flags in access logs: UH no healthy upstream, UF upstream connection failure, NR no route, UT upstream timeout, DC downstream disconnect."
+    errors: *logerrors
+    rel: [get-istio-proxy-status, diagnose-sidecar, diagnose-503, get-ingress-gateway-logs]
+
+  get-keycloak-logs:
+    p: Print the logs of the Keycloak pods.
+    a: ["selector=app.kubernetes.io/name=keycloak|selector|Label selector of the Keycloak pods"]
+    concept: keycloak
+    b: |
+      default namespace = ${CFG.KEYCLOAK_NAMESPACE}
+      logs selector ${selector}
+    ex: ["--since 15m", "--severity ERROR --since 1h", "--search 'LOGIN_ERROR|invalid_redirect' --tail 500"]
+    noauto_ex: true
+    w: ["A login fails and you want Keycloak's side of the story.", "Keycloak does not start or cannot reach its database."]
+    notes: ["The namespace defaults to KEYCLOAK_NAMESPACE of the active profile.", "Login events (LOGIN_ERROR and friends) appear in the log only when event logging is on; get-keycloak-events reads them through the admin API."]
+    errors: *logerrors
+    rel: [get-keycloak-status, get-keycloak-events, diagnose-keycloak, check-keycloak-database]
+
+  get-postgres-logs:
+    p: Print the logs of the PostgreSQL pods.
+    a: ["selector=app.kubernetes.io/name=postgresql|selector|Label selector of the PostgreSQL pods"]
+    concept: postgresql
+    b: |
+      default namespace = ${CFG.POSTGRES_NAMESPACE}
+      logs selector ${selector}
+    ex: ["--since 15m", "--search 'FATAL|authentication failed' --since 1h"]
+    noauto_ex: true
+    notes: ["The namespace defaults to POSTGRES_NAMESPACE of the active profile.", "'password authentication failed' means the client used another password than the one stored in the database volume."]
+    errors: *logerrors
+    rel: [get-postgresql-status, get-postgresql-logs, diagnose-postgresql, check-postgresql-connectivity]
+
+  get-keda-logs:
+    p: Print the logs of the KEDA operator, metrics server or admission webhooks.
+    a: ["component=operator|enum:operator,metrics-server,webhooks,all|Which KEDA component"]
+    concept: keda
+    b: |
+      default namespace = ${CFG.KEDA_NAMESPACE}
+      if component == operator
+        logs selector app=keda-operator
+      elif component == metrics-server
+        logs selector app=keda-operator-metrics-apiserver
+      elif component == webhooks
+        logs selector app=keda-admission-webhooks
+      else
+        logs selector app.kubernetes.io/part-of=keda-operator
+      end
+    ex: ["--since 15m", "--component metrics-server --severity ERROR", "--search 'scaledobject|error' --since 30m"]
+    noauto_ex: true
+    w: ["A ScaledObject does not scale and you want to see what the operator says about its trigger.", "The external metrics API is unavailable."]
+    notes: ["The namespace defaults to KEDA_NAMESPACE of the active profile (kube-system when AKS manages KEDA)."]
+    errors: *logerrors
+    rel: [get-keda-status, get-keda-errors, diagnose-keda, check-keda-scaler]
+
+  get-ingress-logs:
+    p: Print the logs of the Istio ingress gateway pods.
+    a: ["selector=@CFG:ISTIO_GATEWAY_SELECTOR|selector|Label selector of the gateway pods"]
+    concept: istio-gateway
+    b: |
+      default namespace = ${CFG.ISTIO_GATEWAY_NAMESPACE}
+      logs selector ${selector}
+    ex: ["--since 15m", "--search ' 50[0-9] | 40[0-9] ' --since 30m", "--namespace aks-istio-ingress --selector istio=aks-istio-ingressgateway-external"]
+    noauto_ex: true
+    w: ["A request from outside the cluster fails and you want to see whether it reached the gateway.", "You are looking for 404, 502, 503 or 504 answers at the edge."]
+    notes: ["The namespace and selector default to ISTIO_GATEWAY_NAMESPACE and ISTIO_GATEWAY_SELECTOR of the active profile.", "No line for a request means it never reached the gateway: check DNS, the load balancer and the port."]
+    errors: *logerrors
+    rel: [get-ingress-gateway-status, check-gateway-routes, diagnose-ingress-gateway, diagnose-404]
+
+  get-java-logs:
+    p: Print the logs of one of the Java demonstration applications.
+    a: ["app+|k8sname|Application name, for example java-api-server"]
+    concept: java
+    b: logs selector app.kubernetes.io/name=${app}
+    ex: ["--namespace demo --app java-api-server --since 15m", "--namespace demo --app java-web-client --severity ERROR --tail 500"]
+    noauto_ex: true
+    notes:
+      - "The applications are selected by the label app.kubernetes.io/name, which the toolkit's Helm chart sets."
+      - "A Java stack trace spans many lines; --severity ERROR keeps the exception line, 'Caused by:' lines and stack frames."
+    errors: *logerrors
+    rel: [get-java-application-status, diagnose-java-startup, check-java-health, get-application-errors]
+
+  search-logs:
+    p: Search the logs of a pod, of pods matching a label selector, or of a whole namespace.
+    a: [pod, "selector|selector|Label selector, for example app=grocery-api", "search+|regex|Text or regular expression to look for (case-insensitive)"]
+    b: |
+      conflict pod selector
+      if pod
+        logs pod ${pod}
+      elif selector
+        logs selector ${selector}
+      else
+        logs all
+      end
+    ex:
+      - "--namespace demo --search Exception --since 1h"
+      - "--namespace demo --selector app=grocery-api --search 'timeout|refused' --exclude health"
+      - "--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q --search 'status=5[0-9][0-9]' --output json"
+    noauto_ex: true
+    notes: *lognotes
+    errors: *logerrors
+    rel: [filter-logs, get-application-errors, summarize-errors, export-logs]
+
+  filter-logs:
+    p: Filter cluster logs or a saved log file by text, excluded text and log level.
+    a: [pod, "selector|selector|Label selector, for example app=grocery-api", "file|file|Filter this saved log file instead of reading from the cluster"]
+    b: |
+      conflict pod selector
+      if !search and !exclude and !severity
+        fail 2 "Give at least one filter: --search, --exclude or --severity."
+      end
+      if file
+        filter-lines ${file}
+      elif pod
+        logs pod ${pod}
+      elif selector
+        logs selector ${selector}
+      else
+        logs all
+      end
+    ex:
+      - "--namespace demo --severity ERROR --exclude health --since 30m"
+      - "--file ./output/app.log --search 'orders' --severity WARN"
+      - "--namespace demo --selector app=grocery-api --exclude 'actuator|probe' --tail 500"
+    noauto_ex: true
+    nokubectl: true
+    notes:
+      - "With --file nothing is read from the cluster, so no kubectl and no credentials are needed."
+      - "Filters are case-insensitive regular expressions and are combined: a line must match --search and --severity and must not match --exclude."
+    rel: [search-logs, export-logs, get-application-errors]
+
+  follow-logs:
+    p: Stream new log lines of a pod or of pods matching a selector until Ctrl+C or the time limit.
+    a: [pod, "selector|selector|Label selector, for example app=grocery-api", "timeout=1800|duration|Stop following after this long", "tail=20|int|Lines of history to show first"]
+    stream: true
+    fmt: text
+    b: |
+      conflict pod selector
+      set follow = true
+      if pod
+        logs pod ${pod}
+      elif selector
+        logs selector ${selector}
+      else
+        fail 2 "Give --pod NAME or --selector LABELS to say whose logs to follow."
+      end
+    ex:
+      - "--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q"
+      - "--namespace demo --selector app=grocery-api --search ERROR --timeout 10m"
+    noauto_ex: true
+    notes:
+      - "Stops by itself after --timeout (default 30 minutes) so a forgotten terminal does not stream forever. Press Ctrl+C to stop earlier."
+      - "With a selector, at most --max-pods pods are followed and each line is prefixed with its pod."
+    errors: *logerrors
+    rel: [get-pod-logs, watch-pods, get-deployment-logs]
+
+  export-logs:
+    p: Save the logs of pods to files, one file per pod, for an incident record or a support case.
+    a:
+      - pod
+      - "selector|selector|Label selector, for example app=grocery-api"
+      - "output-dir|path|Folder for the log files (default: output/logs-TIMESTAMP)"
+      - "tail=1000|int|Number of most recent lines per container"
+    op: local
+    fmt: table,json,csv,markdown
+    b: |
+      conflict pod selector
+      default output-dir = ${OUT}/logs-${STAMP}
+      if pod
+        logs-export ${output-dir} pod ${pod}
+      elif selector
+        logs-export ${output-dir} selector ${selector}
+      else
+        logs-export ${output-dir} all
+      end
+    ex:
+      - "--namespace demo"
+      - "--namespace demo --selector app=grocery-api --since 2h --output-dir ./output/incident-42"
+      - "--namespace demo --pod crash --previous"
+    noauto_ex: true
+    expect: ["A table with one row per pod: lines saved, file name and status.", "One file per pod in the output folder. Nothing in the cluster is changed."]
+    notes:
+      - "Files are written with private permissions on Linux and macOS."
+      - "Credentials are masked unless --no-mask is given. Still review the files before sending them to anyone."
+    rel: [export-events, generate-error-report, collect-support-bundle, get-namespace-logs]
+
+families:
+  - rows:
+      - {what: prometheus, title: Prometheus, nsword: "${CFG.MONITORING_NAMESPACE}", sel: "app.kubernetes.io/name=prometheus", rel: "get-prometheus-status"}
+      - {what: grafana, title: Grafana, nsword: "${CFG.MONITORING_NAMESPACE}", sel: "app.kubernetes.io/name=grafana", rel: "get-grafana-status"}
+      - {what: kiali, title: Kiali, nsword: "${CFG.ISTIO_NAMESPACE}", sel: "app.kubernetes.io/name=kiali", rel: "get-kiali-status"}
+      - {what: jaeger, title: Jaeger, nsword: "${CFG.MONITORING_NAMESPACE}", sel: "app.kubernetes.io/name=jaeger", rel: "get-jaeger-status"}
+      - {what: cert-manager, title: "cert-manager (controller, webhook and cainjector)", nsword: "${CFG.CERT_MANAGER_NAMESPACE}", sel: "app.kubernetes.io/instance=cert-manager", rel: "get-cert-manager-status"}
+      - {what: opentelemetry, title: "the OpenTelemetry Operator", nsword: "${CFG.MONITORING_NAMESPACE}", sel: "app.kubernetes.io/name=opentelemetry-operator", rel: "get-opentelemetry-status"}
+      - {what: rabbitmq, title: "the demonstration RabbitMQ", nsword: "${CFG.MESSAGING_NAMESPACE}", sel: "app.kubernetes.io/name=rabbitmq", rel: "get-rabbitmq-status"}
+      - {what: redis, title: "the demonstration Redis", nsword: "${VER.redis.namespace}", sel: "app.kubernetes.io/name=redis", rel: "get-redis-status"}
+      - {what: external-secrets, title: "the External Secrets Operator", nsword: "${VER.external_secrets.namespace}", sel: "app.kubernetes.io/instance=external-secrets", rel: "get-external-secrets-status"}
+      - {what: keyvault-csi-provider, title: "the Azure Key Vault CSI provider", nsword: "${VER.keyvault_csi.namespace}", sel: "app.kubernetes.io/instance=csi-secrets-store-provider-azure", rel: "get-keyvault-csi-provider-status"}
+      - {what: keda-http-addon, title: "the KEDA HTTP add-on", nsword: "${VER.keda_http.namespace}", sel: "app.kubernetes.io/part-of=keda-add-ons-http", rel: "get-keda-http-addon-status"}
+      - {what: strimzi, title: "the Strimzi operator", nsword: "${VER.strimzi.namespace}", sel: "strimzi.io/kind=cluster-operator", rel: "get-strimzi-status"}
+      - {what: loki, title: Loki, nsword: "${VER.loki.namespace}", sel: "app.kubernetes.io/instance=loki", rel: "get-loki-status"}
+      - {what: tempo, title: Tempo, nsword: "${VER.tempo.namespace}", sel: "app.kubernetes.io/instance=tempo", rel: "get-tempo-status"}
+      - {what: argocd, title: "Argo CD", nsword: "${VER.argocd.namespace}", sel: "app.kubernetes.io/part-of=argocd", rel: "get-argocd-status"}
+      - {what: jenkins, title: Jenkins, nsword: "${VER.jenkins.namespace}", sel: "app.kubernetes.io/instance=jenkins", rel: "get-jenkins-status"}
+      - {what: opensearch, title: OpenSearch, nsword: "${VER.opensearch.namespace}", sel: "app.kubernetes.io/instance=opensearch", rel: "get-opensearch-status"}
+      - {what: openldap, title: OpenLDAP, nsword: "${VER.openldap.namespace}", sel: "app.kubernetes.io/instance=openldap", rel: "get-openldap-status"}
+    tasks:
+      "get-<<what>>-logs":
+        p: "Print the logs of <<title>>."
+        b: |
+          default namespace = <<nsword>>
+          logs selector <<sel>>
+        ex: ["--since 15m", "--severity ERROR --tail 500"]
+        noauto_ex: true
+        notes: *lognotes
+        errors: *logerrors
+        rel: ["<<rel>>", get-pod-logs, search-logs, export-logs]

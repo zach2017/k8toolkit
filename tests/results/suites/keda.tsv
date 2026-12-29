@@ -1,0 +1,4 @@
+keda	KEDA can be installed here (or is installed)	PASS	
+keda	The KEDA metrics API answers	PASS	
+keda	The scaler of java-api-server is ready and active	NOT RUN	the part under test was not found (not installed, or another namespace), see output/test-results/keda/03-check-keda-scaler.log
+keda	Exactly one autoscaler controls java-api-server	PASS	

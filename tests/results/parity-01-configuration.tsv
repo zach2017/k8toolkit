@@ -1,0 +1,6 @@
+list-config-profiles	01-configuration	local	0	0	OK	ok
+initialize-config	01-configuration	local	-	-	SKIPPED-RUN	ok
+select-config-profile	01-configuration	local	-	-	SKIPPED-RUN	ok
+display-config	01-configuration	local	0	0	OK	ok
+get-config-value	01-configuration	local	0	0	OK	ok
+validate-config	01-configuration	local	0	0	OK	ok

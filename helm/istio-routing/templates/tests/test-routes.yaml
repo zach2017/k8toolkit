@@ -1,0 +1,37 @@
+# "helm test" pod: asks the gateway for the first route by host name.
+{{- $first := index .Values.routes 0 }}
+{{- $gw := splitList "/" .Values.gateway }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-test-routes
+  labels:
+    {{- include "istio-routing.labels" . | nindent 4 }}
+    tk.toolkit/test-pod: "true"
+    sidecar.istio.io/inject: "false"
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: curl
+      image: curlimages/curl:8.24.0
+      # Certificate checking is skipped ON PURPOSE in this one test: it only
+      # proves that the route exists. Certificates are tested by validate-tls-endpoint.
+      command: ["curl", "--silent", "--show-error", "--max-time", "10", "--insecure", "--output", "/dev/null",
+                "--write-out", "%{http_code}\n", "--resolve", "{{ $first.host }}:443:istio-ingressgateway.{{ index $gw 0 }}.svc",
+                "https://{{ $first.host }}/"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}

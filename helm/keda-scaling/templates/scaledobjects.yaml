@@ -1,0 +1,66 @@
+{{- include "keda-scaling.validate" . -}}
+{{- $root := . }}
+{{- range .Values.scaledObjects }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "keda-scaling.labels" $root | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  scaleTargetRef:
+    apiVersion: {{ default "apps/v1" .target.apiVersion }}
+    kind: {{ default "Deployment" .target.kind }}
+    name: {{ .target.name }}
+  minReplicaCount: {{ default 0 .minReplicas }}
+  maxReplicaCount: {{ .maxReplicas }}
+  pollingInterval: {{ default 30 .pollingInterval }}
+  cooldownPeriod: {{ default 300 .cooldownPeriod }}
+  {{- with .fallback }}
+  fallback:
+    failureThreshold: {{ .failureThreshold }}
+    replicas: {{ .replicas }}
+  {{- end }}
+  {{- with .behavior }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        {{- toYaml . | nindent 8 }}
+  {{- end }}
+  triggers:
+    {{- tpl (toYaml .triggers) $root | nindent 4 }}
+{{- end }}
+{{- range .Values.scaledJobs }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledJob
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "keda-scaling.labels" $root | nindent 4 }}
+spec:
+  {{- tpl (toYaml .spec) $root | nindent 2 }}
+{{- end }}
+{{- range .Values.triggerAuthentications }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "keda-scaling.labels" $root | nindent 4 }}
+spec:
+  {{- with .secretTargetRef }}
+  secretTargetRef:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .podIdentity }}
+  podIdentity:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

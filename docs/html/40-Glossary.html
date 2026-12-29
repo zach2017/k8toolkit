@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Glossary - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="glossary">Glossary</h1>
+<blockquote>
+<p>The words of this toolkit in plain language, each with a picture from
+a grocery store.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Kubernetes and its friends come with many new words. This guide
+explains each of them in one sentence and with one picture.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Half of understanding a system is knowing what its words mean. With
+the words in place, the other guides read much more easily.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The pictures stay the same in every guide and in the help of every
+script: the cluster is the store, a pod is an employee at a workstation,
+a Service is the sign over the tills, Keycloak is the customer service
+desk.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A toolkit is like the drawer of tools behind the customer service
+desk: each tool does one job.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A toolkit is like the supply cupboard in a school office: each item
+has one use.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Kubernetes architecture</strong></p>
+<figure><img src="img/kubernetes-architecture.png" alt="Diagram: Kubernetes architecture"><figcaption>Kubernetes architecture</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Nothing. This guide is for reading.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Nothing to install.</li>
+<li>To see a word in action, search the scripts for it:
+<code>search-scripts</code> with <code>--text WORD</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Find scripts by words in their name or purpose</td>
+<td><code>./scripts/42-testing/search-scripts.sh --text certificate</code></td>
+<td><code>scripts\42-testing\search-scripts.bat --text certificate</code></td>
+</tr>
+<tr class="even">
+<td>List the scripts of the toolkit with their purpose - all of them or
+one category</td>
+<td><code>./scripts/42-testing/list-scripts.sh --category pods</code></td>
+<td><code>scripts\42-testing\list-scripts.bat --category pods</code></td>
+</tr>
+<tr class="odd">
+<td>Show the help of any script without knowing its folder</td>
+<td><code>./scripts/42-testing/get-script-help.sh --name get-pods</code></td>
+<td><code>scripts\42-testing\get-script-help.bat --name get-pods</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="words-used-in-this-toolkit">Words used in this toolkit</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Word</th>
+<th>Meaning</th>
+<th>Picture it</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>access token</strong></td>
+<td>A short-lived, signed pass that a program shows to an API.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>air gap</strong></td>
+<td>A network that has no connection to the internet.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>AKS cluster</strong></td>
+<td></td>
+<td>AKS is like renting a fully managed store building from Microsoft:
+they run the manager's office (control plane), you run the
+departments.</td>
+</tr>
+<tr class="even">
+<td><strong>audience</strong></td>
+<td>The field in a token that says which API the token is for.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>authorization code</strong></td>
+<td>A one-time code Keycloak gives the browser after sign-in; the
+application swaps it for tokens.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>authorization policy</strong></td>
+<td></td>
+<td>An AuthorizationPolicy is like the rule sheet at a staff door: which
+badge may do what in this department.</td>
+</tr>
+<tr class="odd">
+<td><strong>autoscaling rule</strong></td>
+<td></td>
+<td>Autoscaling is like opening more tills when the queues grow and
+closing them again when the store is quiet.</td>
+</tr>
+<tr class="even">
+<td><strong>Azure account</strong></td>
+<td></td>
+<td>Your Azure account is like the head-office badge that lets you into
+the stores your company owns.</td>
+</tr>
+<tr class="odd">
+<td><strong>Azure container registry</strong></td>
+<td></td>
+<td>Azure Container Registry is like your company's private warehouse
+for sealed boxes (images).</td>
+</tr>
+<tr class="even">
+<td><strong>backup</strong></td>
+<td></td>
+<td>A backup is like a photocopy of the store's records kept in another
+building.</td>
+</tr>
+<tr class="odd">
+<td><strong>certificate</strong></td>
+<td></td>
+<td>A certificate is like a staff badge printed by head office: it
+proves who you are, and it has an expiry date.</td>
+</tr>
+<tr class="even">
+<td><strong>chart</strong></td>
+<td>A Helm package: templates plus default values for one
+application.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>client (Keycloak)</strong></td>
+<td>An application that is registered in Keycloak and may ask for
+tokens.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>client credentials</strong></td>
+<td>The way a program without a user signs in: with its own client id
+and secret.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>cluster part</strong></td>
+<td></td>
+<td>A cluster is like the whole grocery store: many departments working
+together under one roof.</td>
+</tr>
+<tr class="even">
+<td><strong>ConfigMap</strong></td>
+<td></td>
+<td>A ConfigMap is like the notice sheet taped next to a till: opening
+hours, prices of the day - settings anyone may read.</td>
+</tr>
+<tr class="odd">
+<td><strong>container image</strong></td>
+<td></td>
+<td>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working.</td>
+</tr>
+<tr class="even">
+<td><strong>context</strong></td>
+<td>One entry in the kubeconfig: a cluster, a user and a default
+namespace.</td>
+<td>A context is like the key ring for one particular store: it says
+which store you are talking to and who you are there.</td>
+</tr>
+<tr class="odd">
+<td><strong>control plane part</strong></td>
+<td></td>
+<td>The control plane is like the store manager's office: it decides who
+works where and keeps the official records.</td>
+</tr>
+<tr class="even">
+<td><strong>CRD</strong></td>
+<td>Custom resource definition: a new kind of object added to
+Kubernetes, for example VirtualService.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>demonstration step</strong></td>
+<td></td>
+<td>A demonstration is like a guided tour of the store for new
+employees: the same steps, in order, with someone explaining.</td>
+</tr>
+<tr class="even">
+<td><strong>deployment</strong></td>
+<td></td>
+<td>A Deployment is like the staffing plan for one counter: it says how
+many employees should be working and which uniform (image) they
+wear.</td>
+</tr>
+<tr class="odd">
+<td><strong>dry run</strong></td>
+<td>A preview. The API server checks the change but stores nothing.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>error</strong></td>
+<td></td>
+<td>Errors are the incident reports of the store: something went wrong
+and somebody wrote down what they saw.</td>
+</tr>
+<tr class="odd">
+<td><strong>event</strong></td>
+<td></td>
+<td>Events are the announcements over the store loudspeaker: short
+notices about what just happened.</td>
+</tr>
+<tr class="even">
+<td><strong>exit code</strong></td>
+<td>The number a script returns when it ends. 0 means success.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>gateway</strong></td>
+<td>The managed entrance for traffic from outside into the mesh.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>Grafana dashboard</strong></td>
+<td></td>
+<td>Grafana is like the manager's dashboard on the office wall: charts
+drawn from the activity records.</td>
+</tr>
+<tr class="odd">
+<td><strong>Helm chart</strong></td>
+<td></td>
+<td>A Helm chart is like the setup package for one kind of counter:
+instructions plus blanks (values) you fill in for your store.</td>
+</tr>
+<tr class="even">
+<td><strong>Helm release</strong></td>
+<td></td>
+<td>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go.</td>
+</tr>
+<tr class="odd">
+<td><strong>ID token</strong></td>
+<td>A signed note that tells the application who signed in.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>ingress rule</strong></td>
+<td></td>
+<td>An Ingress or Gateway is like the main entrance of the store with a
+greeter who sends each customer to the right department.</td>
+</tr>
+<tr class="odd">
+<td><strong>issuer</strong></td>
+<td>The field in a token that says who issued it: the address of the
+realm.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>Istio component</strong></td>
+<td></td>
+<td>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments.</td>
+</tr>
+<tr class="odd">
+<td><strong>Istio gateway</strong></td>
+<td></td>
+<td>The Istio gateway is like the main entrance with a security desk:
+every visitor comes in here and is sent to the right department.</td>
+</tr>
+<tr class="even">
+<td><strong>Java application</strong></td>
+<td></td>
+<td>The Java applications are like the store's own software for the
+tills and the stock list: small programs that each do one job.</td>
+</tr>
+<tr class="odd">
+<td><strong>JWKS</strong></td>
+<td>The list of public keys that verify token signatures.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>JWT</strong></td>
+<td>JSON Web Token: a signed token with three parts separated by
+dots.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>KEDA component</strong></td>
+<td></td>
+<td>KEDA is like the supervisor who calls extra cashiers when the queue
+gets long and sends them home when it is quiet - even down to zero.</td>
+</tr>
+<tr class="even">
+<td><strong>Key Vault</strong></td>
+<td></td>
+<td>Azure Key Vault is like a bank deposit box outside the store: keys
+are kept there and only lent out when needed.</td>
+</tr>
+<tr class="odd">
+<td><strong>Keycloak client</strong></td>
+<td></td>
+<td>A Keycloak client is like a department that has registered with the
+identification office so it may ask 'who is this person?'.</td>
+</tr>
+<tr class="even">
+<td><strong>Keycloak realm</strong></td>
+<td></td>
+<td>A realm is like the staff register of one store chain: its own
+employees, its own roles, its own rules.</td>
+</tr>
+<tr class="odd">
+<td><strong>Keycloak server</strong></td>
+<td></td>
+<td>Keycloak is like the employee identification office: it checks who
+you are once and hands out the badges every department trusts.</td>
+</tr>
+<tr class="even">
+<td><strong>Keycloak user</strong></td>
+<td></td>
+<td>A Keycloak user is like one entry in the staff register: a name, a
+way to prove identity, and the roles that person holds.</td>
+</tr>
+<tr class="odd">
+<td><strong>Kiali view</strong></td>
+<td></td>
+<td>Kiali is like a live floor plan of the store that shows which
+departments are talking to each other.</td>
+</tr>
+<tr class="even">
+<td><strong>Kind cluster</strong></td>
+<td></td>
+<td>Kind is like a practice store built inside a warehouse: small, cheap
+and safe to experiment in.</td>
+</tr>
+<tr class="odd">
+<td><strong>kubeconfig</strong></td>
+<td>The file that tells kubectl which clusters exist and how to sign
+in.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>log</strong></td>
+<td></td>
+<td>Logs are the notebook an employee keeps during the shift: every line
+says what happened and when.</td>
+</tr>
+<tr class="odd">
+<td><strong>mesh</strong></td>
+<td>All pods that have an Istio sidecar and follow the same rules.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>mTLS</strong></td>
+<td>Mutual TLS: both sides of a connection show a certificate.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>mTLS setting</strong></td>
+<td></td>
+<td>mTLS is like two employees who both show their staff badges before
+they hand anything over, and then speak in a code nobody else
+understands.</td>
+</tr>
+<tr class="even">
+<td><strong>namespace</strong></td>
+<td></td>
+<td>A namespace is like one department of the store (bakery, dairy): the
+same building, but its own shelves and its own staff list.</td>
+</tr>
+<tr class="odd">
+<td><strong>network path</strong></td>
+<td></td>
+<td>Networking is like the aisles, doors and phone lines of the store:
+the paths people and messages travel.</td>
+</tr>
+<tr class="even">
+<td><strong>network policy</strong></td>
+<td></td>
+<td>A NetworkPolicy is like a staff-only sign on a door: it says who may
+walk through and who may not.</td>
+</tr>
+<tr class="odd">
+<td><strong>node</strong></td>
+<td></td>
+<td>A node is like one work area of the store with its own counters and
+power outlets; employees (pods) are placed on it.</td>
+</tr>
+<tr class="even">
+<td><strong>offline artifact</strong></td>
+<td></td>
+<td>An air-gapped cluster is like a store on an island with no delivery
+road: everything it needs must be packed on a boat in advance.</td>
+</tr>
+<tr class="odd">
+<td><strong>optional component</strong></td>
+<td></td>
+<td>Optional components are like extra counters a store may add (a
+coffee bar, a pharmacy): useful, but the store runs without them.</td>
+</tr>
+<tr class="even">
+<td><strong>permission rule</strong></td>
+<td></td>
+<td>RBAC is like the job descriptions of the store: a cashier may open
+the till, only the manager may open the safe.</td>
+</tr>
+<tr class="odd">
+<td><strong>PKCE</strong></td>
+<td>Proof Key for Code Exchange: a secret made up for one sign-in, so
+that a stolen code is useless.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>pod</strong></td>
+<td></td>
+<td>A pod is like one employee at a workstation: the place where the
+work actually happens.</td>
+</tr>
+<tr class="odd">
+<td><strong>PostgreSQL database</strong></td>
+<td></td>
+<td>PostgreSQL is like the store's permanent ledger: sales and stock
+records that must never be lost.</td>
+</tr>
+<tr class="even">
+<td><strong>problem</strong></td>
+<td></td>
+<td>Troubleshooting is like a store detective's work: collect the
+evidence first, then explain what happened, and only then decide what to
+fix.</td>
+</tr>
+<tr class="odd">
+<td><strong>profile</strong></td>
+<td>A file with settings for one environment, for example
+config/kind.env.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>Prometheus metric</strong></td>
+<td></td>
+<td>Prometheus is like the store's activity records: every few seconds
+it writes down numbers such as queue length and sales per till.</td>
+</tr>
+<tr class="odd">
+<td><strong>realm</strong></td>
+<td>One closed world in Keycloak with its own users, roles and
+clients.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>refresh token</strong></td>
+<td>A token that gets new access tokens without asking the user
+again.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>registry</strong></td>
+<td></td>
+<td>A registry is like the central warehouse where the sealed boxes
+(images) are kept until a store orders them.</td>
+</tr>
+<tr class="even">
+<td><strong>release</strong></td>
+<td>One installation of a Helm chart, with a name and a history.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>report</strong></td>
+<td></td>
+<td>A report is like the end-of-day summary for the manager: the
+important numbers on one page.</td>
+</tr>
+<tr class="even">
+<td><strong>required tool</strong></td>
+<td></td>
+<td>Before a grocery store can open, the lights, the tills and the
+scales must work. Prerequisites are the tools this toolkit needs before
+it can do anything.</td>
+</tr>
+<tr class="odd">
+<td><strong>routing rule</strong></td>
+<td></td>
+<td>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to.</td>
+</tr>
+<tr class="even">
+<td><strong>ScaledObject</strong></td>
+<td>The KEDA object that says what to scale, on which signal, between
+which limits.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>script</strong></td>
+<td></td>
+<td>The script index is like the store directory at the entrance: it
+tells you which aisle has what.</td>
+</tr>
+<tr class="even">
+<td><strong>Secret</strong></td>
+<td></td>
+<td>A Secret is like the safe in the back office: it holds keys and
+codes. In Kubernetes the contents are only encoded (base64), not
+encrypted, so treat access to it like access to the safe.</td>
+</tr>
+<tr class="odd">
+<td><strong>security setting</strong></td>
+<td></td>
+<td>Security checks are like the evening walk-through of the store: are
+the doors locked, is the safe closed, is anyone where they should not
+be?</td>
+</tr>
+<tr class="even">
+<td><strong>service</strong></td>
+<td></td>
+<td>A Service is like the phone number of a department: you call one
+number and whoever is on duty answers.</td>
+</tr>
+<tr class="odd">
+<td><strong>setting</strong></td>
+<td></td>
+<td>A configuration profile is like the opening-day checklist for one
+particular store: which doors, which tills, which opening hours.</td>
+</tr>
+<tr class="even">
+<td><strong>sidecar</strong></td>
+<td>The helper container (Envoy proxy) that Istio adds to a pod.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>sidecar proxy</strong></td>
+<td></td>
+<td>A sidecar is like a personal assistant standing next to each
+employee: every message goes through the assistant, who checks badges
+and keeps notes.</td>
+</tr>
+<tr class="even">
+<td><strong>sign-on flow</strong></td>
+<td></td>
+<td>Single sign-on is like showing your badge once at the staff entrance
+and then walking into every department without being asked again.</td>
+</tr>
+<tr class="odd">
+<td><strong>SPIFFE identity</strong></td>
+<td>The name in a mesh certificate:
+spiffe://cluster.local/ns/NAMESPACE/sa/SERVICEACCOUNT.</td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>test</strong></td>
+<td></td>
+<td>Tests are like the opening checklist: try every till and every door
+before customers arrive.</td>
+</tr>
+<tr class="odd">
+<td><strong>token rule</strong></td>
+<td></td>
+<td>A JWT is like a temporary access badge with your name, your roles
+and an expiry time printed on it, stamped so it cannot be forged.</td>
+</tr>
+<tr class="even">
+<td><strong>tool</strong></td>
+<td></td>
+<td>A toolkit is like the drawer of tools behind the customer service
+desk: each tool does one job.</td>
+</tr>
+<tr class="odd">
+<td><strong>trace</strong></td>
+<td></td>
+<td>Tracing is like following one customer's receipt through the store:
+entrance, bakery, till - with the time spent at each stop.</td>
+</tr>
+<tr class="even">
+<td><strong>VirtualService</strong></td>
+<td>The Istio object that says which host and path go to which
+Service.</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><strong>volume</strong></td>
+<td></td>
+<td>Persistent storage is like the stock room: what is put there is
+still there tomorrow, even when the staff changes.</td>
+</tr>
+<tr class="even">
+<td><strong>workload</strong></td>
+<td></td>
+<td>Workloads are the different kinds of staffing plans in the store:
+permanent counters, one-off tasks and scheduled chores.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="search-scripts"><code>search-scripts</code></h3>
+<p>Find scripts by words in their name or purpose.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script looks through the tests for the
+text you give it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/search-scripts.sh --text "client secret"</code></li>
+</ul>
+<h3 id="list-scripts"><code>list-scripts</code></h3>
+<p>List the scripts of the toolkit with their purpose - all of them or
+one category.</p>
+<p>The index at the back of a cookbook: every recipe with one line about
+what it makes, grouped by chapter.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/list-scripts.sh --category 24</code></li>
+</ul>
+<h3 id="get-script-help"><code>get-script-help</code></h3>
+<p>Show the help of any script without knowing its folder.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script reads the current tests and shows
+them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/get-script-help.sh --name install-keycloak --examples</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>search-scripts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>list-scripts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-script-help</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/42-testing/list-scripts.sh --category pods</code> -
+List the scripts of the toolkit with their purpose - all of them or one
+category.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Using "container", "pod" and "Deployment" as the same thing.</td>
+<td>A container is one program in a box; a pod is one or more containers
+that live together; a Deployment keeps pods running.</td>
+</tr>
+<tr class="even">
+<td>Mixing up authentication and authorization.</td>
+<td>Authentication: who are you? Authorization: what may you do?</td>
+</tr>
+<tr class="odd">
+<td>Mixing up TLS and mTLS.</td>
+<td>TLS: the server shows a certificate. mTLS: both sides do.</td>
+</tr>
+<tr class="even">
+<td>Mixing up ID token and access token.</td>
+<td>The ID token is for the application (who signed in). The access
+token is for the API (what the caller may do).</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A word is missing here.</td>
+<td><code>search-scripts</code></td>
+</tr>
+<tr class="even">
+<td>You want the official definition.</td>
+<td>See the official links at the end of this guide.</td>
+</tr>
+<tr class="odd">
+<td>You want to see the thing in your cluster.</td>
+<td><code>get-cluster-inventory</code></td>
+</tr>
+<tr class="even">
+<td>You want an example.</td>
+<td><code>list-scripts</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Words matter in security: "encrypted" and "encoded" are not the
+same. Base64 is an encoding.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Nothing to clean up.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://www.keycloak.org/docs/latest/server_admin/#core-concepts-and-terms">https://www.keycloak.org/docs/latest/server_admin/#core-concepts-and-terms</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/glossary/">https://istio.io/latest/docs/reference/glossary/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/glossary/">https://kubernetes.io/docs/reference/glossary/</a></li>
+<li><a
+href="https://www.shellcheck.net/wiki/Home">https://www.shellcheck.net/wiki/Home</a></li>
+<li><a
+href="https://bats-core.readthedocs.io/en/stable/">https://bats-core.readthedocs.io/en/stable/</a></li>
+<li><a
+href="https://pester.dev/docs/quick-start">https://pester.dev/docs/quick-start</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_lint/">https://helm.sh/docs/helm/helm_lint/</a></li>
+<li><a
+href="https://playwright.dev/docs/intro">https://playwright.dev/docs/intro</a></li>
+</ul>
+<hr />
+<p>Next: <a href="41-Compatibility-Matrix.html">Compatibility Matrix</a>
+- Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

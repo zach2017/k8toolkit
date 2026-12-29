@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Java mTLS - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="java-mtls">Java mTLS</h1>
+<blockquote>
+<p>Two Java applications prove their identity to each other with their
+own certificates - without the mesh doing it for them.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Mesh mTLS happens between sidecars. Sometimes the applications
+themselves must do it: across clusters, towards a partner, or where no
+mesh exists. Then each application holds a key and a certificate and
+checks the other side's.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>You learn what the mesh normally hides: trust stores, key stores,
+host name checks, and what exactly fails when a certificate is
+wrong.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><code>java-mtls-server</code> listens on HTTPS port 8443 and
+<strong>requires</strong> a client certificate. It accepts only clients
+signed by the demonstration CA whose name is on its allow-list.
+<code>java-mtls-client</code> shows its certificate and checks the
+server's certificate and host name.</p>
+<p>The client also tries three things that must fail: no client
+certificate, a server signed by an unknown CA, and a wrong host name.
+The test passes only if the good call works <strong>and</strong> the
+three bad calls fail.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A certificate is like a staff ID card issued by the district: it
+proves who you are and it expires.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Mutual TLS between two Java applications</strong></p>
+<figure><img src="img/java-mtls.png" alt="Diagram: Mutual TLS between two Java applications"><figcaption>Mutual TLS between two Java applications</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>openssl</code> to create the demonstration certificates.</li>
+<li>Docker, <code>kubectl</code>, <code>helm</code>.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Everything at once: <code>run-mtls-demo</code> (with
+<code>--dry-run</code> first).</li>
+<li>Or by hand: <code>create-demo-ca</code>,
+<code>create-server-certificate</code>,
+<code>create-client-certificate</code>.</li>
+<li>Store them as Secrets: <code>configure-java-mtls</code>.</li>
+<li>Deploy <code>deploy-java-mtls-server</code> and
+<code>deploy-java-mtls-client</code>.</li>
+<li>Test: <code>test-java-mtls</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Namespace of the two applications.</td>
+</tr>
+<tr class="even">
+<td><code>CLUSTER_DNS_DOMAIN</code></td>
+<td><code>cluster.local</code></td>
+<td>Used for the host names in the server certificate.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Switch on mutual TLS in the mesh step by step and deploy the two
+Java applications that do mutual TLS themselves</td>
+<td><code>./scripts/46-demos/run-mtls-demo.sh --namespace demo --profile kind --dry-run</code></td>
+<td><code>scripts\46-demos\run-mtls-demo.bat --namespace demo --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Create a private certificate authority (CA) for the demonstration -
+one key and one self-signed CA certificate</td>
+<td><code>./scripts/23-mtls/create-demo-ca.sh --dry-run</code></td>
+<td><code>scripts\23-mtls\create-demo-ca.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Create a private key and a server certificate (with the DNS names
+and IP addresses clients will use), signed by the demonstration CA</td>
+<td><code>./scripts/23-mtls/create-server-certificate.sh --name server --dns-name java-mtls-server --dns-name java-mtls-server.demo.svc.cluster.local --dry-run</code></td>
+<td><code>scripts\23-mtls\create-server-certificate.bat --name server --dns-name java-mtls-server --dns-name java-mtls-server.demo.svc.cluster.local --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Create a private key and a client certificate (the identity a client
+presents to a server that asks for one), signed by the demonstration
+CA</td>
+<td><code>./scripts/23-mtls/create-client-certificate.sh --name client --dry-run</code></td>
+<td><code>scripts\23-mtls\create-client-certificate.bat --name client --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Store the Java mTLS demonstration certificates as Kubernetes Secrets
+for java-mtls-server and java-mtls-client</td>
+<td><code>./scripts/23-mtls/configure-java-mtls.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\23-mtls\configure-java-mtls.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Deploy java-mtls-server (the HTTPS server that requires a client
+certificate) with the toolkit's Helm chart, or upgrade it to another
+image tag</td>
+<td><code>./scripts/30-java-deploy/deploy-java-mtls-server.sh --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+<td><code>scripts\30-java-deploy\deploy-java-mtls-server.bat --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Deploy java-mtls-client (the HTTPS client that presents a client
+certificate) with the toolkit's Helm chart, or upgrade it to another
+image tag</td>
+<td><code>./scripts/30-java-deploy/deploy-java-mtls-client.sh --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+<td><code>scripts\30-java-deploy\deploy-java-mtls-client.bat --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Run the mutual TLS demonstrations of java-mtls-client against
+java-mtls-server - one call that must work and three that must be
+refused</td>
+<td><code>./scripts/30-java-deploy/test-java-mtls.sh --namespace demo</code></td>
+<td><code>scripts\30-java-deploy\test-java-mtls.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Check that a certificate was issued by a given CA and is inside its
+validity period</td>
+<td><code>./scripts/23-mtls/validate-certificate-chain.sh --cert-file ./certificates/server.crt --ca-file ./certificates/ca.crt</code></td>
+<td><code>scripts\23-mtls\validate-certificate-chain.bat --cert-file .\certificates/server.crt --ca-file .\certificates/ca.crt</code></td>
+</tr>
+<tr class="even">
+<td>Check that a certificate is valid for the given names (subject
+alternative names)</td>
+<td><code>./scripts/23-mtls/verify-certificate-san.sh --cert-file ./certificates/server.crt --dns-name java-mtls-server --dns-name java-mtls-server.demo.svc.cluster.local</code></td>
+<td><code>scripts\23-mtls\verify-certificate-san.bat --cert-file .\certificates/server.crt --dns-name java-mtls-server --dns-name java-mtls-server.demo.svc.cluster.local</code></td>
+</tr>
+<tr class="odd">
+<td>Create a PKCS12 key store: a private key with its certificate chain,
+for a Java application's OWN identity</td>
+<td><code>./scripts/23-mtls/create-java-keystore.sh --cert-file ./certificates/java-mtls/server.crt --key-file ./certificates/java-mtls/server.key --ca-file ./certificates/java-mtls/ca.crt --store-file ./certificates/java-mtls/server.p12 --password-file ./secrets/store-password.txt --dry-run</code></td>
+<td><code>scripts\23-mtls\create-java-keystore.bat --cert-file .\certificates/java-mtls/server.crt --key-file .\certificates/java-mtls/server.key --ca-file .\certificates/java-mtls/ca.crt --store-file .\certificates/java-mtls/server.p12 --password-file .\secrets/store-password.txt --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Create a PKCS12 trust store: the CA certificates a Java application
+TRUSTS</td>
+<td><code>./scripts/23-mtls/create-java-truststore.sh --ca-file ./certificates/java-mtls/ca.crt --store-file ./certificates/java-mtls/truststore.p12 --password-file ./secrets/store-password.txt --dry-run</code></td>
+<td><code>scripts\23-mtls\create-java-truststore.bat --ca-file .\certificates/java-mtls/ca.crt --store-file .\certificates/java-mtls/truststore.p12 --password-file .\secrets/store-password.txt --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="run-mtls-demo"><code>run-mtls-demo</code></h3>
+<p>Switch on mutual TLS in the mesh step by step and deploy the two Java
+applications that do mutual TLS themselves.</p>
+<p>Mutual TLS means both sides show an ID card before they talk. In the
+mesh the guards in front of the rooms do that for the applications. The
+two Java applications show how it works when an application checks the
+ID cards itself.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition peerauthentications.security.istio.io -o name</code></li>
+<li><code>step mesh-permissive: enable-mtls-permissive --namespace &lt;ns&gt;</code></li>
+<li><code>step mesh-status: get-mtls-status --namespace &lt;ns&gt;</code></li>
+<li><code>step mesh-strict: install-istio-security --namespace &lt;ns&gt; --stage mtls</code></li>
+<li><code>step mesh-pod: deploy-mesh-test-pod --namespace &lt;ns&gt;</code></li>
+<li><code>step mesh-verify: verify-mtls --namespace &lt;ns&gt;</code></li>
+<li>... and 12 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/run-mtls-demo.sh --namespace demo --profile kind</code></li>
+</ul>
+<h3 id="create-demo-ca"><code>create-demo-ca</code></h3>
+<p>Create a private certificate authority (CA) for the demonstration -
+one key and one self-signed CA certificate.</p>
+<p>A certificate authority is the office that stamps ID cards. Anyone
+who trusts the office's stamp (ca.crt) trusts every card it stamped.
+Whoever holds the stamp itself (ca.key) can make cards for anybody - so
+the stamp stays locked away.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/create-demo-ca.sh</code></li>
+</ul>
+<h3
+id="create-server-certificate"><code>create-server-certificate</code></h3>
+<p>Create a private key and a server certificate (with the DNS names and
+IP addresses clients will use), signed by the demonstration CA.</p>
+<p>A server certificate is the ID card a server shows to every caller.
+The card lists the addresses (names) it is valid for; a caller who
+dialled another address rejects it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/create-server-certificate.sh --name server --dns-name java-mtls-server --dns-name java-mtls-server.demo.svc.cluster.local --output-dir ./certificates/java-mtls --ca-dir ./certificates/java-mtls</code></li>
+</ul>
+<h3
+id="create-client-certificate"><code>create-client-certificate</code></h3>
+<p>Create a private key and a client certificate (the identity a client
+presents to a server that asks for one), signed by the demonstration
+CA.</p>
+<p>A client certificate is the ID card the CALLER shows. In mutual TLS
+the server asks for it and accepts only cards stamped by the office it
+trusts.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/create-client-certificate.sh --name client --output-dir ./certificates/java-mtls --ca-dir ./certificates/java-mtls</code></li>
+</ul>
+<h3 id="configure-java-mtls"><code>configure-java-mtls</code></h3>
+<p>Store the Java mTLS demonstration certificates as Kubernetes Secrets
+for java-mtls-server and java-mtls-client.</p>
+<p>Java mTLS is two guards who check each other's ID cards themselves
+instead of leaving it to the hallway security. Each guard needs his own
+card (certificate and key) and a copy of the office stamp (the CA
+certificate) to check the other's card.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl create secret generic java-mtls-server-tls --type=kubernetes.io/tls --from-file=tls.crt=&lt;cert-dir&gt;/server-fullchain.crt --from-file=tls.key=&lt;cert-dir&gt;/server.key --from-file=ca.crt=&lt;cert-dir&gt;/ca.crt --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl create secret generic java-mtls-client-tls --type=kubernetes.io/tls --from-file=tls.crt=&lt;cert-dir&gt;/client-fullchain.crt --from-file=tls.key=&lt;cert-dir&gt;/client.key --from-file=ca.crt=&lt;cert-dir&gt;/ca.crt --dry-run=client -o yaml | kubectl apply -f -</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/configure-java-mtls.sh --namespace demo --cert-dir ./certificates/java-mtls</code></li>
+</ul>
+<h3
+id="deploy-java-mtls-server"><code>deploy-java-mtls-server</code></h3>
+<p>Deploy java-mtls-server (the HTTPS server that requires a client
+certificate) with the toolkit's Helm chart, or upgrade it to another
+image tag.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+installs or updates the application with Helm and waits until it is
+ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install java-mtls-server &lt;root&gt;/helm/java-application --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/deploy-java-mtls-server.sh --namespace demo --tag 1.0.0 --profile kind</code></li>
+</ul>
+<h3
+id="deploy-java-mtls-client"><code>deploy-java-mtls-client</code></h3>
+<p>Deploy java-mtls-client (the HTTPS client that presents a client
+certificate) with the toolkit's Helm chart, or upgrade it to another
+image tag.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+installs or updates the application with Helm and waits until it is
+ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install java-mtls-client &lt;root&gt;/helm/java-application --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/deploy-java-mtls-client.sh --namespace demo --tag 1.0.0 --profile kind</code></li>
+</ul>
+<h3 id="test-java-mtls"><code>test-java-mtls</code></h3>
+<p>Run the mutual TLS demonstrations of java-mtls-client against
+java-mtls-server - one call that must work and three that must be
+refused.</p>
+<p>Four visitors try the bank vault. The first shows a valid ID card and
+checks the bank's licence: he gets in. The second shows no card. The
+third does not believe the licence. The fourth asked for another bank.
+The last three must stay outside - if any of them gets in, the vault is
+not safe.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- curl --silent --max-time 60 &lt;base&gt;/call/all</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/test-java-mtls.sh --namespace demo --from-pod tk-mesh-test</code></li>
+</ul>
+<h3
+id="validate-certificate-chain"><code>validate-certificate-chain</code></h3>
+<p>Check that a certificate was issued by a given CA and is inside its
+validity period.</p>
+<p>Checking the chain is checking the stamp on an ID card: was it really
+made by the office we trust, and is the card still in date?</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+</ul>
+<h3 id="verify-certificate-san"><code>verify-certificate-san</code></h3>
+<p>Check that a certificate is valid for the given names (subject
+alternative names).</p>
+<p>The names in a certificate are the addresses printed on an ID card. A
+client that dials java-mtls-server.demo.svc.cluster.local only accepts a
+card that lists exactly that address; the common name (CN) alone no
+longer counts.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+</ul>
+<h3 id="create-java-keystore"><code>create-java-keystore</code></h3>
+<p>Create a PKCS12 key store: a private key with its certificate chain,
+for a Java application's OWN identity.</p>
+<p>A key store is the wallet in which a Java application keeps its own
+ID card AND the secret that proves the card is its own. Losing the
+wallet means someone else can pretend to be the application.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/create-java-keystore.sh --cert-file ./certificates/java-mtls/server.crt --key-file ./certificates/java-mtls/server.key --ca-file ./certificates/java-mtls/ca.crt --store-file ./certificates/java-mtls/server.p12 --password-file ./secrets/store-password.txt</code></li>
+</ul>
+<h3 id="create-java-truststore"><code>create-java-truststore</code></h3>
+<p>Create a PKCS12 trust store: the CA certificates a Java application
+TRUSTS.</p>
+<p>A trust store is the list of stamps a Java application accepts on
+other people's ID cards. It holds no secrets - only public CA
+certificates - but if someone can add a stamp to the list, the
+application trusts cards it should not.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>Another example:</strong>
+<code>./scripts/23-mtls/create-java-truststore.sh --ca-file ./certificates/java-mtls/ca.crt --store-file ./certificates/java-mtls/truststore.p12 --password-file ./secrets/store-password.txt</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>run-mtls-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>create-demo-ca</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>create-server-certificate</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>create-client-certificate</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>configure-java-mtls</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>deploy-java-mtls-server</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>deploy-java-mtls-client</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>test-java-mtls</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>validate-certificate-chain</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>verify-certificate-san</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>create-java-keystore</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>create-java-truststore</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/30-java-deploy/test-java-mtls.sh --namespace demo</code>
+- Run the mutual TLS demonstrations of java-mtls-client against
+java-mtls-server - one call that must work and three that must be
+refused.</li>
+<li><code>./scripts/23-mtls/validate-certificate-chain.sh --cert-file ./certificates/server.crt --ca-file ./certificates/ca.crt</code>
+- Check that a certificate was issued by a given CA and is inside its
+validity period.</li>
+<li><code>./scripts/23-mtls/verify-certificate-expiration.sh --cert-file ./certificates/server.crt</code>
+- Check that a certificate does not expire within a given number of
+days.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Switching off certificate or host name checks "for now".</td>
+<td>Then TLS proves nothing. The applications have no switch for
+it.</td>
+</tr>
+<tr class="even">
+<td>A certificate without the right host name (SAN).</td>
+<td>The client refuses it. <code>verify-certificate-san</code> shows the
+names in a certificate.</td>
+</tr>
+<tr class="odd">
+<td>Committing private keys.</td>
+<td>Keys are created in <code>certificates/</code>, which git ignores,
+and stored as Secrets.</td>
+</tr>
+<tr class="even">
+<td>Trusting any certificate from the CA.</td>
+<td>The server also checks the client's name against an allow-list.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>"PKIX path building failed".</td>
+<td><code>validate-certificate-chain</code></td>
+</tr>
+<tr class="even">
+<td>"No subject alternative names matching".</td>
+<td><code>verify-certificate-san</code></td>
+</tr>
+<tr class="odd">
+<td>"bad_certificate" or "certificate_required".</td>
+<td><code>diagnose-certificate</code></td>
+</tr>
+<tr class="even">
+<td>A certificate has expired.</td>
+<td><code>verify-certificate-expiration</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The demonstration CA is for learning. Use your organisation's CA or
+cert-manager for anything real.</li>
+<li>Private keys never leave the Secret and the pod; the project ships
+none.</li>
+<li>Certificates are reloaded when the Secret changes, so rotation needs
+no downtime.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>The files in <code>./certificates/java-mtls/</code> on your computer
+are yours to delete.</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/45-cleanup/cleanup-demo.sh --namespace demo --demo complete --dry-run</code>
+- Remove what one demonstration created - its Helm releases, the objects
+the toolkit made in its namespace, test pods and load tests.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://docs.oracle.com/en/java/javase/25/security/java-secure-socket-extension-jsse-reference-guide.html">https://docs.oracle.com/en/java/javase/25/security/java-secure-socket-extension-jsse-reference-guide.html</a></li>
+<li><a
+href="https://docs.spring.io/spring-security/reference/servlet/authentication/x509.html">https://docs.spring.io/spring-security/reference/servlet/authentication/x509.html</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/">https://kubernetes.io/docs/concepts/overview/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/getting-started/">https://istio.io/latest/docs/setup/getting-started/</a></li>
+<li><a
+href="https://www.keycloak.org/getting-started/getting-started-kube">https://www.keycloak.org/getting-started/getting-started-kube</a></li>
+<li><a
+href="https://istio.io/latest/docs/concepts/security/#mutual-tls-authentication">https://istio.io/latest/docs/concepts/security/#mutual-tls-authentication</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/security/peer_authentication/">https://istio.io/latest/docs/reference/config/security/peer_authentication/</a></li>
+<li><a
+href="https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/">https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/</a></li>
+<li><a
+href="https://docs.spring.io/spring-boot/reference/features/ssl.html">https://docs.spring.io/spring-boot/reference/features/ssl.html</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_upgrade/">https://helm.sh/docs/helm/helm_upgrade/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="26-KEDA-Autoscaling.html">KEDA Autoscaling</a> - Back
+to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

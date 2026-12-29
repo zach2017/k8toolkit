@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Istio Routing - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="istio-routing">Istio Routing</h1>
+<blockquote>
+<p>Bring requests from outside to the right application: Gateway, hosts,
+paths, and safe ways to shift traffic.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Routing decides where a request goes. A <strong>Gateway</strong>
+object says which host names and ports the entrance accepts. A
+<strong>VirtualService</strong> says: this host and path go to that
+Service. A <strong>DestinationRule</strong> says how to talk to that
+Service.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>With routing rules you can publish several applications behind one
+entrance, send a small share of traffic to a new version, add timeouts
+and retries, and stop calling a pod that keeps failing.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The demonstration publishes five hosts through one gateway: the
+public home page, the web client, the API, the administration and
+Keycloak. The charts <code>istio-gateway-config</code> and
+<code>istio-routing</code> hold those rules.</p>
+<p>On a laptop the host names do not exist in DNS.
+<code>configure-demo-hosts</code> shows the lines for your hosts file -
+and writes them only when you say so.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Routing rules are like the signs in the hallway: they decide which
+room a visitor is sent to.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Istio ingress routing</strong></p>
+<figure><img src="img/istio-ingress-routing.png" alt="Diagram: Istio ingress routing"><figcaption>Istio ingress routing</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Istio with a gateway (see the installation guide).</li>
+<li>Applications with sidecars in the namespace.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Install the entrance rules:
+<code>install-gateway-config</code>.</li>
+<li>Install the routes: <code>install-istio-routing</code>.</li>
+<li>Make the names resolve on your computer:
+<code>configure-demo-hosts</code>.</li>
+<li>Check: <code>check-gateway-routes</code>,
+<code>check-gateway-backends</code>,
+<code>check-route-conflicts</code>.</li>
+<li>Test one route: <code>test-gateway-route</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>HOME_HOST</code></td>
+<td><code>home.demo.local</code></td>
+<td>Host name of the public home page.</td>
+</tr>
+<tr class="even">
+<td><code>APPLICATION_HOST</code></td>
+<td><code>app.demo.local</code></td>
+<td>Host name of the web client.</td>
+</tr>
+<tr class="odd">
+<td><code>API_HOST</code></td>
+<td><code>api.demo.local</code></td>
+<td>Host name of the API.</td>
+</tr>
+<tr class="even">
+<td><code>ADMIN_HOST</code></td>
+<td><code>admin.demo.local</code></td>
+<td>Host name of the administration.</td>
+</tr>
+<tr class="odd">
+<td><code>KEYCLOAK_HOST</code></td>
+<td><code>keycloak.demo.local</code></td>
+<td>Host name of Keycloak.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Install the shared Gateway (hosts, HTTPS with the TLS Secret, HTTP
+to HTTPS redirect) with the toolkit's Helm chart</td>
+<td><code>./scripts/21-istio-routing/install-gateway-config.sh --dry-run</code></td>
+<td><code>scripts\21-istio-routing\install-gateway-config.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Install the routes of the demonstration applications (one
+VirtualService per host) with the toolkit's Helm chart</td>
+<td><code>./scripts/21-istio-routing/install-istio-routing.sh --dry-run</code></td>
+<td><code>scripts\21-istio-routing\install-istio-routing.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Show the hosts-file lines that make the demonstration host names
+point to the ingress gateway (nothing is changed)</td>
+<td><code>./scripts/21-istio-routing/configure-demo-hosts.sh</code></td>
+<td><code>scripts\21-istio-routing\configure-demo-hosts.bat</code></td>
+</tr>
+<tr class="even">
+<td>List Istio Gateways with pod selector, listeners, hosts and TLS
+Secret</td>
+<td><code>./scripts/21-istio-routing/get-istio-gateways.sh --all-namespaces</code></td>
+<td><code>scripts\21-istio-routing\get-istio-gateways.bat --all-namespaces</code></td>
+</tr>
+<tr class="odd">
+<td>List VirtualServices with hosts, gateways, destinations (with
+weights) and timeouts</td>
+<td><code>./scripts/21-istio-routing/get-virtual-services.sh --namespace demo</code></td>
+<td><code>scripts\21-istio-routing\get-virtual-services.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List DestinationRules with host, TLS mode, subsets and traffic
+policies</td>
+<td><code>./scripts/21-istio-routing/get-destination-rules.sh --namespace demo</code></td>
+<td><code>scripts\21-istio-routing\get-destination-rules.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Create or update a canary release: a small share of requests goes to
+the new version of a Service</td>
+<td><code>./scripts/21-istio-routing/create-canary-route.sh --namespace demo --name java-api-server --host api.demo.local --service java-api-server --stable-version v1 --canary-version v2 --dry-run</code></td>
+<td><code>scripts\21-istio-routing\create-canary-route.bat --namespace demo --name java-api-server --host api.demo.local --service java-api-server --stable-version v1 --canary-version v2 --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Set the request timeout of a route (how long the proxy waits for the
+backend before answering 504)</td>
+<td><code>./scripts/21-istio-routing/configure-request-timeout.sh --namespace demo --name java-api-server --request-timeout 10s --dry-run</code></td>
+<td><code>scripts\21-istio-routing\configure-request-timeout.bat --namespace demo --name java-api-server --request-timeout 10s --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Set the retry policy of a route (how often and when the proxy tries
+a failed request again)</td>
+<td><code>./scripts/21-istio-routing/configure-retries.sh --namespace demo --name java-api-server --retry-attempts 3 --per-try-timeout 2s --dry-run</code></td>
+<td><code>scripts\21-istio-routing\configure-retries.bat --namespace demo --name java-api-server --retry-attempts 3 --per-try-timeout 2s --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Set a circuit breaker: small connection limits plus removal of
+failing pods (in the DestinationRule of that Service)</td>
+<td><code>./scripts/21-istio-routing/configure-circuit-breaker.sh --namespace demo --name java-api-server --dry-run</code></td>
+<td><code>scripts\21-istio-routing\configure-circuit-breaker.bat --namespace demo --name java-api-server --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Send one HTTPS request through the ingress gateway for a host and
+path, and report the answer</td>
+<td><code>./scripts/21-istio-routing/test-gateway-route.sh --host app.demo.local --address 127.0.0.1 --port 8443 --cacert ./certificates/ca.crt</code></td>
+<td><code>scripts\21-istio-routing\test-gateway-route.bat --host app.demo.local --address 127.0.0.1 --port 8443 --cacert .\certificates/ca.crt</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="install-gateway-config"><code>install-gateway-config</code></h3>
+<p>Install the shared Gateway (hosts, HTTPS with the TLS Secret, HTTP to
+HTTPS redirect) with the toolkit's Helm chart.</p>
+<p>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to. This script installs the pinned
+version of the routing rules with Helm and waits until it is ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret &lt;credential-name&gt; -o name</code></li>
+<li><code>helm upgrade --install &lt;release&gt; &lt;root&gt;/helm/istio-gateway-config --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/install-gateway-config.sh</code></li>
+</ul>
+<h3 id="install-istio-routing"><code>install-istio-routing</code></h3>
+<p>Install the routes of the demonstration applications (one
+VirtualService per host) with the toolkit's Helm chart.</p>
+<p>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to. This script installs the pinned
+version of the routing rules with Helm and waits until it is ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install &lt;release&gt; &lt;root&gt;/helm/istio-routing --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/install-istio-routing.sh</code></li>
+</ul>
+<h3 id="configure-demo-hosts"><code>configure-demo-hosts</code></h3>
+<p>Show the hosts-file lines that make the demonstration host names
+point to the ingress gateway (nothing is changed).</p>
+<p>The hosts file is your computer's private phone book. A line in it
+makes a made-up name such as app.demo.local point to an address of your
+choice, without any DNS server.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/configure-demo-hosts.sh --address 127.0.0.1</code></li>
+</ul>
+<h3 id="get-istio-gateways"><code>get-istio-gateways</code></h3>
+<p>List Istio Gateways with pod selector, listeners, hosts and TLS
+Secret.</p>
+<p>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to. This script reads the current routing
+rules and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get gateways.networking.istio.io [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/get-istio-gateways.sh --namespace istio-ingress --output json</code></li>
+</ul>
+<h3 id="get-virtual-services"><code>get-virtual-services</code></h3>
+<p>List VirtualServices with hosts, gateways, destinations (with
+weights) and timeouts.</p>
+<p>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to. This script reads the current routing
+rules and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get virtualservices.networking.istio.io [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/get-virtual-services.sh --all-namespaces --output json</code></li>
+</ul>
+<h3 id="get-destination-rules"><code>get-destination-rules</code></h3>
+<p>List DestinationRules with host, TLS mode, subsets and traffic
+policies.</p>
+<p>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to. This script reads the current routing
+rules and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get destinationrules.networking.istio.io [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/get-destination-rules.sh --all-namespaces</code></li>
+</ul>
+<h3 id="create-canary-route"><code>create-canary-route</code></h3>
+<p>Create or update a canary release: a small share of requests goes to
+the new version of a Service.</p>
+<p>A canary release lets a few visitors try the new counter while
+everyone else uses the old one. If the new counter makes mistakes, only
+a few visitors noticed and you send everyone back.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: DestinationRule&gt;</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: VirtualService&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/create-canary-route.sh --namespace demo --name java-api-server --host api.demo.local --service java-api-server --stable-version v1 --canary-version v2</code></li>
+</ul>
+<h3
+id="configure-request-timeout"><code>configure-request-timeout</code></h3>
+<p>Set the request timeout of a route (how long the proxy waits for the
+backend before answering 504).</p>
+<p>The timeout is how long the doorman waits at a counter before telling
+the visitor 'nobody answered'. Too short and slow answers are cut off
+(504); too long and visitors queue up.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl patch virtualservices.networking.istio.io &lt;name&gt; --type=json --patch-file=&lt;tmp&gt;/patch.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/configure-request-timeout.sh --namespace demo --name java-api-server --request-timeout 10s</code></li>
+</ul>
+<h3 id="configure-retries"><code>configure-retries</code></h3>
+<p>Set the retry policy of a route (how often and when the proxy tries a
+failed request again).</p>
+<p>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to. This script sets up the routing rules
+so the parts of the platform work together.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl patch virtualservices.networking.istio.io &lt;name&gt; --type=json --patch-file=&lt;tmp&gt;/patch.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/configure-retries.sh --namespace demo --name java-api-server --retry-attempts 0</code></li>
+</ul>
+<h3
+id="configure-circuit-breaker"><code>configure-circuit-breaker</code></h3>
+<p>Set a circuit breaker: small connection limits plus removal of
+failing pods (in the DestinationRule of that Service).</p>
+<p>A circuit breaker works like the fuse at home: when too much goes
+wrong it cuts the line for a moment, so that one struggling department
+does not drag the whole store down with it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get destinationrules.networking.istio.io &lt;name&gt; -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: DestinationRule&gt;</code></li>
+<li><code>kubectl patch destinationrules.networking.istio.io &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/patch.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/configure-circuit-breaker.sh --namespace demo --name java-api-server</code></li>
+</ul>
+<h3 id="test-gateway-route"><code>test-gateway-route</code></h3>
+<p>Send one HTTPS request through the ingress gateway for a host and
+path, and report the answer.</p>
+<p>Routing rules are like the signs above the aisles: they decide which
+department a customer is sent to. This script runs a controlled
+experiment against the routing rules and reports whether the result
+matches what is expected.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>curl --silent --show-error --output &lt;devnull&gt; --max-time &lt;max-time&gt; --resolve &lt;host&gt;:&lt;port&gt;:&lt;address&gt; [--cacert] [&lt;cacert&gt;] --write-out HTTP %{http_code} in %{time_total}s https://&lt;host&gt;:&lt;port&gt;&lt;path&gt;</code></li>
+<li><code>curl --silent --output &lt;devnull&gt; --max-time &lt;max-time&gt; --resolve &lt;host&gt;:&lt;port&gt;:&lt;address&gt; [--cacert] [&lt;cacert&gt;] --write-out %{http_code} https://&lt;host&gt;:&lt;port&gt;&lt;path&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/21-istio-routing/test-gateway-route.sh --host api.demo.local --path /api/hello --cacert ./certificates/ca.crt --expect-status 200</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>install-gateway-config</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>install-istio-routing</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>configure-demo-hosts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-istio-gateways</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, SELECTOR,
+LISTENERS, HOSTS, TLS-SECRET, CREATED. With --output json, yaml, csv,
+markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="odd">
+<td><code>get-virtual-services</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, HOSTS,
+GATEWAYS, DESTINATIONS, TIMEOUT, CREATED. With --output json, yaml, csv,
+markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>get-destination-rules</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, HOST,
+TLS-MODE, SUBSETS, POLICIES, CREATED. With --output json, yaml, csv,
+markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="odd">
+<td><code>create-canary-route</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>configure-request-timeout</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>configure-retries</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>configure-circuit-breaker</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>test-gateway-route</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/21-istio-routing/check-gateway-listeners.sh</code> -
+Check that the ingress gateway can serve its Gateways - pods ready,
+ports exposed, TLS Secrets present.</li>
+<li><code>./scripts/21-istio-routing/check-gateway-routes.sh --all-namespaces</code>
+- Check that every VirtualService points to a gateway that exists and
+that serves the route's hosts.</li>
+<li><code>./scripts/21-istio-routing/check-gateway-backends.sh --all-namespaces</code>
+- Check that every route destination is a Service that exists and has
+ready endpoints.</li>
+<li><code>./scripts/21-istio-routing/check-route-conflicts.sh</code> -
+Find competing routing configuration - hosts claimed by several
+VirtualServices, or served by both routing APIs.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Two VirtualServices for the same host and path.</td>
+<td>Istio picks one, and not always the same.
+<code>check-route-conflicts</code> finds them.</td>
+</tr>
+<tr class="even">
+<td>A route to a Service or port that does not exist.</td>
+<td>You get 503. <code>check-gateway-backends</code> checks every
+target.</td>
+</tr>
+<tr class="odd">
+<td>A Gateway selector that matches no gateway pod.</td>
+<td>Nothing listens. Compare with ISTIO_GATEWAY_SELECTOR.</td>
+</tr>
+<tr class="even">
+<td>Retries on requests that change data.</td>
+<td>A retried POST can run twice. Retry only what is safe to
+repeat.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>404 from the gateway.</td>
+<td><code>diagnose-404</code></td>
+</tr>
+<tr class="even">
+<td>503 from the gateway.</td>
+<td><code>diagnose-503</code></td>
+</tr>
+<tr class="odd">
+<td>504 after a long wait.</td>
+<td><code>diagnose-504</code></td>
+</tr>
+<tr class="even">
+<td>Nothing answers at all.</td>
+<td><code>diagnose-ingress-gateway</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Only hosts listed in the Gateway are reachable from outside.
+Dashboards are not published by default.</li>
+<li>Use HTTPS on the gateway; the demonstration creates its certificate
+with <code>create-gateway-certificate</code>.</li>
+<li>Avoid wildcard hosts: every host you accept is a door.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/21-istio-routing/uninstall-istio-routing.sh --dry-run</code>
+- Remove the route release of the demonstration applications.</li>
+<li><code>./scripts/21-istio-routing/uninstall-gateway-config.sh --dry-run</code>
+- Remove the shared Gateway release (the gateway pods and the TLS Secret
+are kept).</li>
+<li><code>./scripts/45-cleanup/cleanup-demo-hosts.sh</code> - Show the
+hosts-file lines of the demonstration, so that you can remove them
+yourself (nothing is changed).</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://istio.io/latest/docs/reference/config/networking/gateway/">https://istio.io/latest/docs/reference/config/networking/gateway/</a></li>
+<li><a
+href="https://istio.io/latest/docs/concepts/traffic-management/">https://istio.io/latest/docs/concepts/traffic-management/</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/networking/virtual-service/">https://istio.io/latest/docs/reference/config/networking/virtual-service/</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/networking/destination-rule/">https://istio.io/latest/docs/reference/config/networking/destination-rule/</a></li>
+<li><a
+href="https://istio.io/latest/docs/tasks/traffic-management/ingress/gateway-api/">https://istio.io/latest/docs/tasks/traffic-management/ingress/gateway-api/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="17-Istio-Security.html">Istio Security</a> - Back to
+the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

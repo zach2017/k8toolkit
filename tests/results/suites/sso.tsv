@@ -1,0 +1,13 @@
+sso	Keycloak publishes its sign-in addresses	PASS	
+sso	The issuer in tokens is the one the applications expect	PASS	
+sso	The signing keys can be fetched	PASS	
+sso	Tokens carry the audience of the API	PASS	
+sso	The home page is public	PASS	
+sso	A protected page sends a browser to the sign-in page	PASS	
+sso	A user can sign in (Authorization Code with PKCE)	PASS	
+sso	One sign-in opens the second application too	PASS	
+sso	Signing out ends the session everywhere	PASS	
+sso	An expired session asks to sign in again	PASS	
+sso	The API answers 401 without a valid token and never redirects	PASS	
+sso	A program can sign in (Client Credentials)	PASS	
+sso	The service account may read, and only read	PASS	

@@ -1,0 +1,94 @@
+# reference-allowlist.txt - words that look like a script name but are not one.
+#
+# tools/check-references.py reads this list. Every word here was reviewed:
+# it is an option name without its dashes, a step name inside a demonstration,
+# the name of a policy or role, a library verb, or a subcommand of another
+# tool. One word per line. Add a word only after checking where it is used:
+#   python3 tools/check-references.py
+#
+# option names (written without the leading --)
+allow-any-target
+allow-password-grant
+backup-dir
+backup-file
+build-image
+build-mode
+delete-crd
+delete-crds
+delete-data
+delete-emptydir-data
+generate-ca
+load-kind
+remove-key
+render-to
+renew-before
+renew-days
+run-as-user
+save-to
+set-client-secret
+show-latest
+show-resources
+show-secret
+show-secrets
+show-tags
+start-dev
+update-realm-settings
+# verbs of the script body language and library helpers
+backup-decrypt-values
+backup-helm
+backup-run
+explain-error
+export-table
+install-instructions
+install-tool
+patch-breaker
+patch-outlier
+patch-pool
+patch-retries
+patch-timeout
+print-masked
+print-redacted
+renew-add
+renew-replace
+restore-run
+# names of checks, table rows and steps inside one script
+build-home
+deploy-home
+deploy-not-ready
+deploy-rows
+deploy-unavailable
+load-home
+load-job
+push-home
+test-api
+test-machine
+test-roles
+test-sso
+# names of policies, roles and other Kubernetes or Keycloak objects
+allow-callers-to-api
+allow-dns
+allow-dns-egress
+allow-egress-to-namespace
+allow-from-namespace
+allow-from-pods
+allow-gateway
+allow-gateway-to-admin
+allow-gateway-to-home
+allow-gateway-to-web
+allow-list
+allow-metrics-and-probes
+allow-same-namespace
+backup-operator
+create-realm
+deny-actuator
+deny-admin-writes
+deny-all
+deny-by-default
+wait-for-dependency
+# other tools and products
+azure-cli
+azure-keyvault-secrets-provider
+azure-servicebus
+azure-workload
+check-acr
+open-telemetry

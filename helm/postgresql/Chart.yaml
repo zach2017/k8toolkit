@@ -1,0 +1,12 @@
+apiVersion: v2
+name: postgresql
+description: Single-instance PostgreSQL for the Keycloak demonstration (official postgres image, persistent volume, no secrets in values)
+type: application
+version: 1.0.0
+appVersion: "18.7"
+kubeVersion: ">=1.30.0-0"
+keywords: [postgresql, database, keycloak]
+maintainers:
+  - name: Kubernetes Platform Toolkit
+annotations:
+  toolkit/category: database

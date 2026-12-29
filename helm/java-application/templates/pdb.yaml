@@ -1,0 +1,13 @@
+{{- if and .Values.podDisruptionBudget.enabled (or .Values.autoscaling.enabled (gt (int (default 1 .Values.replicaCount)) 1)) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "java-application.fullname" . }}
+  labels:
+    {{- include "java-application.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "java-application.selectorLabels" . | nindent 6 }}
+{{- end }}

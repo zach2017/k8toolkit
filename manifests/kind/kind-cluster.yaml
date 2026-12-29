@@ -1,0 +1,27 @@
+# Kind cluster for the demonstration: one node. Ports 80 and 443 of THIS
+# computer are forwarded to the NodePorts of the Istio ingress gateway
+# (30080 and 30443, see config/values/istio_gateway.kind.yaml), so that
+# https://app.demo.local works in a browser.
+#
+# Create:  kind create cluster --name demo-cluster --config manifests/kind/kind-cluster.yaml
+# Delete:  kind delete cluster --name demo-cluster
+#
+# listenAddress 127.0.0.1 keeps the ports private to this computer.
+# If ports 80 and 443 are taken (or need administrator rights on your system),
+# use hostPort 8080 and 8443 and add the port to the addresses.
+# The node image decides the Kubernetes version: add --image with the image
+# pinned in config/versions.yaml (get-version-matrix shows it).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: demo-cluster
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 80
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      - containerPort: 30443
+        hostPort: 443
+        listenAddress: "127.0.0.1"
+        protocol: TCP

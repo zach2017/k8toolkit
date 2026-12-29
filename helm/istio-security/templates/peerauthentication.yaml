@@ -1,0 +1,39 @@
+{{- include "istio-security.validate" . -}}
+{{- if .Values.stages.mtls }}
+# Namespace-wide mutual TLS mode.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  labels:
+    {{- include "istio-security.labels" . | nindent 4 }}
+spec:
+  mtls:
+    mode: {{ .Values.mtls.mode }}
+{{- $root := . }}
+{{- range .Values.mtls.exceptions }}
+---
+# Workload-specific exception. Keep these few, and document why each exists.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "istio-security.labels" $root | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml .labels | nindent 6 }}
+  {{- if .mode }}
+  mtls:
+    mode: {{ .mode }}
+  {{- end }}
+  {{- with .portLevelMtls }}
+  portLevelMtls:
+    {{- range $port, $mode := . }}
+    {{ $port | quote }}:
+      mode: {{ $mode }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}

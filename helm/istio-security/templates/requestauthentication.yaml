@@ -1,0 +1,26 @@
+{{- if .Values.stages.jwt }}
+{{- $root := . }}
+{{- range .Values.jwt.workloads }}
+---
+# Validates bearer tokens. A request WITHOUT a token still passes this object;
+# only an AuthorizationPolicy can require one (see authorization.policies).
+apiVersion: security.istio.io/v1
+kind: RequestAuthentication
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "istio-security.labels" $root | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml .labels | nindent 6 }}
+  jwtRules:
+    - issuer: {{ $root.Values.jwt.issuer | quote }}
+      jwksUri: {{ required "jwt.jwksUri is required" $root.Values.jwt.jwksUri | quote }}
+      {{- with $root.Values.jwt.audiences }}
+      audiences:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      forwardOriginalToken: {{ $root.Values.jwt.forwardOriginalToken }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,864 @@
+category: 21-istio-routing
+title: Istio gateway and traffic management
+concept: routing
+doc: docs/16-Istio-Routing.md
+about: |
+  One shared Istio ingress gateway serves every application of the platform;
+  each application gets its own route (VirtualService):
+
+    Shared Istio Gateway
+        +-- home.demo.local      Public home page
+        +-- keycloak.demo.local  Keycloak
+        +-- app.demo.local       Java web application
+        +-- api.demo.local       Java API
+        +-- admin.demo.local     Java administration application
+        +-- grafana.demo.local, kiali.demo.local   Monitoring
+
+  Host-based routing (one host name per application) is the main model here,
+  because it keeps sign-in simple: redirect URIs, cookies and the Keycloak
+  issuer all belong to exactly one host. Path-based routing (/app, /api,
+  /admin, /auth on one host) is supported by create-path-route, but then
+  every application must know its path prefix (context path), cookies are
+  shared by all applications on the host, and Keycloak needs its relative
+  path set. See docs/16-Istio-Routing.md before choosing it.
+
+  Two routing APIs exist: Istio's own (Gateway, VirtualService) and the
+  Kubernetes Gateway API (Gateway, HTTPRoute). Use ONE of them for a host.
+  The scripts refuse to create a route for a host that the other API already
+  serves, and check-route-conflicts finds existing overlaps.
+docs:
+  - https://istio.io/latest/docs/concepts/traffic-management/
+  - https://istio.io/latest/docs/reference/config/networking/virtual-service/
+  - https://istio.io/latest/docs/reference/config/networking/destination-rule/
+  - https://istio.io/latest/docs/tasks/traffic-management/ingress/gateway-api/
+
+x-args:
+  name: &name "name+|k8sname|Name of the object"
+  svc: &svc "service+|host|Destination Service (a name in the namespace, or a full name such as keycloak.identity.svc.cluster.local)"
+  port: &port "port=8080|port|Port of the destination Service"
+  gw: &gw "gateway*|str|Gateway to attach to, as NAMESPACE/NAME (default: the shared gateway of the profile); 'mesh' for traffic inside the mesh"
+  host: &host "host+*|host|Host name the route answers for (repeatable)"
+  timeout: &timeout "request-timeout|duration|Give up on a request after this long (for example 10s)"
+  retries: &retries "retry-attempts|posint|Number of retries for failed requests"
+  pertry: &pertry "per-try-timeout|duration|Time limit of each try (for example 2s)"
+  force: &force "force!|Create the route even though the other routing API already serves this host"
+  vsname: &vsname "name+|k8sname|Name of the VirtualService"
+  drname: &drname "name+|k8sname|Name of the DestinationRule (usually the Service name)"
+  drhost: &drhost "host+|host|Service the rule applies to"
+  n:
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+    again: &again "Running it again with the same name updates the object (kubectl apply)."
+    one: &one "Keep ONE VirtualService per host on a gateway. Several are merged by Istio, and overlapping matches then apply in an order you cannot predict (check-route-conflicts)."
+
+tpl:
+  gateway: |
+    apiVersion: networking.istio.io/v1
+    kind: Gateway
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        %{k}: %{v|q} #*gateway-label
+      servers:
+        - port: #?!no-http
+            number: 80 #?!no-http
+            name: http #?!no-http
+            protocol: HTTP #?!no-http
+          hosts: #?!no-http
+            - %{item|q} #*host #?!no-http
+          tls: #?redirect
+            httpsRedirect: true #?redirect
+        - port: #?credential-name
+            number: 443 #?credential-name
+            name: https #?credential-name
+            protocol: HTTPS #?credential-name
+          hosts: #?credential-name
+            - %{item|q} #*host #?credential-name
+          tls: #?credential-name
+            mode: SIMPLE #?credential-name
+            credentialName: %{credential-name} #?credential-name
+            minProtocolVersion: TLSV1_2 #?credential-name
+  vs: |
+    apiVersion: networking.istio.io/v1
+    kind: VirtualService
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      hosts:
+        - %{item|q} #*host
+      gateways:
+        - %{item|q} #*gateway
+      http:
+        - name: primary
+          match: #?path-prefix
+            - uri: #?path-prefix
+                prefix: %{path-prefix|q} #?path-prefix
+          rewrite: #?rewrite
+            uri: %{rewrite|q} #?rewrite
+          route:
+            - destination:
+                host: %{service}
+                port:
+                  number: %{port|int}
+          timeout: %{request-timeout} #?request-timeout
+          retries: #?retry-attempts
+            attempts: %{retry-attempts|int} #?retry-attempts
+            perTryTimeout: %{per-try-timeout} #?retry-attempts,per-try-timeout
+            retryOn: connect-failure,refused-stream,unavailable,reset #?retry-attempts
+  vs-split: |
+    apiVersion: networking.istio.io/v1
+    kind: VirtualService
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      hosts:
+        - %{item|q} #*host
+      gateways:
+        - %{item|q} #*gateway
+      http:
+        - name: split
+          route:
+            - destination:
+                host: %{service-a}
+                subset: %{subset-a} #?subset-a
+                port:
+                  number: %{port|int}
+              weight: %{weight-a|int}
+            - destination:
+                host: %{service-b}
+                subset: %{subset-b} #?subset-b
+                port:
+                  number: %{port|int}
+              weight: %{weight-b|int}
+  dr-two-subsets: |
+    apiVersion: networking.istio.io/v1
+    kind: DestinationRule
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      host: %{service-a}
+      subsets:
+        - name: %{subset-a}
+          labels:
+            version: %{version-a|q}
+        - name: %{subset-b}
+          labels:
+            version: %{version-b|q}
+  dr: |
+    apiVersion: networking.istio.io/v1
+    kind: DestinationRule
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      host: %{host}
+      trafficPolicy: #?tls-mode
+        tls: #?tls-mode
+          mode: %{tls-mode} #?tls-mode
+      subsets: #?subset
+        - {name: %{k}, labels: {version: %{v|q}}} #*subset
+  se: |
+    apiVersion: networking.istio.io/v1
+    kind: ServiceEntry
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      hosts:
+        - %{item|q} #*host
+      location: MESH_EXTERNAL
+      resolution: %{resolution}
+      ports:
+        - number: %{port|int}
+          name: %{protocol|lower}-%{port}
+          protocol: %{protocol}
+  httproute: |
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      parentRefs:
+        - name: %{gateway-name}
+          namespace: %{gateway-namespace}
+      hostnames:
+        - %{item|q} #*host
+      rules:
+        - matches:
+            - path:
+                type: PathPrefix
+                value: %{path-prefix|q}
+          backendRefs:
+            - name: %{service}
+              port: %{port|int}
+  patch-timeout: |
+    [{"op": "add", "path": "/spec/http/%{route-index}/timeout", "value": "%{request-timeout}"}]
+  patch-retries: |
+    [{"op": "add", "path": "/spec/http/%{route-index}/retries", "value": {"attempts": %{retry-attempts|int}, "perTryTimeout": "%{per-try-timeout}", "retryOn": "%{retry-on}"}}]
+  patch-pool: |
+    {"spec": {"trafficPolicy": {"connectionPool": {"tcp": {"maxConnections": %{max-connections|int}}, "http": {"http1MaxPendingRequests": %{max-pending-requests|int}, "http2MaxRequests": %{max-requests|int}, "maxRequestsPerConnection": %{max-requests-per-connection|int}}}}}}
+  patch-outlier: |
+    {"spec": {"trafficPolicy": {"outlierDetection": {"consecutive5xxErrors": %{consecutive-errors|int}, "interval": "%{interval}", "baseEjectionTime": "%{ejection-time}", "maxEjectionPercent": %{max-ejection-percent|int}}}}}
+  patch-breaker: |
+    {"spec": {"trafficPolicy": {"connectionPool": {"tcp": {"maxConnections": %{max-connections|int}}, "http": {"http1MaxPendingRequests": %{max-pending-requests|int}, "maxRequestsPerConnection": 1}}, "outlierDetection": {"consecutive5xxErrors": %{consecutive-errors|int}, "interval": "10s", "baseEjectionTime": "%{ejection-time}", "maxEjectionPercent": 100}}}}
+  dr-min: |
+    apiVersion: networking.istio.io/v1
+    kind: DestinationRule
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      host: %{host}
+  hosts-values: |
+    hosts:
+      - %{CFG.HOME_HOST}
+      - %{CFG.APPLICATION_HOST}
+      - %{CFG.API_HOST}
+      - %{CFG.ADMIN_HOST}
+      - %{CFG.KEYCLOAK_HOST}
+    selector:
+      %{k}: %{v|q} #*gateway-label
+  routes-values: |
+    gateway: %{CFG.ISTIO_GATEWAY_NAMESPACE}/%{CFG.ISTIO_GATEWAY_NAME}
+    routes:
+      - {name: java-home, host: %{CFG.HOME_HOST}, service: java-home, port: 8080}
+      - {name: java-web-client, host: %{CFG.APPLICATION_HOST}, service: java-web-client, port: 8080}
+      - {name: java-api-server, host: %{CFG.API_HOST}, service: java-api-server, port: 8080}
+      - {name: java-admin, host: %{CFG.ADMIN_HOST}, service: java-admin, port: 8080}
+      - name: keycloak
+        host: %{CFG.KEYCLOAK_HOST}
+        service: keycloak.%{CFG.KEYCLOAK_NAMESPACE}.svc.%{DOMAIN}
+        port: 8080
+        timeout: 30s
+        blockPrefixes: ["/admin", "/metrics", "/health"]
+
+tasks:
+  install-gateway-config:
+    p: Install the shared Gateway (hosts, HTTPS with the TLS Secret, HTTP to HTTPS redirect) with the toolkit's Helm chart.
+    a: ["api=istio|enum:istio,gateway-api|Which API to create the Gateway with", "release=gateway-config|k8sname|Helm release name", "credential-name=demo-tls|k8sname|TLS Secret in the gateway namespace", "gateway-label*|kv|Label of the gateway pods (default: ISTIO_GATEWAY_SELECTOR of the profile)"]
+    op: change
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      default gateway-label = ${CFG.ISTIO_GATEWAY_SELECTOR}
+      if !ok kn get secret ${credential-name} -o name
+        warn "TLS Secret ${credential-name} does not exist in namespace ${NS}. HTTPS will not work until you create it (create-gateway-tls-secret)."
+      end
+      render-to ${TMP}/gateway-hosts.yaml @hosts-values
+      helm-install ${release} ${ROOT}/helm/istio-gateway-config ${NS} "" --values=${TMP}/gateway-hosts.yaml --set=api=${api} --set=gatewayName=${CFG.ISTIO_GATEWAY_NAME} --set=https.credentialName=${credential-name}
+      if !dry-run
+        note "Next: install-istio-routing (routes), then check-gateway-listeners and test-gateway-route."
+      end
+    ex: ["--dry-run", "", "--profile aks --credential-name demo-tls", "--api gateway-api --dry-run"]
+    noauto_ex: true
+    notes:
+      - "The host names come from your profile (HOME_HOST, APPLICATION_HOST, API_HOST, ADMIN_HOST, KEYCLOAK_HOST); values files passed with --values are applied last and win."
+      - "Install it into the namespace of the gateway pods: the TLS Secret is looked up there."
+      - "With --api gateway-api Istio creates its own gateway Deployment for this Gateway; do not also keep an Istio Gateway for the same hosts."
+      - *again
+    rel: [install-istio-gateway, create-gateway-tls-secret, install-istio-routing, check-gateway-listeners, uninstall-gateway-config]
+
+  uninstall-gateway-config:
+    p: Remove the shared Gateway release (the gateway pods and the TLS Secret are kept).
+    a: ["release=gateway-config|k8sname|Helm release name"]
+    op: destroy
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      helm-uninstall ${release} ${NS}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "Every public host stops answering at once: without a Gateway resource the gateway pods accept no host."
+    rel: [install-gateway-config, uninstall-istio-routing, uninstall-istio-gateway]
+
+  install-istio-routing:
+    p: Install the routes of the demonstration applications (one VirtualService per host) with the toolkit's Helm chart.
+    a: ["release=istio-routing|k8sname|Helm release name"]
+    op: change
+    nskey: DEMO_NAMESPACE
+    b: |
+      render-to ${TMP}/routes.yaml @routes-values
+      helm-install ${release} ${ROOT}/helm/istio-routing ${NS} "" --values=${TMP}/routes.yaml
+      if !dry-run
+        note "Next: check-gateway-routes, check-gateway-backends and test-gateway-route."
+      end
+    ex: ["--dry-run", "", "--namespace demo --values ./my-routes.yaml"]
+    noauto_ex: true
+    notes:
+      - "Hosts, the gateway and the Keycloak address come from your profile. Advanced routes (canary weights, subsets, circuit breakers) go into a values file passed with --values; see helm/istio-routing/README.md."
+      - "The Keycloak route blocks /admin, /metrics and /health: the administration console stays off the public route."
+      - *one
+    rel: [install-gateway-config, check-gateway-routes, check-gateway-backends, test-gateway-route, uninstall-istio-routing]
+
+  uninstall-istio-routing:
+    p: Remove the route release of the demonstration applications.
+    a: ["release=istio-routing|k8sname|Helm release name"]
+    op: destroy
+    nskey: DEMO_NAMESPACE
+    b: |
+      helm-uninstall ${release} ${NS}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "The applications stay up but are no longer reachable through the gateway (HTTP 404)."
+    rel: [install-istio-routing, uninstall-gateway-config]
+
+  create-istio-gateway:
+    p: Create or update an Istio Gateway - the listener configuration of the ingress gateway for a set of hosts.
+    a: [*name, *host, "credential-name|k8sname|TLS Secret in this namespace; adds an HTTPS listener on port 443", "no-http!|Do not listen on port 80 at all", "no-redirect!|Serve plain HTTP on port 80 instead of redirecting it to HTTPS", "gateway-label*|kv|Label of the gateway pods (default: ISTIO_GATEWAY_SELECTOR of the profile)"]
+    op: change
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      default gateway-label = ${CFG.ISTIO_GATEWAY_SELECTOR}
+      if no-http
+        if !credential-name
+          fail 2 "Nothing to serve: --no-http was given without --credential-name (HTTPS)."
+        end
+      else
+        if credential-name
+          if !no-redirect
+            set redirect = true
+          end
+        end
+      end
+      if credential-name
+        if !ok kn get secret ${credential-name} -o name
+          warn "TLS Secret ${credential-name} does not exist in namespace ${NS} yet. The HTTPS listener stays inactive until it does (create-gateway-tls-secret)."
+        end
+      else
+        warn "No --credential-name: this Gateway serves plain HTTP only. Passwords and tokens must never travel over it."
+      end
+      apply @gateway
+    ex:
+      - "--name shop-gateway --host shop.demo.local --credential-name demo-tls --dry-run"
+      - "--name shop-gateway --host shop.demo.local --host api.shop.demo.local --credential-name demo-tls"
+    noauto_ex: true
+    x: "A Gateway is the sign on the store's front door: which shop names are behind this door, and that visitors must use the secure entrance. It does not say where each visitor goes next; routes (VirtualServices) do that."
+    notes:
+      - "Create it in the namespace of the gateway pods (the default namespace of this script), next to the TLS Secret."
+      - "The catch-all host '*' is refused: a gateway that answers for every name also answers for names you never meant to publish."
+      - "With a TLS Secret, port 80 only redirects to HTTPS unless --no-redirect is given."
+      - *own
+      - *again
+    rel: [get-istio-gateways, create-gateway-tls-secret, create-virtual-service, check-gateway-listeners, delete-istio-gateway]
+
+  get-istio-gateways:
+    p: List Istio Gateways with pod selector, listeners, hosts and TLS Secret.
+    list: gateways.networking.istio.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, SELECTOR: '={{range $k, $v := .spec.selector}}{{$k}}={{$v}} {{end}}', LISTENERS: '={{range .spec.servers}}{{.port.number}}/{{.port.protocol}} {{end}}', HOSTS: '={{range $i, $s := .spec.servers}}{{if eq $i 0}}{{range .hosts}}{{.}} {{end}}{{end}}{{end}}', TLS-SECRET: '={{range .spec.servers}}{{with .tls}}{{with .credentialName}}{{.}} {{end}}{{end}}{{end}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--all-namespaces", "--namespace istio-ingress --output json"]
+    noauto_ex: true
+    notes: ["HOSTS shows the hosts of the first listener; describe-istio-gateway shows every listener.", "Gateways of the Kubernetes Gateway API are a different kind: see get-gateways."]
+    rel: [describe-istio-gateway, create-istio-gateway, get-ingress-gateway-status, get-gateways]
+
+  describe-istio-gateway:
+    p: Show one Istio Gateway in full - every listener, host and TLS setting.
+    a: [*name]
+    fmt: text
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      kn get gateways.networking.istio.io ${name} -o yaml
+    ex: ["--name demo-gateway"]
+    noauto_ex: true
+    notes: ["The output is the object as stored in the cluster (YAML). A Gateway holds no secret values, only the NAME of the TLS Secret."]
+    rel: [get-istio-gateways, check-gateway-listeners, get-ingress-gateway-status]
+
+  delete-istio-gateway:
+    p: Delete an Istio Gateway (the gateway pods keep running but stop serving its hosts).
+    a: [*name]
+    op: destroy
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      destroy "Delete Istio Gateway ${name}" delete gateways.networking.istio.io ${name}
+    ex: ["--name shop-gateway --dry-run", "--name shop-gateway --yes"]
+    noauto_ex: true
+    downtime: "The hosts of this Gateway stop answering immediately."
+    notes: ["VirtualServices that refer to the Gateway are not deleted; check-gateway-routes will report them as pointing to a missing gateway.", "A Gateway installed by install-gateway-config belongs to a Helm release: remove it with uninstall-gateway-config instead."]
+    rel: [get-istio-gateways, create-istio-gateway, check-gateway-routes]
+
+  get-virtual-services:
+    p: List VirtualServices with hosts, gateways, destinations (with weights) and timeouts.
+    list: virtualservices.networking.istio.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, HOSTS: '.spec.hosts[]', GATEWAYS: '={{if .spec.gateways}}{{range $i, $e := .spec.gateways}}{{if $i}},{{end}}{{$e}}{{end}}{{else}}mesh{{end}}', DESTINATIONS: '={{range .spec.http}}{{range .route}}{{.destination.host}}{{with .destination.subset}}/{{.}}{{end}}{{with .weight}}({{.}}%){{end}} {{end}}{{end}}', TIMEOUT: '={{range .spec.http}}{{with .timeout}}{{.}} {{end}}{{end}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    rel: [describe-virtual-service, create-virtual-service, check-gateway-routes, check-route-conflicts]
+
+  describe-virtual-service:
+    p: Show one VirtualService in full - matches, rewrites, destinations, weights, timeouts and retries.
+    a: [*vsname]
+    fmt: text
+    b: |
+      kn get virtualservices.networking.istio.io ${name} -o yaml
+    ex: ["--namespace demo --name java-api-server"]
+    noauto_ex: true
+    rel: [get-virtual-services, check-gateway-routes, get-istio-routes]
+
+  delete-virtual-service:
+    p: Delete a VirtualService (requests for its hosts then get HTTP 404 at the gateway).
+    a: [*vsname]
+    op: destroy
+    b: |
+      destroy "Delete VirtualService ${name}" delete virtualservices.networking.istio.io ${name}
+    ex: ["--namespace demo --name shop-route --dry-run", "--namespace demo --name shop-route --yes"]
+    noauto_ex: true
+    downtime: "The hosts and paths of this route stop working immediately."
+    rel: [get-virtual-services, create-virtual-service]
+
+  create-destination-rule:
+    p: Create or update a DestinationRule - how to talk to a Service (TLS mode) and which versions (subsets) it has.
+    a: [*drname, *drhost, "tls-mode|enum:ISTIO_MUTUAL,DISABLE,SIMPLE,MUTUAL|TLS used when calling the Service (default: decided by the mesh)", "subset*|kv|Version group as NAME=VERSION, matching pods with the label version=VERSION (repeatable)"]
+    op: change
+    b: |
+      if tls-mode == DISABLE
+        warn "tls-mode DISABLE sends plain text to ${host}. In a namespace with STRICT mutual TLS these calls will be refused."
+      end
+      apply @dr
+    ex:
+      - "--namespace demo --name java-api-server --host java-api-server --subset v1=v1 --subset v2=v2 --dry-run"
+      - "--namespace demo --name java-api-server --host java-api-server --tls-mode ISTIO_MUTUAL"
+    noauto_ex: true
+    x: "A VirtualService says WHERE a request goes; a DestinationRule says HOW to deliver it once the destination is chosen: over an encrypted line or not, and which shelves (subsets, for example version v1 and v2) the destination has."
+    notes:
+      - "Subsets select pods by the label 'version'. A subset without matching pods makes requests fail with HTTP 503 (check-gateway-backends)."
+      - "ISTIO_MUTUAL uses the mesh certificates. With automatic mutual TLS (the default) you rarely need to set it."
+      - *own
+      - *again
+    rel: [get-destination-rules, create-canary-route, configure-circuit-breaker, delete-destination-rule, diagnose-mtls]
+
+  get-destination-rules:
+    p: List DestinationRules with host, TLS mode, subsets and traffic policies.
+    list: destinationrules.networking.istio.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, HOST: .spec.host, TLS-MODE: '={{with .spec.trafficPolicy}}{{with .tls}}{{.mode}}{{end}}{{end}}', SUBSETS: '.spec.subsets[].name', POLICIES: '={{with .spec.trafficPolicy}}{{if .connectionPool}}connection-pool {{end}}{{if .outlierDetection}}outlier-detection {{end}}{{if .loadBalancer}}load-balancer {{end}}{{end}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace demo", "--all-namespaces"]
+    noauto_ex: true
+    rel: [create-destination-rule, delete-destination-rule, get-istio-clusters]
+
+  delete-destination-rule:
+    p: Delete a DestinationRule (routes that use its subsets then fail).
+    a: [*drname]
+    op: destroy
+    b: |
+      destroy "Delete DestinationRule ${name}" delete destinationrules.networking.istio.io ${name}
+    ex: ["--namespace demo --name java-api-server --dry-run", "--namespace demo --name java-api-server --yes"]
+    noauto_ex: true
+    downtime: "VirtualServices that route to a subset of this rule answer HTTP 503 until the rule exists again."
+    rel: [get-destination-rules, create-destination-rule, check-gateway-backends]
+
+  create-service-entry:
+    p: Create or update a ServiceEntry so that the mesh knows a destination outside the cluster.
+    a: [*name, *host, "port=443|port|Port of the outside service", "protocol=HTTPS|enum:HTTP,HTTPS,TCP,TLS|Protocol on that port", "resolution=DNS|enum:DNS,STATIC,NONE|How the address is found"]
+    op: change
+    b: |
+      apply @se
+    ex:
+      - "--namespace demo --name login-microsoft --host login.microsoftonline.com --dry-run"
+      - "--namespace demo --name partner-api --host api.partner.example.com --port 443 --protocol HTTPS"
+    noauto_ex: true
+    x: "A ServiceEntry adds an outside address to the mesh's phone book. With the outbound policy REGISTRY_ONLY, a sidecar only calls numbers in that book."
+    notes: ["Needed when the mesh only allows registered destinations (outboundTrafficPolicy REGISTRY_ONLY), and useful anyway: traffic to the host then appears in metrics by name.", *own, *again]
+    rel: [get-service-entries, check-gateway-backends, create-destination-rule]
+
+  get-service-entries:
+    p: List ServiceEntries with hosts, ports, location and resolution.
+    list: serviceentries.networking.istio.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, HOSTS: '.spec.hosts[]', PORTS: '={{range .spec.ports}}{{.number}}/{{.protocol}} {{end}}', LOCATION: .spec.location, RESOLUTION: .spec.resolution, CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace demo", "--all-namespaces"]
+    noauto_ex: true
+    rel: [create-service-entry, get-istio-clusters]
+
+  create-traffic-split:
+    p: Create or update a route that divides traffic for a host between two Services by weight.
+    a: [*vsname, *host, *gw, "service-a+|host|First Service", "service-b+|host|Second Service", "weight-a=50|int|Percent of requests for the first Service (0-100); the second gets the rest", *port, *force]
+    op: change
+    b: |
+      default gateway = ${CFG.ISTIO_GATEWAY_NAMESPACE}/${CFG.ISTIO_GATEWAY_NAME}
+      set weight-b = 0
+      sh: [ "$OPT_WEIGHT_A" -ge 0 ] && [ "$OPT_WEIGHT_A" -le 100 ] || tk_die 2 "--weight-a must be between 0 and 100."; OPT_WEIGHT_B=$((100 - OPT_WEIGHT_A))
+      ps: if ([int]$global:TkOpt['weight-a'] -lt 0 -or [int]$global:TkOpt['weight-a'] -gt 100) { Stop-Tk 2 '--weight-a must be between 0 and 100.' }; $global:TkOpt['weight-b'] = [string](100 - [int]$global:TkOpt['weight-a'])
+      set subset-a = ""
+      set subset-b = ""
+      note "Traffic split for ${name}: ${service-a} ${weight-a}% / ${service-b} ${weight-b}%"
+      apply @vs-split
+    ex:
+      - "--namespace demo --name shop-split --host shop.demo.local --service-a shop-v1 --service-b shop-v2 --weight-a 90 --dry-run"
+      - "--namespace demo --name shop-split --host shop.demo.local --service-a shop-v1 --service-b shop-v2 --weight-a 50"
+    noauto_ex: true
+    x: "A traffic split is a doorman who sends nine of ten visitors to the old counter and one to the new one. The split is by request, so one visitor may see both."
+    notes: ["Weights are percentages of REQUESTS, not of users. For 'the same user always sees the same version' use consistent-hash load balancing in a DestinationRule.", *one, *own, *again]
+    rel: [create-canary-route, create-blue-green-route, get-virtual-services, test-gateway-route]
+
+  configure-request-timeout:
+    p: Set the request timeout of a route (how long the proxy waits for the backend before answering 504).
+    a: [*vsname, "request-timeout+|duration|New timeout, for example 10s", "route-index=0|int|Which http route of the VirtualService (0 is the first)"]
+    op: change
+    b: |
+      render-to ${TMP}/patch.json @patch-timeout
+      mutate "Set the timeout of route ${route-index} of VirtualService ${name} to ${request-timeout}" patch virtualservices.networking.istio.io ${name} --type=json --patch-file=${TMP}/patch.json
+    ex: ["--namespace demo --name java-api-server --request-timeout 10s --dry-run", "--namespace demo --name java-api-server --request-timeout 10s"]
+    noauto_ex: true
+    x: "The timeout is how long the doorman waits at a counter before telling the visitor 'nobody answered'. Too short and slow answers are cut off (504); too long and visitors queue up."
+    notes: ["A request that exceeds the timeout is answered with HTTP 504 and the response flag UT in the access log.", "With retries, the timeout covers ALL tries together; set --per-try-timeout in configure-retries to bound each try.", "A VirtualService installed by Helm is reset by the next 'helm upgrade': put lasting settings into the values file."]
+    rel: [configure-retries, describe-virtual-service, diagnose-504, get-virtual-services]
+
+  configure-retries:
+    p: Set the retry policy of a route (how often and when the proxy tries a failed request again).
+    a: [*vsname, "retry-attempts=2|int|Number of retries (0 switches retries off)", "per-try-timeout=2s|duration|Time limit of each try", "retry-on=connect-failure,refused-stream,unavailable,reset|str|Conditions that trigger a retry (Envoy retry-on values)", "route-index=0|int|Which http route of the VirtualService (0 is the first)"]
+    op: change
+    b: |
+      render-to ${TMP}/patch.json @patch-retries
+      mutate "Set retries of route ${route-index} of VirtualService ${name}: ${retry-attempts} attempts, ${per-try-timeout} each" patch virtualservices.networking.istio.io ${name} --type=json --patch-file=${TMP}/patch.json
+    ex: ["--namespace demo --name java-api-server --retry-attempts 3 --per-try-timeout 2s --dry-run", "--namespace demo --name java-api-server --retry-attempts 0"]
+    noauto_ex: true
+    notes: ["Retry only what is safe to repeat. The default conditions are connection problems, where the backend never saw the request; adding 5xx also repeats requests the backend may have half-finished.", "Retries multiply load on a struggling backend. Combine them with a circuit breaker (configure-circuit-breaker).", "A VirtualService installed by Helm is reset by the next 'helm upgrade': put lasting settings into the values file."]
+    rel: [configure-request-timeout, configure-circuit-breaker, describe-virtual-service]
+
+  check-gateway-listeners:
+    p: Check that the ingress gateway can serve its Gateways - pods ready, ports exposed, TLS Secrets present.
+    fmt: text,json,yaml,csv,markdown,html
+    nskey: ISTIO_GATEWAY_NAMESPACE
+    b: |
+      report "Gateway listener check"
+      field "Namespace" "${NS}"
+      check "Gateway pods exist and are ready" empty "" 15 "Gateway pods are missing or not ready." "verify-istio-gateway get-ingress-gateway-logs" tpl @not-ready-pods pods --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      check "At least one gateway pod exists" nonempty "" 6 "No pod matches the gateway selector of the profile." "install-istio-gateway" kn get pods --selector=${CFG.ISTIO_GATEWAY_SELECTOR} -o name
+      check "Gateway resources exist in the namespace" nonempty "" 6 "No Istio Gateway here: the pods accept no host." "install-gateway-config create-istio-gateway" kn get gateways.networking.istio.io -o name
+      show "Listeners asked for (gateway: port/protocol hosts)" tpl '{{range .items}}{{$n := .metadata.name}}{{range .spec.servers}}{{$n}}: {{.port.number}}/{{.port.protocol}} {{range .hosts}}{{.}} {{end}}{{"\n"}}{{end}}{{end}}' gateways.networking.istio.io
+      show "Ports of the gateway Service" tpl '{{range .items}}{{range .spec.ports}}{{.port}}->{{.targetPort}} {{end}}{{end}}' services --selector=${CFG.ISTIO_GATEWAY_SELECTOR}
+      let? creds = tpl '{{range .items}}{{range .spec.servers}}{{with .tls}}{{with .credentialName}}{{.}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' gateways.networking.istio.io
+      each creds
+        check "TLS Secret ${_} exists" ok "" 6 "A Gateway names this TLS Secret but it does not exist in the gateway namespace: that HTTPS listener is not created." "create-gateway-tls-secret get-secrets" kn get secret ${_} -o name
+        check "TLS Secret ${_} is of type kubernetes.io/tls" eq kubernetes.io/tls 8 "The Secret exists but has the wrong type; it must hold tls.crt and tls.key." "create-gateway-tls-secret" tpl '{{.type}}' secret ${_}
+      end
+      wcheck "No warning events in the gateway namespace" empty "" 20 "There are warning events." "get-namespace-events" tpl @warn-events events
+      endreport
+    ex: ["", "--namespace istio-ingress --output json"]
+    noauto_ex: true
+    notes: ["This check reads configuration. It does not prove that a request gets through: use test-gateway-route for that.", "With istioctl, get-istio-listeners --pod GATEWAY-POD shows the listeners the gateway really has."]
+    rel: [get-ingress-gateway-status, check-gateway-routes, check-gateway-backends, test-gateway-route, get-istio-listeners]
+
+  check-gateway-routes:
+    p: Check that every VirtualService points to a gateway that exists and that serves the route's hosts.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Gateway route check"
+      check "VirtualServices exist" nonempty "" 6 "No VirtualService found: the gateway has nothing to route (every request gets HTTP 404)." "install-istio-routing create-virtual-service" k get virtualservices.networking.istio.io --all-namespaces -o name
+      check "Every route's gateway exists and serves the route's hosts" empty "" 8 "Routes that cannot work. A host must be listed in the Gateway AND in the VirtualService, and the gateway reference must be NAMESPACE/NAME (or NAME for the same namespace)." "get-istio-gateways get-virtual-services describe-virtual-service" fn tk_route_gateway_problems
+      wcheck "No host is claimed by more than one VirtualService" empty "" 20 "Several VirtualServices claim the same host. On a gateway Istio merges them, and overlapping matches apply in an unpredictable order; inside the mesh only one of them is used." "check-route-conflicts" fn tk_route_conflicts
+      endreport
+    traits: [kube, ns, allns]
+    ex: ["--all-namespaces", "--namespace demo"]
+    noauto_ex: true
+    x: "A route only works when the door (Gateway) and the directory entry (VirtualService) name the same host. This check compares the two lists."
+    rel: [check-gateway-listeners, check-gateway-backends, check-route-conflicts, diagnose-404, analyze-istio]
+
+  check-gateway-backends:
+    p: Check that every route destination is a Service that exists and has ready endpoints.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Gateway backend check"
+      check "Every route destination exists and has ready endpoints" empty "" 15 "Destinations that cannot answer. A missing Service gives HTTP 503 (flag NC or UH); a Service without ready endpoints gives 503 (flag UH)." "get-service-endpoints get-deployment-status diagnose-503" fn tk_route_backend_problems
+      endreport
+    traits: [kube, ns, allns]
+    ex: ["--all-namespaces", "--namespace demo"]
+    noauto_ex: true
+    notes: ["Destinations outside the cluster are listed but not tested.", "Subsets are not checked here; a subset without matching pods also gives HTTP 503 (get-destination-rules, get-istio-endpoints)."]
+    rel: [check-gateway-routes, get-service-endpoints, diagnose-503, get-istio-endpoints]
+
+  check-route-conflicts:
+    p: Find competing routing configuration - hosts claimed by several VirtualServices, or served by both routing APIs.
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      report "Route conflict check"
+      wcheck "No host is claimed by more than one VirtualService" empty "" 17 "Competing VirtualServices. Merge them into one per host, or make their matches non-overlapping." "get-virtual-services describe-virtual-service" fn tk_route_conflicts
+      let? hr = k get httproutes.gateway.networking.k8s.io --all-namespaces -o name
+      let? vs = k get virtualservices.networking.istio.io --all-namespaces -o name
+      if hr and vs
+        warned "Only one routing API is in use" 17 "Both Istio VirtualServices and Gateway API HTTPRoutes exist. That is fine for DIFFERENT hosts; the same host must be served by one API only." "get-virtual-services get-http-routes"
+        show "Hosts of VirtualServices" ctpl '{{range .items}}{{range .spec.hosts}}{{.}} {{end}}{{end}}' virtualservices.networking.istio.io --all-namespaces
+        show "Hostnames of HTTPRoutes" ctpl '{{range .items}}{{range .spec.hostnames}}{{.}} {{end}}{{end}}' httproutes.gateway.networking.k8s.io --all-namespaces
+      else
+        infoline "Only one routing API is in use (or no routes exist yet)."
+      end
+      endreport
+    ex: [""]
+    noauto_ex: true
+    rel: [check-gateway-routes, get-virtual-services, get-http-routes, analyze-istio]
+
+  test-gateway-route:
+    p: Send one HTTPS request through the ingress gateway for a host and path, and report the answer.
+    a:
+      - "host+|host|Host name to request, for example app.demo.local"
+      - "path=/|path-abs|Path to request"
+      - "address|str|Address of the gateway (default: its load balancer address; use 127.0.0.1 with port-forward-ingress-gateway)"
+      - "port=443|port|HTTPS port at that address (8443 with port-forward-ingress-gateway)"
+      - cacert
+      - "expect-status|int|Fail unless the HTTP status is exactly this"
+      - "max-time=10|posint|Seconds to wait for an answer"
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    traits: [kube, nons]
+    b: |
+      if !address
+        let? address = fn tk_gateway_address
+      end
+      if !address
+        fail 6 "The gateway Service has no load balancer address. Start port-forward-ingress-gateway in another terminal and pass: --address 127.0.0.1 --port 8443"
+      end
+      report "Gateway route test"
+      field "Request" "https://${host}:${port}${path}"
+      field "Sent to" "${address}:${port}"
+      check "The gateway answers with a valid certificate for ${host}" ok "" 12 "No trusted HTTPS answer. curl exit 60: the certificate is not trusted (pass the demo CA with --cacert). Exit 35: no HTTPS listener for this host (TLS Secret missing?). Exit 7: nothing listens at that address and port." "check-gateway-listeners validate-tls-endpoint diagnose-certificate" x curl --silent --show-error --output ${DEVNULL} --max-time ${max-time} --resolve ${host}:${port}:${address} ?cacert:--cacert ?cacert:${cacert} --write-out 'HTTP %{http_code} in %{time_total}s' https://${host}:${port}${path}
+      let? code = x curl --silent --output ${DEVNULL} --max-time ${max-time} --resolve ${host}:${port}:${address} ?cacert:--cacert ?cacert:${cacert} --write-out '%{http_code}' https://${host}:${port}${path}
+      if code
+        check "A route exists for this host and path (status is not 404)" ne 404 6 "HTTP 404 from the gateway: no VirtualService matches this host and path." "check-gateway-routes diagnose-404" x curl --silent --output ${DEVNULL} --max-time ${max-time} --resolve ${host}:${port}:${address} ?cacert:--cacert ?cacert:${cacert} --write-out '%{http_code}' https://${host}:${port}${path}
+        check "The backend answered (status is not 503)" ne 503 15 "HTTP 503: the route exists but no healthy backend answered." "check-gateway-backends diagnose-503" x curl --silent --output ${DEVNULL} --max-time ${max-time} --resolve ${host}:${port}:${address} ?cacert:--cacert ?cacert:${cacert} --write-out '%{http_code}' https://${host}:${port}${path}
+        if expect-status
+          check "The status is ${expect-status}" eq ${expect-status} 15 "The answer has another status than expected." "get-ingress-gateway-logs" x curl --silent --output ${DEVNULL} --max-time ${max-time} --resolve ${host}:${port}:${address} ?cacert:--cacert ?cacert:${cacert} --write-out '%{http_code}' https://${host}:${port}${path}
+        end
+      end
+      endreport
+    ex:
+      - "--host app.demo.local --address 127.0.0.1 --port 8443 --cacert ./certificates/ca.crt"
+      - "--host api.demo.local --path /api/hello --cacert ./certificates/ca.crt --expect-status 200"
+    noauto_ex: true
+    deps: [curl]
+    notes:
+      - "The request is sent from THIS computer. --resolve makes curl use the given address for the host name, so no hosts-file entry is needed for the test."
+      - "Certificate checking is always on. For the demonstration CA pass --cacert; there is no option to switch checking off."
+      - "A 302 or 401 is a success for routing: it means the application (or the login) answered."
+    rel: [check-gateway-routes, check-gateway-backends, port-forward-ingress-gateway, get-ingress-gateway-logs, diagnose-404, diagnose-503]
+
+  configure-demo-hosts:
+    p: Show the hosts-file lines that make the demonstration host names point to the ingress gateway (nothing is changed).
+    a: ["address|str|Address the names should point to (default: the gateway's load balancer address, else 127.0.0.1)"]
+    op: read
+    fmt: text
+    traits: [kube, nons]
+    b: |
+      if !address
+        let? address = fn tk_gateway_address
+      end
+      if !address
+        set address = 127.0.0.1
+        note "The gateway has no load balancer address; using 127.0.0.1. Run port-forward-ingress-gateway and use port 8443 in the browser."
+      end
+      say "# Kubernetes Platform Toolkit demonstration hosts"
+      say "${address} ${CFG.HOME_HOST} ${CFG.APPLICATION_HOST} ${CFG.API_HOST} ${CFG.ADMIN_HOST} ${CFG.KEYCLOAK_HOST} ${CFG.GRAFANA_HOST} ${CFG.KIALI_HOST}"
+      note ""
+      note "Add the two lines above to your hosts file yourself (administrator rights needed):"
+      note "  Linux and macOS : /etc/hosts"
+      note "  Windows         : C:\\Windows\\System32\\drivers\\etc\\hosts   (edit with Notepad started as administrator)"
+      note "This script does not edit the file: the toolkit never changes your operating system."
+    ex: ["", "--address 127.0.0.1"]
+    noauto_ex: true
+    x: "The hosts file is your computer's private phone book. A line in it makes a made-up name such as app.demo.local point to an address of your choice, without any DNS server."
+    notes: ["Remove the lines again when you are done (cleanup-demo-hosts shows them).", "On a real cluster use real DNS records instead."]
+    rel: [port-forward-ingress-gateway, test-gateway-route, get-ingress-gateway-status]
+
+  create-gateway-api-route:
+    p: "Optional Kubernetes Gateway API: create or update an HTTPRoute that sends a host (and path) to a Service."
+    a: [*name, *host, *svc, *port, "path-prefix=/|path-abs|Path prefix to match", "gateway-name=@CFG:ISTIO_GATEWAY_NAME|k8sname|Gateway API Gateway to attach to", "gateway-namespace=@CFG:ISTIO_GATEWAY_NAMESPACE|label|Namespace of that Gateway", *force]
+    op: change
+    b: |
+      if !ok k get customresourcedefinition httproutes.gateway.networking.k8s.io -o name
+        fail 6 "The Kubernetes Gateway API CRDs are not installed (install-gateway-api-crds)."
+      end
+      if !force
+        each host
+          let? hit = grep '^${_}=' ctpl '{{range .items}}{{$n := .metadata.name}}{{$ns := .metadata.namespace}}{{range .spec.hosts}}{{.}}={{$ns}}/{{$n}}{{"\n"}}{{end}}{{end}}' virtualservices.networking.istio.io --all-namespaces
+          if hit
+            fail 17 "Host ${_} is already served by an Istio VirtualService (${hit}). Use one routing API per host, or pass --force."
+          end
+        end
+      end
+      apply @httproute
+    ex:
+      - "--namespace demo --name shop --host shop.demo.local --service shop --port 8080 --dry-run"
+      - "--namespace demo --name shop --host shop.demo.local --service shop --port 8080 --path-prefix /api"
+    noauto_ex: true
+    x: "The Gateway API is the newer, vendor-neutral way to describe the same thing as an Istio VirtualService. Istio understands both; pick one per host."
+    notes: ["Needs a Gateway API Gateway (install-gateway-config --api gateway-api) that allows routes from this namespace.", *own, *again]
+    rel: [get-http-routes, get-gateways, install-gateway-config, check-route-conflicts, create-virtual-service]
+
+families:
+  - rows:
+      - kind: virtual-service
+        exargs: ""
+        title: "a VirtualService: send requests for a host (and optionally a path) to a Service"
+        pre: ""
+        sim: "A VirtualService is the directory inside the store: 'bakery, aisle 3'. It tells the doorman where requests for a host name and path go."
+        tip: "This is the general form. create-host-route, create-path-route, create-https-route and create-http-route are the same thing with fewer choices."
+      - kind: host-route
+        exargs: ""
+        title: "a host-based route: everything for one host name goes to one Service"
+        pre: "set path-prefix = \"\""
+        sim: "Host-based routing gives every shop its own street address. Each application gets its own name, cookies and sign-in redirect; nothing is shared by accident."
+        tip: "Host-based routing is the main model of this toolkit because it keeps OIDC sign-in simple: one host, one redirect URI, one cookie scope."
+      - kind: path-route
+        exargs: " --path-prefix /api"
+        title: "a path-based route: one path prefix of a shared host goes to a Service"
+        pre: "require path-prefix"
+        sim: "Path-based routing is one street address with several doors inside: /app, /api, /admin. Cheaper on names and certificates, but every shop must know which door it sits behind."
+        tip: "The application must either know its prefix (Spring Boot: server.servlet.context-path, Keycloak: http-relative-path) or the prefix must be removed with --rewrite /. Cookies and the OIDC redirect URI then include the path, and all applications on the host share one cookie scope."
+      - kind: https-route
+        exargs: ""
+        title: "a public HTTPS route: a host on the shared gateway, TLS ending at the gateway"
+        pre: |
+          let? tlsgw = ctpl '{{range .items}}{{range .spec.servers}}{{if eq .port.protocol "HTTPS"}}{{range .hosts}}{{.}} {{end}}{{end}}{{end}}{{end}}' gateways.networking.istio.io --all-namespaces
+          if !tlsgw
+            warn "No Istio Gateway in the cluster has an HTTPS listener yet. Create one with install-gateway-config or create-istio-gateway --credential-name."
+          end
+        sim: "The visitor talks to the front door over a sealed line (HTTPS). The door opens the seal, checks the address and passes the request inside, where the mesh protects it again with mutual TLS."
+        tip: "The Gateway must have an HTTPS listener (port 443 with a TLS Secret) for the host; check-gateway-listeners verifies that. This script warns when no Gateway has any HTTPS listener."
+      - kind: http-route
+        exargs: ""
+        title: "an in-mesh HTTP route: requests between workloads for a Service host (no gateway)"
+        pre: "set gateway = mesh"
+        sim: "This is a rule for staff corridors, not for the front door: it applies when one workload inside the mesh calls another."
+        tip: "The host is the Service name the callers use (for example java-api-server). Only sidecars apply the rule; a caller without a sidecar is not affected."
+    tasks:
+      "create-<<kind>>":
+        p: "Create or update <<title>>."
+        a: [*vsname, *host, *svc, *port, *gw, "path-prefix|path-abs|Only requests whose path starts with this prefix", "rewrite|path-abs|Replace the matched prefix with this before calling the Service (for example /)", *timeout, *retries, *pertry, *force]
+        op: change
+        b: |
+          default gateway = ${CFG.ISTIO_GATEWAY_NAMESPACE}/${CFG.ISTIO_GATEWAY_NAME}
+          <<pre>>
+          if !force
+            each host
+              let? hit = grep '^${_}=' ctpl '{{range .items}}{{$n := .metadata.name}}{{$ns := .metadata.namespace}}{{range .spec.hostnames}}{{.}}={{$ns}}/{{$n}}{{"\n"}}{{end}}{{end}}' httproutes.gateway.networking.k8s.io --all-namespaces
+              if hit
+                fail 17 "Host ${_} is already served by a Gateway API HTTPRoute (${hit}). Use one routing API per host, or pass --force."
+              end
+            end
+          end
+          apply @vs
+        ex:
+          - "--namespace demo --name shop --host shop.demo.local --service shop --port 8080<<exargs>> --dry-run"
+          - "--namespace demo --name shop --host shop.demo.local --service shop --port 8080<<exargs>> --request-timeout 10s --retry-attempts 2 --per-try-timeout 3s"
+        noauto_ex: true
+        x: "<<sim>>"
+        notes: ["<<tip>>", *one, *own, *again]
+        rel: [get-virtual-services, check-gateway-routes, test-gateway-route, delete-virtual-service, create-istio-gateway]
+  - rows:
+      - kind: canary-route
+        title: "a canary release: a small share of requests goes to the new version of a Service"
+        a_name: stable
+        b_name: canary
+        wopt: "canary-weight=10|int|Percent of requests for the canary version (0-100)"
+        wsh: "OPT_WEIGHT_B=$OPT_CANARY_WEIGHT"
+        wps: "$global:TkOpt['weight-b'] = [string]$global:TkOpt['canary-weight']"
+        vopt_a: "stable-version+|str|Value of the pod label 'version' of the current version, for example v1"
+        vopt_b: "canary-version+|str|Value of the pod label 'version' of the new version, for example v2"
+        va: "${stable-version}"
+        vb: "${canary-version}"
+        sim: "A canary release lets a few visitors try the new counter while everyone else uses the old one. If the new counter makes mistakes, only a few visitors noticed and you send everyone back."
+        tip: "Raise the weight in steps (10, 25, 50, 100) and watch the error rate between steps (check-istio-metrics, Grafana). --canary-weight 0 sends everything back to the stable version."
+      - kind: blue-green-route
+        title: "a blue-green switch: all requests go to ONE of two complete versions of a Service"
+        a_name: blue
+        b_name: green
+        wopt: "active=blue|enum:blue,green|Which version receives all requests"
+        wsh: "if [ \"$OPT_ACTIVE\" = green ]; then OPT_WEIGHT_B=100; else OPT_WEIGHT_B=0; fi"
+        wps: "if ($global:TkOpt['active'] -eq 'green') { $global:TkOpt['weight-b'] = '100' } else { $global:TkOpt['weight-b'] = '0' }"
+        vopt_a: "blue-version+|str|Value of the pod label 'version' of the blue version, for example v1"
+        vopt_b: "green-version+|str|Value of the pod label 'version' of the green version, for example v2"
+        va: "${blue-version}"
+        vb: "${green-version}"
+        sim: "Blue-green is two complete counters side by side with one sign that points to exactly one of them. Switching is turning the sign; switching back is turning it again."
+        tip: "Both versions run at full size at the same time, which costs double during the switch. Run the script again with the other --active value to switch or to roll back."
+    tasks:
+      "create-<<kind>>":
+        p: "Create or update <<title>>."
+        a: [*vsname, *host, *gw, *svc, *port, "<<vopt_a>>", "<<vopt_b>>", "<<wopt>>", *force]
+        op: change
+        b: |
+          default gateway = ${CFG.ISTIO_GATEWAY_NAMESPACE}/${CFG.ISTIO_GATEWAY_NAME}
+          set service-a = ${service}
+          set service-b = ${service}
+          set subset-a = <<a_name>>
+          set subset-b = <<b_name>>
+          set version-a = <<va>>
+          set version-b = <<vb>>
+          set weight-a = 0
+          set weight-b = 0
+          sh: <<wsh>>
+          ps: <<wps>>
+          sh: [ "$OPT_WEIGHT_B" -ge 0 ] && [ "$OPT_WEIGHT_B" -le 100 ] || tk_die 2 "The weight must be between 0 and 100."; OPT_WEIGHT_A=$((100 - OPT_WEIGHT_B))
+          ps: if ([int]$global:TkOpt['weight-b'] -lt 0 -or [int]$global:TkOpt['weight-b'] -gt 100) { Stop-Tk 2 'The weight must be between 0 and 100.' }; $global:TkOpt['weight-a'] = [string](100 - [int]$global:TkOpt['weight-b'])
+          note "Route ${name}: <<a_name>> (version ${version-a}) ${weight-a}% / <<b_name>> (version ${version-b}) ${weight-b}%"
+          apply @dr-two-subsets
+          apply @vs-split
+        ex:
+          - "--namespace demo --name java-api-server --host api.demo.local --service java-api-server --<<a_name>>-version v1 --<<b_name>>-version v2 --dry-run"
+          - "--namespace demo --name java-api-server --host api.demo.local --service java-api-server --<<a_name>>-version v1 --<<b_name>>-version v2"
+        noauto_ex: true
+        x: "<<sim>>"
+        notes:
+          - "<<tip>>"
+          - "Both versions must run as pods of the SAME Service, told apart by the label 'version' (helm/java-application sets it with podLabels.version). The script writes a DestinationRule with the two subsets and a VirtualService with the weights."
+          - "A subset without ready pods answers HTTP 503: check with get-pods --selector version=VALUE before sending traffic to it."
+          - *one
+          - *again
+        rel: [create-traffic-split, get-virtual-services, get-destination-rules, check-gateway-backends, test-gateway-route]
+  - rows:
+      - kind: connection-pool
+        title: "connection limits for calls to a Service"
+        patch: patch-pool
+        opts: ["max-connections=100|posint|Most TCP connections to the Service at once", "max-pending-requests=100|posint|Most HTTP requests waiting for a connection", "max-requests=1000|posint|Most HTTP/2 requests at once", "max-requests-per-connection=0|int|Close a connection after this many requests (0 = no limit)"]
+        desc: "connection pool of DestinationRule ${name}: ${max-connections} connections, ${max-pending-requests} pending"
+        sim: "A connection pool limit is the number of phone lines to a department. When all lines are busy, further callers get a busy signal at once (HTTP 503, flag UO) instead of waiting forever."
+      - kind: outlier-detection
+        title: "outlier detection: stop sending requests to pods that keep failing"
+        patch: patch-outlier
+        opts: ["consecutive-errors=5|posint|Remove a pod after this many 5xx answers in a row", "interval=10s|duration|How often pods are judged", "ejection-time=30s|duration|How long a removed pod stays out (grows with repeats)", "max-ejection-percent=50|posint|Never remove more than this share of the pods"]
+        desc: "outlier detection of DestinationRule ${name}: eject after ${consecutive-errors} errors for ${ejection-time}"
+        sim: "Outlier detection is a supervisor who notices that one cashier keeps getting orders wrong and sends that cashier on a short break, so customers go to the others."
+      - kind: circuit-breaker
+        title: "a circuit breaker: small connection limits plus removal of failing pods"
+        patch: patch-breaker
+        opts: ["max-connections=10|posint|Most TCP connections to the Service at once", "max-pending-requests=10|posint|Most HTTP requests waiting for a connection", "consecutive-errors=3|posint|Remove a pod after this many 5xx answers in a row", "ejection-time=30s|duration|How long a removed pod stays out"]
+        desc: "circuit breaker of DestinationRule ${name}: ${max-connections} connections, eject after ${consecutive-errors} errors"
+        sim: "A circuit breaker works like the fuse at home: when too much goes wrong it cuts the line for a moment, so that one struggling department does not drag the whole store down with it."
+    tasks:
+      "configure-<<kind>>":
+        p: "Set <<title>> (in the DestinationRule of that Service)."
+        a: [*drname, "host|host|Service the rule applies to (default: the same as --name; only used when the rule does not exist yet)", "<<opts>>"]
+        op: change
+        b: |
+          default host = ${name}
+          set fresh = ""
+          if !ok kn get destinationrules.networking.istio.io ${name} -o name
+            note "DestinationRule ${name} does not exist yet; creating it for host ${host}."
+            apply @dr-min
+            set fresh = true
+          end
+          render-to ${TMP}/patch.json @<<patch>>
+          if dry-run and fresh
+            note "PREVIEW: the policy would then be merged into the new rule. The API server cannot check that step now, because the rule does not exist yet."
+          else
+            mutate "Set <<desc>>" patch destinationrules.networking.istio.io ${name} --type=merge --patch-file=${TMP}/patch.json
+          end
+        ex:
+          - "--namespace demo --name java-api-server --dry-run"
+          - "--namespace demo --name java-api-server"
+        noauto_ex: true
+        x: "<<sim>>"
+        notes:
+          - "The settings apply to every sidecar that CALLS the Service, each on its own: 10 connections per calling pod, not 10 in total."
+          - "Requests refused by the limit get HTTP 503 with the flag UO in the caller's access log; removed pods show as ejected in get-istio-endpoints."
+          - "Other settings of the DestinationRule (subsets, TLS mode) are kept: the change is merged in."
+          - "A DestinationRule installed by Helm is reset by the next 'helm upgrade': put lasting settings into the values file."
+        rel: [get-destination-rules, create-destination-rule, configure-retries, get-istio-clusters, diagnose-503]

@@ -1,0 +1,25 @@
+# OAuth2 Proxy (chart 10.7.4) - sign-in at the gateway (Option B).
+# Client id, client secret and cookie secret come from the Secret
+# "oauth2-proxy-oidc" (keys client-id, client-secret, cookie-secret) written
+# by create-oauth2-proxy-secret. Nothing secret belongs in this file.
+config:
+  existingSecret: oauth2-proxy-oidc
+  configFile: |-
+    provider = "keycloak-oidc"
+    email_domains = [ "*" ]
+    upstreams = [ "static://202" ]
+    reverse_proxy = true
+    skip_provider_button = true
+    set_xauthrequest = true
+    pass_access_token = false
+    cookie_secure = true
+    cookie_httponly = true
+    cookie_samesite = "lax"
+    code_challenge_method = "S256"
+replicaCount: 1
+service:
+  type: ClusterIP
+sessionStorage:
+  type: cookie
+metrics:
+  enabled: true

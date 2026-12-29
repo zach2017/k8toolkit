@@ -1,0 +1,13 @@
+flowchart LR
+  REQ["HTTP request"] --> FC["Security filter chain"]
+  FC --> PUB{"Public path?"}
+  PUB -->|"yes"| CTRL["Controller"]
+  PUB -->|"no"| KIND{"Which application?"}
+  KIND -->|"web client, admin"| LOGIN["oauth2Login: session or redirect to Keycloak"]
+  KIND -->|"API"| RS["oauth2ResourceServer: validate JWT"]
+  KIND -->|"mTLS server"| X["x509: client certificate"]
+  LOGIN --> AUTHZ["Authorization rules"]
+  RS --> AUTHZ
+  X --> AUTHZ
+  AUTHZ -->|"allowed"| CTRL
+  AUTHZ -->|"denied"| DENY["401 or 403"]

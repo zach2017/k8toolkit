@@ -1,0 +1,11 @@
+integration	The cluster answers	PASS	
+integration	This account may do what the toolkit needs	PASS	
+integration	Cluster DNS works	FAIL	exit code 15, see output/test-results/integration/03-check-core-dns.log
+integration	The application chart passes the validation of the API server	PASS	
+integration	java-home is ready	NOT RUN	the part under test was not found (not installed, or another namespace), see output/test-results/integration/05-check-java-readiness.log
+integration	java-api-server is ready	PASS	
+integration	java-web-client is ready	PASS	
+integration	The API answers through its Service	PASS	
+integration	Istio finds no configuration errors	NOT RUN	a required tool is not installed, see output/test-results/integration/09-analyze-istio.log
+integration	Network policies select existing pods	PASS	
+integration	The complete demonstration is in place	FAIL	exit code 15, see output/test-results/integration/11-verify-complete-demo.log

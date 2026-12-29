@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Kubernetes Basics - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="kubernetes-basics">Kubernetes Basics</h1>
+<blockquote>
+<p>The few ideas you need: cluster, node, pod, Deployment, Service,
+namespace - and how to look at each.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Kubernetes runs programs in containers on a group of computers and
+keeps them running. You describe what you want - "three copies of this
+program" - and Kubernetes makes it so, again and again.</p>
+<p>A <strong>pod</strong> is one running copy. A
+<strong>Deployment</strong> keeps the right number of pods alive. A
+<strong>Service</strong> is one stable address for those pods. A
+<strong>namespace</strong> is a room that keeps one team's things apart
+from another's.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>When a computer fails or a program crashes, Kubernetes starts a
+replacement without anyone getting up at night. When more visitors come,
+it can start more copies. That is why most modern platforms are built on
+it.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>You talk to the <strong>API server</strong> - with
+<code>kubectl</code> or with this toolkit. The API server stores what
+you asked for. Controllers compare that wish with reality and act: start
+a pod, replace a failed one, update an address list.</p>
+<p>On every <strong>node</strong> (a worker computer) an agent called
+kubelet starts the containers the node was given.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A cluster is like the whole school: many buildings and classrooms run
+as one place.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Kubernetes architecture</strong></p>
+<figure><img src="img/kubernetes-architecture.png" alt="Diagram: Kubernetes architecture"><figcaption>Kubernetes architecture</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> and a kubeconfig file that reaches a
+cluster.</li>
+<li>Permission to read pods, deployments and services in at least one
+namespace.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Nothing to install for this guide: it only reads.</li>
+<li>See who and where you are: <code>get-cluster-info</code>.</li>
+<li>Walk from big to small: <code>get-nodes</code>,
+<code>list-namespaces</code>, <code>get-deployments</code>,
+<code>get-pods</code>.</li>
+<li>Look closely at one pod: <code>describe-pod</code>, then
+<code>get-pod-logs</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Show the addresses of the control plane and core services</td>
+<td><code>./scripts/02-cluster/get-cluster-info.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-info.bat</code></td>
+</tr>
+<tr class="even">
+<td>List nodes with status, roles, version, address, CPU and memory</td>
+<td><code>./scripts/05-nodes/get-nodes.sh</code></td>
+<td><code>scripts\05-nodes\get-nodes.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List namespaces with status, Istio injection label, Pod Security
+level and age</td>
+<td><code>./scripts/04-namespaces/list-namespaces.sh</code></td>
+<td><code>scripts\04-namespaces\list-namespaces.bat</code></td>
+</tr>
+<tr class="even">
+<td>List Deployments with ready replicas, age and images</td>
+<td><code>./scripts/06-deployments/get-deployments.sh --namespace demo</code></td>
+<td><code>scripts\06-deployments\get-deployments.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List pods with readiness, status, restarts, node and age</td>
+<td><code>./scripts/07-pods/get-pods.sh --namespace demo</code></td>
+<td><code>scripts\07-pods\get-pods.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List Services with type, addresses, ports and pod selector</td>
+<td><code>./scripts/10-services/get-services.sh --namespace demo</code></td>
+<td><code>scripts\10-services\get-services.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Print the full kubectl description of one pod, including recent
+events</td>
+<td><code>./scripts/07-pods/describe-pod.sh --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></td>
+<td><code>scripts\07-pods\describe-pod.bat --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></td>
+</tr>
+<tr class="even">
+<td>Print the logs of one pod</td>
+<td><code>./scripts/08-logs/get-pod-logs.sh --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></td>
+<td><code>scripts\08-logs\get-pod-logs.bat --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></td>
+</tr>
+<tr class="odd">
+<td>List recent events from every namespace, oldest first</td>
+<td><code>./scripts/02-cluster/get-cluster-events.sh --type Warning</code></td>
+<td><code>scripts\02-cluster\get-cluster-events.bat --type Warning</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="get-cluster-info"><code>get-cluster-info</code></h3>
+<p>Show the addresses of the control plane and core services.</p>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof. This script reads the current cluster parts and
+shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl cluster-info</code></li>
+</ul></li>
+</ul>
+<h3 id="get-nodes"><code>get-nodes</code></h3>
+<p>List nodes with status, roles, version, address, CPU and memory.</p>
+<p>A node is like one work area of the store with its own counters and
+power outlets; employees (pods) are placed on it. This script reads the
+current nodes and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get nodes [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/05-nodes/get-nodes.sh --output json</code></li>
+</ul>
+<h3 id="list-namespaces"><code>list-namespaces</code></h3>
+<p>List namespaces with status, Istio injection label, Pod Security
+level and age.</p>
+<p>A namespace is like one department of the store (bakery, dairy): the
+same building, but its own shelves and its own staff list. This script
+lists the namespaces that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespaces [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/04-namespaces/list-namespaces.sh --output json</code></li>
+</ul>
+<h3 id="get-deployments"><code>get-deployments</code></h3>
+<p>List Deployments with ready replicas, age and images.</p>
+<p>A Deployment is like the staffing plan for one counter: it says how
+many employees should be working and which uniform (image) they wear.
+This script reads the current deployments and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/06-deployments/get-deployments.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-pods"><code>get-pods</code></h3>
+<p>List pods with readiness, status, restarts, node and age.</p>
+<p>A pod is like one employee at a workstation: the place where the work
+actually happens. This script reads the current pods and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] [--field-selector=&lt;field-selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/07-pods/get-pods.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-services"><code>get-services</code></h3>
+<p>List Services with type, addresses, ports and pod selector.</p>
+<p>A Service is like the phone number of a department: you call one
+number and whoever is on duty answers. This script reads the current
+services and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get services [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/10-services/get-services.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="describe-pod"><code>describe-pod</code></h3>
+<p>Print the full kubectl description of one pod, including recent
+events.</p>
+<p>A pod is like one employee at a workstation: the place where the work
+actually happens. This script prints the full details of one pod,
+including recent events, so you can read its whole story.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl describe pod &lt;pod&gt;</code></li>
+</ul></li>
+</ul>
+<h3 id="get-pod-logs"><code>get-pod-logs</code></h3>
+<p>Print the logs of one pod.</p>
+<p>Logs are the notebook an employee keeps during the shift: every line
+says what happened and when. This script reads the current logs and
+shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl logs &lt;pod&gt; [--since --tail --previous --timestamps -c &lt;container&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/08-logs/get-pod-logs.sh --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q --since 30m --tail 500 --timestamps</code></li>
+</ul>
+<h3 id="get-cluster-events"><code>get-cluster-events</code></h3>
+<p>List recent events from every namespace, oldest first.</p>
+<p>Events are the announcements over the store loudspeaker: short
+notices about what just happened. This script reads the current events
+and shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get events --sort-by=.lastTimestamp [--field-selector=type=&lt;type&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-events.sh --output json</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-cluster-info</code></td>
+<td>The URL of the Kubernetes control plane and of core add-ons such as
+CoreDNS.</td>
+</tr>
+<tr class="even">
+<td><code>get-nodes</code></td>
+<td>A table with one row per item. Columns: NAME, STATUS, ROLES,
+VERSION, INTERNAL-IP, CPU, MEMORY, AGE. With --output json, yaml, csv,
+markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="odd">
+<td><code>list-namespaces</code></td>
+<td>A table with one row per item. Columns: NAME, STATUS,
+ISTIO-INJECTION, ISTIO-REVISION, POD-SECURITY, AGE. With --output json,
+yaml, csv, markdown or html the same rows are printed in that
+format.</td>
+</tr>
+<tr class="even">
+<td><code>get-deployments</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, READY,
+UP-TO-DATE, AVAILABLE, AGE, IMAGES. With --output json, yaml, csv,
+markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="odd">
+<td><code>get-pods</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, READY,
+STATUS, RESTARTS, NODE, IP, AGE. With --output json, yaml, csv, markdown
+or html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>get-services</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, TYPE,
+CLUSTER-IP, EXTERNAL-IP, PORTS, AGE, SELECTOR. With --output json, yaml,
+csv, markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="odd">
+<td><code>describe-pod</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-pod-logs</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-cluster-events</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, LAST-SEEN, TYPE,
+REASON, OBJECT, COUNT, MESSAGE. With --output json, yaml, csv, markdown
+or html the same rows are printed in that format.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/02-cluster/get-cluster-health.sh</code> - Check the
+health endpoints of the API server, the nodes and the core add-ons.</li>
+<li><code>./scripts/02-cluster/get-control-plane-status.sh</code> - Show
+what can be seen of the control plane and say clearly when the platform
+manages it.</li>
+<li><code>./scripts/07-pods/get-unhealthy-pods.sh --namespace demo</code>
+- List pods that are not healthy (not Running or Succeeded, or Running
+but not Ready).</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Thinking a pod is permanent.</td>
+<td>Pods come and go. Use the Deployment to change things and the
+Service to reach them.</td>
+</tr>
+<tr class="even">
+<td>Reading "Running" as "working".</td>
+<td>Look at READY too. A running pod that is not ready gets no
+traffic.</td>
+</tr>
+<tr class="odd">
+<td>Forgetting the namespace.</td>
+<td>Most objects live in a namespace. Add <code>--namespace</code>, or
+set it in the profile.</td>
+</tr>
+<tr class="even">
+<td>Deleting a pod to "fix" it.</td>
+<td>Find the cause first with <code>diagnose-pod</code>. The replacement
+will fail the same way.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A pod restarts again and again.</td>
+<td><code>diagnose-crashloop</code></td>
+</tr>
+<tr class="even">
+<td>A pod stays Pending.</td>
+<td><code>diagnose-pending-pod</code></td>
+</tr>
+<tr class="odd">
+<td>An image cannot be pulled.</td>
+<td><code>diagnose-image-pull</code></td>
+</tr>
+<tr class="even">
+<td>A Service does not answer.</td>
+<td><code>diagnose-service</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Reading a cluster needs permissions too: ask for read-only access if
+that is all you need.</li>
+<li>Logs and descriptions can hold private data. The toolkit masks known
+secrets, but treat output as internal.</li>
+<li>Never use a cluster administrator account for daily work.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>This guide creates nothing, so there is nothing to clean up.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/components/">https://kubernetes.io/docs/concepts/overview/components/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-cluster/">https://kubernetes.io/docs/tasks/debug/debug-cluster/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/using-api/health-checks/">https://kubernetes.io/docs/reference/using-api/health-checks/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/architecture/nodes/">https://kubernetes.io/docs/concepts/architecture/nodes/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/">https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/">https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/policy/resource-quotas/">https://kubernetes.io/docs/concepts/policy/resource-quotas/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/pod-security-admission/">https://kubernetes.io/docs/concepts/security/pod-security-admission/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">https://kubernetes.io/docs/concepts/workloads/controllers/deployment/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="03-Tool-Installation.html">Tool Installation</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

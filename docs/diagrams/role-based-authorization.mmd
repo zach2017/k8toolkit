@@ -1,0 +1,15 @@
+flowchart LR
+  V["viewer"] --> RP["read products"]
+  U["user"] --> RP
+  U --> RI["read inventory"]
+  D["developer"] --> RP
+  D --> RI
+  D --> WP["create and update products"]
+  AD["admin"] --> RP
+  AD --> RI
+  AD --> WP
+  AD --> DP["delete products"]
+  AD --> ST["admin status"]
+  SR["service-reader"] --> RP
+  SW["service-writer"] --> RP
+  SW --> WP

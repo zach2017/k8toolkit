@@ -1,0 +1,626 @@
+category: 23-mtls
+title: Mutual TLS (Istio-managed and Java-managed)
+concept: mtls
+doc: docs/18-mTLS-Explained.md
+about: |
+  Mutual TLS (mTLS) means BOTH ends of a connection prove who they are with a
+  certificate, and the connection is encrypted. This toolkit shows it twice:
+
+    Istio-managed mTLS   The sidecars do it. Every workload gets a short-lived
+                         certificate with its identity (SPIFFE), issued and
+                         renewed by istiod. Applications notice nothing.
+    Java-managed mTLS    The applications do it themselves with their own
+                         certificate authority, key stores and trust stores
+                         (java-mtls-server and java-mtls-client).
+
+  Who is responsible for what:
+    HTTPS                     encrypts application traffic
+    TLS                       sets up the encrypted connection
+    mTLS                      authenticates BOTH ends of the connection
+    Istio mTLS                authenticates mesh workloads (service accounts)
+    Java mTLS                 authenticates the peers of an application's own TLS
+    OAuth 2.0                 delegates access
+    OpenID Connect            authenticates users
+    JWT                       carries signed claims
+    Keycloak                  provides identity and access management
+    AuthorizationPolicy       controls which network requests are permitted
+    Spring Security           enforces authentication and authorization in the app
+
+  An HTTP 200 never proves mutual TLS: in PERMISSIVE mode plain-text calls
+  succeed too. The scripts therefore collect evidence at four levels:
+  configuration, controlled connection tests (one that must work and one that
+  must fail), the proxies' own certificates, and telemetry.
+
+  Application-managed TLS INSIDE the mesh is encrypted twice. The sidecar then
+  sees only bytes: no HTTP metrics, no path-based routing and no JWT or path
+  rules for that port. Use it when the application itself must know the peer.
+docs:
+  - https://istio.io/latest/docs/concepts/security/#mutual-tls-authentication
+  - https://istio.io/latest/docs/reference/config/security/peer_authentication/
+  - https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
+  - https://docs.spring.io/spring-boot/reference/features/ssl.html
+
+x-args:
+  pod: &pod "pod+|k8sname|Pod name"
+  certfile: &certfile "cert-file+|file|Certificate file (PEM)"
+  cafile: &cafile "ca-file+|file|CA certificate file (PEM)"
+  outdir: &outdir "output-dir=./certificates|path|Folder for the key and certificate files"
+  cadir: &cadir "ca-dir=./certificates|dir|Folder that holds ca.crt and ca.key (see create-demo-ca)"
+  days: &days "days=365|posint|Validity in days"
+  pwfile: &pwfile "password-file|file|File that holds the store password (first line); without it you are asked at a hidden prompt"
+  maxtime: &maxtime "max-time=10|posint|Seconds to wait for an answer"
+  n:
+    key: &key "The private key file is written with owner-only permissions. Never commit it, never send it, never put it into a ConfigMap. The project's .gitignore excludes the certificates folder."
+    demo: &demo "These are DEMONSTRATION certificates from a private CA. Browsers and other computers do not trust them until you import ca.crt. Use cert-manager or your company CA for anything real."
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+
+tpl:
+  pa-ns: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      mtls:
+        mode: %{mode}
+  pa-workload: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: %{app}
+      mtls:
+        mode: %{mode}
+      portLevelMtls: #?port-mode
+        %{k|q}: {mode: %{v}} #*port-mode
+  dr-mtls: |
+    apiVersion: networking.istio.io/v1
+    kind: DestinationRule
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      host: %{host|q}
+      trafficPolicy:
+        tls:
+          mode: ISTIO_MUTUAL
+  no-sidecar-pods: '{{range $p := .items}}{{if eq .status.phase "Running"}}{{$has := false}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}'
+  pod-ready: '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}'
+
+tasks:
+  get-mtls-status:
+    p: Show the mutual TLS situation of a namespace - the mode in force, exceptions, sidecar coverage and client-side TLS settings.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Mutual TLS status"
+      field "Namespace" "${NS}"
+      show "Mode in force for the namespace" fn tk_mtls_effective ${NS}
+      wcheck "The namespace enforces mutual TLS (STRICT)" match '^STRICT' 20 "The namespace also accepts plain text (PERMISSIVE) or has mutual TLS switched off. Plain-text callers are then not refused." "enable-mtls-strict verify-mtls" fn tk_mtls_effective ${NS}
+      show "Workload and port exceptions" tpl '{{range .items}}{{if .spec.selector}}{{.metadata.name}}: workload={{range $k, $v := .spec.selector.matchLabels}}{{$v}}{{end}} mode={{with .spec.mtls}}{{.mode}}{{end}} ports={{range $p, $m := .spec.portLevelMtls}}{{$p}}:{{$m.mode}} {{end}}{{"\n"}}{{end}}{{end}}' peerauthentications.security.istio.io
+      wcheck "Every running pod has a sidecar" empty "" 20 "Pods without a sidecar cannot use mesh mutual TLS: STRICT workloads refuse them, and they accept plain text themselves." "check-sidecar-injection restart-injected-deployment" tpl @no-sidecar-pods pods
+      wcheck "No DestinationRule switches TLS off" empty "" 20 "These DestinationRules make callers send plain text (tls.mode DISABLE). STRICT destinations refuse such calls (HTTP 503)." "get-destination-rule-tls" tpl '{{range .items}}{{$n := .metadata.name}}{{with .spec.trafficPolicy}}{{with .tls}}{{if eq .mode "DISABLE"}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' destinationrules.networking.istio.io
+      endreport
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    x: "This is the report card for 'do both sides show their badge here?'. It shows the rule that is in force, the exceptions, and who has no badge at all."
+    notes: ["Configuration only. verify-mtls adds controlled connection tests, certificates and telemetry.", "Order of precedence: a workload-level PeerAuthentication beats the namespace-level one, which beats the mesh-wide one in istio-system. Without any of them Istio is PERMISSIVE."]
+    rel: [verify-mtls, get-peer-authentication, enable-mtls-strict, get-destination-rule-tls, generate-mtls-report]
+
+  get-peer-authentication:
+    p: List PeerAuthentication policies with workload selector, mode and port-level exceptions.
+    list: peerauthentications.security.istio.io
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, WORKLOAD: '={{with .spec.selector}}{{range $k, $v := .matchLabels}}{{$v}} {{end}}{{else}}(all){{end}}', MODE: '={{with .spec.mtls}}{{.mode}}{{end}}', PORT-EXCEPTIONS: '={{range $p, $m := .spec.portLevelMtls}}{{$p}}:{{$m.mode}} {{end}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace demo", "--all-namespaces"]
+    noauto_ex: true
+    notes: ["A policy without a workload selector in the Istio root namespace (istio-system) applies to the whole mesh."]
+    rel: [get-mtls-status, enable-namespace-mtls, enable-workload-mtls, get-destination-rule-tls]
+
+  get-destination-rule-tls:
+    p: List the client-side TLS settings of DestinationRules (how callers are told to connect to a host).
+    list: destinationrules.networking.istio.io
+    where: '.spec.trafficPolicy'
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, HOST: .spec.host, TLS-MODE: '={{with .spec.trafficPolicy.tls}}{{.mode}}{{else}}(automatic){{end}}', CREATED: .metadata.creationTimestamp}
+    ex: ["--namespace demo", "--all-namespaces"]
+    noauto_ex: true
+    x: "PeerAuthentication is the rule of the RECEIVER ('I only accept calls with a badge'). The DestinationRule TLS mode is the rule of the CALLER ('show my badge when I call this number'). Both sides must agree."
+    notes: ["ISTIO_MUTUAL: use the mesh certificate. DISABLE: plain text. SIMPLE or MUTUAL: the caller starts its own TLS with certificates you provide.", "With automatic mutual TLS (the Istio default) callers pick mutual TLS by themselves whenever the destination has a sidecar; a DestinationRule is only needed to force or forbid it."]
+    rel: [get-peer-authentication, configure-istio-mutual-tls, get-destination-rules, diagnose-mtls]
+
+  get-workload-identity:
+    p: List the pods of a namespace with their service account and the mesh identity (SPIFFE ID) that follows from it.
+    a: ["trust-domain=cluster.local|host|Trust domain of the mesh"]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "POD,SERVICE-ACCOUNT,MESH-IDENTITY,SIDECAR" tpl '{{range .items}}{{.metadata.name}}{{"\t"}}{{or .spec.serviceAccountName "default"}}{{"\t"}}spiffe://${trust-domain}/ns/{{.metadata.namespace}}/sa/{{or .spec.serviceAccountName "default"}}{{"\t"}}{{$has := false}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{if $has}}yes{{else}}no{{end}}{{"\n"}}{{end}}' pods
+    ex: ["--namespace demo", "--namespace demo --output json"]
+    noauto_ex: true
+    x: "A workload's identity in the mesh is its service account, written as a web-style name: spiffe://cluster.local/ns/demo/sa/java-api-server. It is the name on the badge; authorization rules use exactly this name."
+    notes: ["The identity is only REAL for pods with a sidecar (column SIDECAR): the sidecar holds the certificate that proves it. get-spiffe-identity reads the name from the certificate itself.", "Pods that share a service account share an identity. Give each application its own service account (the toolkit's chart does)."]
+    rel: [get-spiffe-identity, get-proxy-certificates, allow-service-account, get-service-accounts]
+
+  get-spiffe-identity:
+    p: Read the mesh identity (SPIFFE ID) of one pod from the certificate its sidecar actually holds.
+    a: [*pod]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Workload identity"
+      field "Pod" "${pod}"
+      show "Service account" tpl '{{or .spec.serviceAccountName "default"}}' pod ${pod}
+      check "The sidecar holds a workload certificate" nonempty "" 15 "No certificate was returned. The pod has no sidecar, or the sidecar has not received its certificate from istiod yet." "verify-sidecars get-istio-proxy-status" grep '^workload' fn tk_proxy_certs ${NS} ${pod}
+      show "Identity in the certificate (SPIFFE ID)" first 1 grep '^workload' fn tk_proxy_certs ${NS} ${pod}
+      endreport
+    ex: ["--namespace demo --pod java-api-server-7c9d8b6f5-abcde"]
+    noauto_ex: true
+    deps: [jq]
+    notes: ["The certificate is asked from the proxy itself (pilot-agent request GET certs inside the istio-proxy container). Only public parts are read; the private key never leaves the proxy.", "Needs the permission to exec into the pod."]
+    rel: [get-workload-identity, get-proxy-certificates, get-istio-certificates]
+
+  get-proxy-certificates:
+    p: List the certificates of one pod's sidecar with identity, validity and days left.
+    a: [*pod]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "KIND,IDENTITY,VALID-FROM,EXPIRES,DAYS-LEFT" fn tk_proxy_certs ${NS} ${pod}
+    ex: ["--namespace demo --pod java-api-server-7c9d8b6f5-abcde", "--namespace demo --pod java-api-server-7c9d8b6f5-abcde --output json"]
+    noauto_ex: true
+    deps: [jq]
+    x: "A mesh certificate is a day pass, not a passport: by default it is valid for 24 hours and the sidecar fetches a new one long before it runs out. That is certificate rotation, and it needs no restart."
+    notes: ["KIND workload is the pod's own badge; root is the mesh's certificate authority that every badge is checked against.", "DAYS-LEFT 0 on the workload line is normal: the certificate lives for 24 hours.", "If the workload certificate is close to expiry and not renewed, the sidecar has lost contact with istiod (get-istio-proxy-status)."]
+    rel: [get-spiffe-identity, get-istio-certificates, get-certificate-expiration, verify-mtls]
+
+  get-certificate-expiration:
+    p: List the TLS Secrets of a namespace with the expiry date and days left of their certificates.
+    a: ["warn-days=30|posint|Mark certificates with fewer days left than this"]
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "SECRET,DAYS-LEFT,VALID-UNTIL,SUBJECT,NAMES" fn tk_tls_secret_rows ${NS}
+      let? soon = fn tk_tls_secret_rows ${NS}
+      each soon
+        sh: d="$(printf '%s' "$_i" | cut -f2)"; case "$d" in ''|*[!0-9-]*) ;; *) if [ "$d" -lt "$OPT_WARN_DAYS" ]; then tk_warn "Secret $(printf '%s' "$_i" | cut -f1): ${d} day(s) left (limit ${OPT_WARN_DAYS})."; fi ;; esac
+        ps: $f = $i -split "`t"; if ($f.Count -gt 1 -and $f[1] -match '^-?\d+$' -and [int]$f[1] -lt [int]$global:TkOpt['warn-days']) { Invoke-TkWarn @("Secret $($f[0]): $($f[1]) day(s) left (limit $($global:TkOpt['warn-days'])).") }
+      end
+    ex: ["--namespace istio-ingress", "--namespace demo --warn-days 60 --output json"]
+    noauto_ex: true
+    deps: [openssl]
+    notes: ["Only the public certificate (tls.crt) is read. The private key (tls.key) is never requested.", "Mesh workload certificates are not Kubernetes Secrets; see get-proxy-certificates for those."]
+    rel: [verify-certificate-expiration, check-certificate-expiration, get-proxy-certificates, rotate-certificate]
+
+  create-demo-ca:
+    p: Create a private certificate authority (CA) for the demonstration - one key and one self-signed CA certificate.
+    a: [*outdir, "common-name=Kubernetes Platform Toolkit Demo CA|str|Name written into the CA certificate", "days=3650|posint|Validity in days", force]
+    op: change
+    nokubectl: true
+    traits: [change]
+    b: |
+      cert-ca ${output-dir} "${common-name}" ${days}
+    ex: ["--dry-run", "", "--output-dir ./certificates/java-mtls --common-name 'Java mTLS Demo CA'"]
+    noauto_ex: true
+    deps: [openssl]
+    x: "A certificate authority is the office that stamps ID cards. Anyone who trusts the office's stamp (ca.crt) trusts every card it stamped. Whoever holds the stamp itself (ca.key) can make cards for anybody - so the stamp stays locked away."
+    notes:
+      - "Writes ca.key (PRIVATE) and ca.crt (public) into the output folder. An existing CA is never replaced unless --force is given: a new CA makes all certificates of the old one untrusted."
+      - *key
+      - *demo
+    rel: [create-server-certificate, create-client-certificate, create-java-truststore, validate-certificate-chain, create-gateway-tls-secret]
+
+  create-kubernetes-tls-secret:
+    p: Create or update a Kubernetes TLS Secret from certificate and key files (optionally with the CA certificate as ca.crt).
+    a: ["name+|k8sname|Name of the Secret", *certfile, "key-file+|file|Private key file (PEM)", "ca-file|file|CA certificate to store as ca.crt (needed by servers that check client certificates)"]
+    op: change
+    b: |
+      let? days = fn tk_cert_days_left ${cert-file}
+      if !days
+        fail 12 "No readable certificate in ${cert-file} (PEM expected)."
+      end
+      ensure "TLS Secret ${name}" secret generic ${name} --type=kubernetes.io/tls --from-file=tls.crt=${cert-file} --from-file=tls.key=${key-file} [--from-file=ca.crt=${ca-file}]
+      if !dry-run
+        note "Secret ${name} holds a certificate with ${days} day(s) left."
+      end
+    ex:
+      - "--namespace demo --name java-mtls-server-tls --cert-file ./certificates/java-mtls/server-fullchain.crt --key-file ./certificates/java-mtls/server.key --ca-file ./certificates/java-mtls/ca.crt --dry-run"
+      - "--namespace istio-ingress --name demo-tls --cert-file ./certificates/gateway-fullchain.crt --key-file ./certificates/gateway.key"
+    noauto_ex: true
+    deps: [openssl]
+    notes:
+      - "The key is read from the file by kubectl; it never appears on a command line or in the output."
+      - "A Secret is only base64-encoded, not encrypted: everyone who may read Secrets in the namespace can read the key. Limit that with RBAC."
+      - "For the Istio gateway the Secret must be in the namespace of the gateway pods; use the full chain (certificate plus CA) as tls.crt."
+      - *own
+    rel: [create-server-certificate, configure-java-mtls, create-gateway-tls-secret, get-certificate-expiration, create-tls-secret]
+
+  validate-certificate-chain:
+    p: Check that a certificate was issued by a given CA and is inside its validity period.
+    a: [*certfile, *cafile]
+    op: read
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Certificate chain validation"
+      field "Certificate" "${cert-file}"
+      field "CA" "${ca-file}"
+      check "The certificate chains up to the CA and is currently valid" ok "" 12 "Verification failed. 'unable to get local issuer certificate': signed by another CA. 'certificate has expired' or 'not yet valid': outside its validity period." "verify-certificate-expiration create-server-certificate" fn tk_cert_verify ${ca-file} ${cert-file}
+      evidence "Certificate" fn tk_cert_info ${cert-file}
+      evidence "CA certificate" fn tk_cert_info ${ca-file}
+      endreport
+    ex: ["--cert-file ./certificates/server.crt --ca-file ./certificates/ca.crt"]
+    noauto_ex: true
+    deps: [openssl]
+    x: "Checking the chain is checking the stamp on an ID card: was it really made by the office we trust, and is the card still in date?"
+    rel: [verify-certificate-san, verify-certificate-expiration, check-certificate-chain, create-demo-ca]
+
+  verify-certificate-san:
+    p: Check that a certificate is valid for the given names (subject alternative names).
+    a: [*certfile, "dns-name+*|str|Name (or IP address) the certificate must cover (repeatable)"]
+    op: read
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Certificate name check"
+      field "Certificate" "${cert-file}"
+      each dns-name
+        check "The certificate covers ${_}" ok "" 12 "The name is not among the certificate's subject alternative names. Clients that connect with this name refuse the certificate (hostname mismatch)." "create-server-certificate" fn tk_cert_has_san ${cert-file} ${_}
+      end
+      endreport
+    ex: ["--cert-file ./certificates/server.crt --dns-name java-mtls-server --dns-name java-mtls-server.demo.svc.cluster.local"]
+    noauto_ex: true
+    deps: [openssl]
+    x: "The names in a certificate are the addresses printed on an ID card. A client that dials java-mtls-server.demo.svc.cluster.local only accepts a card that lists exactly that address; the common name (CN) alone no longer counts."
+    notes: ["Wildcards are not expanded here: '*.demo.local' in the certificate is matched only by asking for '*.demo.local'.", "Inside the cluster, clients usually use the short Service name or the full name SERVICE.NAMESPACE.svc.cluster.local: list both in server certificates."]
+    rel: [validate-certificate-chain, verify-certificate-expiration, create-server-certificate]
+
+  verify-certificate-expiration:
+    p: Check that a certificate does not expire within a given number of days.
+    a: [*certfile, "min-days=30|int|Fail when fewer days than this are left"]
+    op: read
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      lreport "Certificate expiry check"
+      field "Certificate" "${cert-file}"
+      check "At least ${min-days} day(s) are left" ge ${min-days} 12 "The certificate expires too soon (or has expired: a negative number). Issue a new one and roll it out before clients start to refuse it." "create-server-certificate rotate-certificate" fn tk_cert_days_left ${cert-file}
+      evidence "Certificate" fn tk_cert_info ${cert-file}
+      endreport
+    ex: ["--cert-file ./certificates/server.crt", "--cert-file ./certificates/server.crt --min-days 90"]
+    noauto_ex: true
+    deps: [openssl]
+    rel: [validate-certificate-chain, get-certificate-expiration, check-certificate-expiration]
+
+  enable-namespace-mtls:
+    p: Set the mutual TLS mode of a namespace with a PeerAuthentication (STRICT, PERMISSIVE or DISABLE).
+    a: ["mode=@CFG:MTLS_MODE|enum:STRICT,PERMISSIVE,DISABLE|Mode to set", "name=default|k8sname|Name of the PeerAuthentication", "force!|Set STRICT although some pods have no sidecar"]
+    op: change
+    b: |
+      guard-namespace ${NS}
+      if mode == STRICT
+        let? bare = tpl @no-sidecar-pods pods
+        if bare
+          if !force
+            fail 17 "These running pods have no sidecar and would be cut off from every STRICT workload (and Services they call would refuse them): ${bare}. Inject them first (restart-injected-deployment), or pass --force."
+          end
+          warn "Pods without a sidecar will be refused by workloads in ${NS}: ${bare}"
+        end
+      end
+      if mode == DISABLE
+        warn "DISABLE switches mesh encryption and workload identity OFF for namespace ${NS}."
+      end
+      apply @pa-ns
+      if !dry-run
+        note "Mode ${mode} is set for namespace ${NS}. Verify: verify-mtls --namespace ${NS}"
+      end
+    ex: ["--namespace demo --mode PERMISSIVE --dry-run", "--namespace demo --mode STRICT"]
+    noauto_ex: true
+    x: "PERMISSIVE is a door that accepts visitors with and without a badge - useful while everyone is still getting their badge. STRICT is the same door once the badge is compulsory."
+    notes:
+      - "Safe order (staged): PERMISSIVE, inject every workload, check that no plain-text traffic is left (verify-mtls), then STRICT."
+      - "STRICT is refused while running pods without a sidecar exist, unless --force is given."
+      - "The setting applies to INCOMING connections of the namespace's workloads. Health probes keep working: Istio rewrites them."
+      - *own
+    rel: [enable-mtls-permissive, enable-mtls-strict, enable-workload-mtls, get-mtls-status, verify-mtls]
+
+  enable-workload-mtls:
+    p: Set the mutual TLS mode of one workload, optionally with a different mode for single ports.
+    a: ["app+|k8sname|Workload, by its label app.kubernetes.io/name", "mode=STRICT|enum:STRICT,PERMISSIVE,DISABLE|Mode for the workload", "port-mode*|kv|Exception for one port as PORT=MODE, for example 8081=PERMISSIVE (repeatable)", "name|k8sname|Name of the PeerAuthentication (default: the workload name)"]
+    op: change
+    b: |
+      default name = ${app}
+      each port-mode
+        if _v != STRICT and _v != PERMISSIVE and _v != DISABLE
+          fail 2 "--port-mode ${_}: the mode must be STRICT, PERMISSIVE or DISABLE."
+        end
+      end
+      apply @pa-workload
+      if !dry-run
+        note "Workload ${app}: mode ${mode}. A workload-level policy overrides the namespace-level one."
+      end
+    ex:
+      - "--namespace demo --app java-api-server --mode STRICT --dry-run"
+      - "--namespace demo --app java-mtls-server --mode STRICT --port-mode 8443=DISABLE"
+    noauto_ex: true
+    notes:
+      - "Every exception is a hole in the fence: keep them few, name them clearly and write down why each exists."
+      - "Typical exceptions: a port where the application does its OWN TLS (java-mtls-server 8443), and Keycloak's HTTP port for istiod's key download (allow-keycloak-jwks)."
+      - *own
+    rel: [enable-namespace-mtls, get-peer-authentication, allow-keycloak-jwks, verify-mtls]
+
+  configure-istio-mutual-tls:
+    p: Tell callers to always use mesh mutual TLS for a host with a DestinationRule (tls.mode ISTIO_MUTUAL).
+    a: ["host+|str|Destination host, for example java-api-server or *.demo.svc.cluster.local", "name|k8sname|Name of the DestinationRule (default: mtls-HOST for plain names)"]
+    op: change
+    b: |
+      if !name
+        sh: case "$OPT_HOST" in *[!a-z0-9.-]*) tk_die 2 "Give --name: a rule name cannot be derived from the host '${OPT_HOST}'." ;; esac; OPT_NAME="mtls-${OPT_HOST%%.*}"
+        ps: if ($global:TkOpt['host'] -cnotmatch '^[a-z0-9.-]+$') { Stop-Tk 2 "Give --name: a rule name cannot be derived from the host '$($global:TkOpt['host'])'." }; $global:TkOpt['name'] = 'mtls-' + (([string]$global:TkOpt['host']) -split '\.')[0]
+      end
+      apply @dr-mtls
+    ex:
+      - "--namespace demo --host java-api-server --dry-run"
+      - "--namespace demo --host '*.demo.svc.cluster.local' --name mtls-demo-namespace"
+    noauto_ex: true
+    notes:
+      - "Usually NOT needed: with automatic mutual TLS, sidecars already use mutual TLS for every destination that has a sidecar. Set it to make the intent explicit, or when automatic mutual TLS is switched off in the mesh."
+      - "A DestinationRule replaces the caller's settings for the host. If another rule for the same host exists (subsets, connection pool), add the TLS mode THERE instead: two rules for one host compete."
+      - *own
+    rel: [get-destination-rule-tls, enable-mtls-strict, create-destination-rule, diagnose-mtls]
+
+  configure-java-mtls:
+    p: Store the Java mTLS demonstration certificates as Kubernetes Secrets for java-mtls-server and java-mtls-client.
+    a: ["cert-dir=./certificates/java-mtls|dir|Folder with ca.crt, server.key, server-fullchain.crt, client.key and client-fullchain.crt"]
+    op: change
+    nskey: DEMO_NAMESPACE
+    b: |
+      if !ok fn tk_path_exists ${cert-dir}/server.key
+        fail 6 "No server key in ${cert-dir}. Create the files first: create-demo-ca, create-server-certificate --name server, create-client-certificate --name client (all with --output-dir ${cert-dir})."
+      end
+      if !ok fn tk_path_exists ${cert-dir}/client.key
+        fail 6 "No client key in ${cert-dir}. Run create-client-certificate --name client --output-dir ${cert-dir} --ca-dir ${cert-dir}."
+      end
+      ensure "Secret java-mtls-server-tls" secret generic java-mtls-server-tls --type=kubernetes.io/tls --from-file=tls.crt=${cert-dir}/server-fullchain.crt --from-file=tls.key=${cert-dir}/server.key --from-file=ca.crt=${cert-dir}/ca.crt
+      ensure "Secret java-mtls-client-tls" secret generic java-mtls-client-tls --type=kubernetes.io/tls --from-file=tls.crt=${cert-dir}/client-fullchain.crt --from-file=tls.key=${cert-dir}/client.key --from-file=ca.crt=${cert-dir}/ca.crt
+      if !dry-run
+        note "Next: deploy-java-mtls-server and deploy-java-mtls-client. The applications read the PEM files through Spring Boot SSL bundles (see docs/25-Java-mTLS.md)."
+        note "After replacing certificates, restart both deployments: Spring Boot reads them at start."
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo --cert-dir ./certificates/java-mtls"]
+    noauto_ex: true
+    x: "Java mTLS is two guards who check each other's ID cards themselves instead of leaving it to the hallway security. Each guard needs his own card (certificate and key) and a copy of the office stamp (the CA certificate) to check the other's card."
+    notes:
+      - "Server Secret: its certificate (with the server names as SANs), its key, and the CA it accepts CLIENT certificates from. Client Secret: its certificate, its key, and the CA it trusts the SERVER with."
+      - "The Java applications use PEM files directly. PKCS12 stores (create-java-keystore, create-java-truststore) are the alternative for applications that expect them."
+      - "Inside the mesh give port 8443 of java-mtls-server a port-level exception (enable-workload-mtls --port-mode 8443=DISABLE): otherwise the traffic is encrypted twice and the sidecar still cannot read it."
+      - *key
+    rel: [create-demo-ca, create-server-certificate, create-client-certificate, deploy-java-mtls-server, deploy-java-mtls-client, test-invalid-certificate]
+
+  test-mtls-success:
+    p: "Positive test: a caller INSIDE the mesh reaches a Service (the connection that must work)."
+    a: ["service+|k8sname|Service to call", "target-namespace|label|Namespace of the Service (default: the namespace of the test pod)", "port=8080|port|Service port", "path=/|path-abs|Path to request", "from-pod=tk-mesh-test|k8sname|Test pod WITH a sidecar (deploy-mesh-test-pod)", *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      default target-namespace = ${NS}
+      set url = http://${service}.${target-namespace}.svc.${DOMAIN}:${port}${path}
+      report "Mutual TLS positive test"
+      field "From" "pod ${from-pod} in namespace ${NS} (inside the mesh)"
+      field "Request" "GET ${url}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-mesh-test-pod." "deploy-mesh-test-pod" tpl @pod-ready pod ${from-pod}
+      check "The test pod has a sidecar (a mesh identity)" nonempty "" 8 "The test pod has no istio-proxy container, so this would not be a mesh call." "deploy-mesh-test-pod check-sidecar-injection" tpl '{{range .spec.containers}}{{if eq .name "istio-proxy"}}yes{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}yes{{end}}{{end}}' pod ${from-pod}
+      check "The Service answers the mesh caller (any HTTP status)" match '^[1-5][0-9][0-9]$' 15 "No HTTP answer for a caller inside the mesh. With STRICT mutual TLS this points to a caller without a valid certificate, a DestinationRule that disables TLS, or a Service without endpoints." "diagnose-mtls get-destination-rule-tls get-service-endpoints" fn tk_pod_http ${NS} ${from-pod} GET ${url} "" ${max-time}
+      endreport
+    ex: ["--namespace demo --service java-api-server --path /api/hello"]
+    noauto_ex: true
+    notes: ["A status such as 401 or 403 still counts: the CONNECTION worked, which is what this test is about. Authorization is tested by test-authorization-policy.", "This test alone proves little: in PERMISSIVE mode it passes without any encryption. Its partner test-mtls-rejection provides the proof."]
+    rel: [test-mtls-rejection, verify-mtls, deploy-mesh-test-pod, test-authorization-policy]
+
+  test-mtls-rejection:
+    p: "Negative test: a plain-text caller OUTSIDE the mesh must be refused by a STRICT workload."
+    a: ["service+|k8sname|Service to call", "target-namespace|label|Namespace of the Service (default: the namespace of the test pod)", "port=8080|port|Service port", "path=/|path-abs|Path to request", "from-pod=tk-nonmesh-test|k8sname|Test pod WITHOUT a sidecar (deploy-nonmesh-test-pod)", *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      default target-namespace = ${NS}
+      set url = http://${service}.${target-namespace}.svc.${DOMAIN}:${port}${path}
+      report "Mutual TLS negative test"
+      field "From" "pod ${from-pod} in namespace ${NS} (outside the mesh, plain text)"
+      field "Request" "GET ${url}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-nonmesh-test-pod." "deploy-nonmesh-test-pod" tpl @pod-ready pod ${from-pod}
+      check "The test pod has NO sidecar" empty "" 8 "The test pod has an istio-proxy container: it is a mesh caller and cannot play the outsider." "deploy-nonmesh-test-pod" tpl '{{range .spec.containers}}{{if eq .name "istio-proxy"}}yes{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}yes{{end}}{{end}}' pod ${from-pod}
+      check "The plain-text call gets NO HTTP answer (connection refused or reset)" eq 000 15 "The Service ANSWERED a plain-text caller. The workload is not STRICT (PERMISSIVE or DISABLE), has a port-level exception, or has no sidecar." "get-mtls-status enable-mtls-strict get-peer-authentication verify-sidecars" fn tk_pod_http ${NS} ${from-pod} GET ${url} "" ${max-time}
+      endreport
+    ex: ["--namespace demo --service java-api-server --path /api/hello"]
+    noauto_ex: true
+    x: "To prove that a lock works you must try the door WITHOUT a key. This test sends a visitor with no badge; the test passes when the visitor is turned away."
+    notes: ["'No HTTP answer' is what a refused TLS handshake looks like to a plain HTTP client: the connection is reset before any HTTP is spoken.", "Run it together with test-mtls-success: one must work and the other must fail. Only both together are evidence."]
+    rel: [test-mtls-success, verify-mtls, deploy-nonmesh-test-pod, get-mtls-status]
+
+  verify-mtls:
+    p: Verify mutual TLS in a namespace with evidence from configuration, controlled tests and (when available) telemetry.
+    a: ["service|k8sname|Service to use for the controlled connection tests (default: tests are skipped)", "port=8080|port|Port of that Service", "path=/|path-abs|Path to request in the tests", *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Mutual TLS verification"
+      field "Namespace" "${NS}"
+      section "1. Configuration"
+      check "The namespace enforces mutual TLS (STRICT)" match '^STRICT' 15 "The mode in force is not STRICT, so plain-text connections are accepted." "enable-mtls-strict get-mtls-status" fn tk_mtls_effective ${NS}
+      check "Every running pod has a sidecar" empty "" 15 "Pods without a sidecar take no part in mesh mutual TLS." "check-sidecar-injection restart-injected-deployment" tpl @no-sidecar-pods pods
+      wcheck "No DestinationRule switches TLS off" empty "" 20 "A DestinationRule makes callers send plain text (tls.mode DISABLE)." "get-destination-rule-tls" tpl '{{range .items}}{{$n := .metadata.name}}{{with .spec.trafficPolicy}}{{with .tls}}{{if eq .mode "DISABLE"}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}' destinationrules.networking.istio.io
+      wcheck "No workload has a non-STRICT exception" empty "" 20 "These workload-level policies weaken the namespace mode. Check that each one is intended." "get-peer-authentication" tpl '{{range .items}}{{if .spec.selector}}{{$n := .metadata.name}}{{with .spec.mtls}}{{if ne .mode "STRICT"}}{{$n}} ({{.mode}}){{"\n"}}{{end}}{{end}}{{range $p, $m := .spec.portLevelMtls}}{{if ne $m.mode "STRICT"}}{{$n}} (port {{$p}}: {{$m.mode}}){{"\n"}}{{end}}{{end}}{{end}}{{end}}' peerauthentications.security.istio.io
+      section "2. Controlled connection tests"
+      if service
+        set url = http://${service}.${NS}.svc.${DOMAIN}:${port}${path}
+        if ok kn get pod tk-mesh-test -o name
+          check "A caller inside the mesh is answered" match '^[1-5][0-9][0-9]$' 15 "No HTTP answer for a mesh caller." "test-mtls-success diagnose-mtls" fn tk_pod_http ${NS} tk-mesh-test GET ${url} "" ${max-time}
+        else
+          skip "A caller inside the mesh is answered" "no test pod tk-mesh-test (deploy-mesh-test-pod)"
+        end
+        if ok kn get pod tk-nonmesh-test -o name
+          check "A plain-text caller outside the mesh is refused" eq 000 15 "A plain-text caller got an HTTP answer: mutual TLS is NOT enforced for this Service." "test-mtls-rejection get-mtls-status" fn tk_pod_http ${NS} tk-nonmesh-test GET ${url} "" ${max-time}
+        else
+          skip "A plain-text caller outside the mesh is refused" "no test pod tk-nonmesh-test (deploy-nonmesh-test-pod)"
+        end
+      else
+        skip "Controlled connection tests" "no --service given"
+      end
+      section "3. Telemetry (requests seen by the sidecars in the last 5 minutes)"
+      if ok fn tk_prom_ready
+        show "Requests per second with mutual TLS" fn tk_prom_value 'sum(rate(istio_requests_total{reporter="destination",destination_workload_namespace="${NS}",connection_security_policy="mutual_tls"}[5m]))'
+        check "No plain-text requests from mesh workloads" empty "" 15 "Sidecars report requests that arrived WITHOUT mutual TLS (source and requests per second)." "get-mtls-status diagnose-mtls" fn tk_prom 'sum by (source_workload, destination_workload) (rate(istio_requests_total{reporter="destination",destination_workload_namespace="${NS}",connection_security_policy="none"}[5m])) > 0'
+      else
+        skip "Telemetry" "Prometheus is not reachable (install-prometheus, or pass a PROMETHEUS_URL in the profile). Missing telemetry is not proof of health."
+      end
+      endreport
+    ex: ["--namespace demo", "--namespace demo --service java-api-server --path /api/hello", "--namespace demo --service java-api-server --output json"]
+    noauto_ex: true
+    optdeps: [jq]
+    x: "One piece of evidence is a hint; several that agree are proof. This script asks the rule book (configuration), sends one visitor with a badge and one without (controlled tests) and reads the doormen's own notes (telemetry)."
+    notes:
+      - "An HTTP 200 alone proves nothing: in PERMISSIVE mode it comes back for plain text too. The refused plain-text caller in part 2 is the decisive test."
+      - "Part 2 needs the test pods (deploy-mesh-test-pod, deploy-nonmesh-test-pod) and --service. Part 3 needs Prometheus with the Istio metrics; on Bash it also needs jq."
+      - "Certificates are a fourth kind of evidence: get-proxy-certificates and get-spiffe-identity show what a sidecar really holds."
+    rel: [get-mtls-status, test-mtls-success, test-mtls-rejection, get-proxy-certificates, generate-mtls-report, diagnose-mtls]
+
+  generate-mtls-report:
+    p: Write a mutual TLS report for a namespace - policies, identities and client-side TLS settings (for reviews and audits).
+    fmt: markdown,html,text,json,yaml,csv
+    b: |
+      report "Mutual TLS report"
+      field "Namespace" "${NS}"
+      field "Generated" "${NOW}"
+      show "Mode in force for the namespace" fn tk_mtls_effective ${NS}
+      stat "Running pods without a sidecar" podsWithoutSidecar count tpl @no-sidecar-pods pods
+      evidence "PeerAuthentications (name, workload, mode, port exceptions)" tpl '{{range .items}}{{.metadata.name}}  workload={{with .spec.selector}}{{range $k, $v := .matchLabels}}{{$v}}{{end}}{{else}}(all){{end}}  mode={{with .spec.mtls}}{{.mode}}{{end}}  ports={{range $p, $m := .spec.portLevelMtls}}{{$p}}:{{$m.mode}} {{end}}{{"\n"}}{{end}}' peerauthentications.security.istio.io
+      evidence "DestinationRules with a TLS mode (name, host, mode)" tpl '{{range .items}}{{$n := .metadata.name}}{{$h := .spec.host}}{{with .spec.trafficPolicy}}{{with .tls}}{{$n}}  {{$h}}  {{.mode}}{{"\n"}}{{end}}{{end}}{{end}}' destinationrules.networking.istio.io
+      evidence "Workload identities (pod, service account, sidecar)" tpl '{{range .items}}{{.metadata.name}}  sa={{or .spec.serviceAccountName "default"}}  sidecar={{$has := false}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{if $has}}yes{{else}}no{{end}}{{"\n"}}{{end}}' pods
+      evidence "Pods without a sidecar" tpl @no-sidecar-pods pods
+      endreport
+    ex: ["--namespace demo --output markdown --output-file ./reports/mtls-demo.md", "--namespace demo --output html --output-file ./reports/mtls-demo.html"]
+    noauto_ex: true
+    notes: ["The report lists configuration and identities. It contains no keys and no certificates.", "For evidence that traffic IS encrypted, attach the result of verify-mtls --service ... --output json."]
+    rel: [verify-mtls, get-mtls-status, generate-authorization-report, generate-security-report]
+
+families:
+  - rows:
+      - {mode: permissive, MODE: PERMISSIVE, what: "accept both mutual TLS and plain text", sim: "PERMISSIVE is the migration setting: the door accepts visitors with and without a badge, so that nothing breaks while workloads are still getting their sidecars.", tip: "Do not stay here. PERMISSIVE gives no protection against plain-text callers; move to STRICT once verify-mtls shows no plain-text traffic."}
+      - {mode: strict, MODE: STRICT, what: "accept ONLY mutual TLS", sim: "STRICT makes the badge compulsory: a caller without a mesh certificate is turned away before a single byte of HTTP is exchanged.", tip: "Refused while running pods without a sidecar exist (they would be cut off), unless --force is given. Prove the result with test-mtls-rejection."}
+    tasks:
+      "enable-mtls-<<mode>>":
+        p: "Set the mutual TLS mode of a namespace to <<MODE>> (<<what>>)."
+        a: ["name=default|k8sname|Name of the PeerAuthentication", "force!|Go on although some running pods have no sidecar"]
+        op: change
+        b: |
+          guard-namespace ${NS}
+          set mode = <<MODE>>
+          if mode == STRICT
+            let? bare = tpl @no-sidecar-pods pods
+            if bare
+              if !force
+                fail 17 "These running pods have no sidecar and would be cut off: ${bare}. Inject them first (restart-injected-deployment), or pass --force."
+              end
+              warn "Pods without a sidecar will be refused by workloads in ${NS}: ${bare}"
+            end
+          end
+          apply @pa-ns
+          if !dry-run
+            note "Namespace ${NS} is now <<MODE>>. Verify: verify-mtls --namespace ${NS}"
+          end
+        ex: ["--namespace demo --dry-run", "--namespace demo"]
+        noauto_ex: true
+        x: "<<sim>>"
+        notes: ["<<tip>>", "Staged roll-out: enable-mtls-permissive, inject and restart workloads, verify-mtls, enable-mtls-strict, test-mtls-rejection.", *own]
+        rel: [enable-namespace-mtls, get-mtls-status, verify-mtls, test-mtls-success, test-mtls-rejection]
+  - rows:
+      - {kind: server, title: "a server certificate (with the DNS names and IP addresses clients will use)", sanargs: ["dns-name*|str|DNS name the server is reached by (repeatable); default: the certificate name", "ip*|str|IP address the server is reached by (repeatable)"], sans: "*dns-name:DNS:${_} *ip:IP:${_}", pre: "default dns-name = ${name}", exa: "--name server --dns-name java-mtls-server --dns-name java-mtls-server.demo.svc.cluster.local", sim: "A server certificate is the ID card a server shows to every caller. The card lists the addresses (names) it is valid for; a caller who dialled another address rejects it."}
+      - {kind: client, title: "a client certificate (the identity a client presents to a server that asks for one)", sanargs: ["expired!|Create a certificate that expired in the past (for rejection tests only)"], sans: "", pre: "", exa: "--name client", sim: "A client certificate is the ID card the CALLER shows. In mutual TLS the server asks for it and accepts only cards stamped by the office it trusts."}
+    tasks:
+      "create-<<kind>>-certificate":
+        p: "Create a private key and <<title>>, signed by the demonstration CA."
+        a: ["name+|name|File name of the key and certificate (NAME.key, NAME.crt)", "common-name|str|Name written into the certificate (default: the same as --name)", "<<sanargs>>", *days, *outdir, *cadir, force]
+        op: change
+        nokubectl: true
+        traits: [change]
+        b: |
+          default common-name = ${name}
+          <<pre>>
+          cert-leaf <<kind>> ${output-dir} ${name} "${common-name}" ${days} ${ca-dir} <<sans>>
+        ex:
+          - "<<exa>> --dry-run"
+          - "<<exa>> --output-dir ./certificates/java-mtls --ca-dir ./certificates/java-mtls"
+        noauto_ex: true
+        deps: [openssl]
+        x: "<<sim>>"
+        notes:
+          - "Writes NAME.key (PRIVATE), NAME.crt and NAME-fullchain.crt (certificate followed by the CA certificate) into the output folder. Existing files are kept unless --force is given."
+          - "Rotation: create a new certificate under the same name with --force, update the Secret (create-kubernetes-tls-secret) and restart the application. Do it before the old one expires (verify-certificate-expiration)."
+          - *key
+          - *demo
+        rel: [create-demo-ca, validate-certificate-chain, verify-certificate-san, create-kubernetes-tls-secret, create-java-keystore]
+  - rows:
+      - {kind: keystore, title: "a PKCS12 key store: a private key with its certificate chain, for a Java application's OWN identity", args: ["cert-file+|file|Certificate file (PEM); use the full chain", "key-file+|file|Private key file (PEM)", "ca-file+|file|CA certificate file (PEM)", "alias=tls|name|Name of the entry inside the store"], call: "p12-keystore ${store-file} ${cert-file} ${key-file} ${ca-file} ${alias} \"${password-file}\"", deps: [openssl], exa: "--cert-file ./certificates/java-mtls/server.crt --key-file ./certificates/java-mtls/server.key --ca-file ./certificates/java-mtls/ca.crt --store-file ./certificates/java-mtls/server.p12", sim: "A key store is the wallet in which a Java application keeps its own ID card AND the secret that proves the card is its own. Losing the wallet means someone else can pretend to be the application.", tip: "Spring Boot: server.ssl.key-store=file:/path/server.p12, server.ssl.key-store-type=PKCS12, and the password from an environment variable fed by a Secret - never in application.yml."}
+      - {kind: truststore, title: "a PKCS12 trust store: the CA certificates a Java application TRUSTS", args: ["ca-file+|file|CA certificate file (PEM) to trust", "alias=demo-ca|name|Name of the entry inside the store"], call: "p12-truststore ${store-file} ${ca-file} ${alias} \"${password-file}\"", deps: [keytool], exa: "--ca-file ./certificates/java-mtls/ca.crt --store-file ./certificates/java-mtls/truststore.p12", sim: "A trust store is the list of stamps a Java application accepts on other people's ID cards. It holds no secrets - only public CA certificates - but if someone can add a stamp to the list, the application trusts cards it should not.", tip: "Spring Boot: server.ssl.trust-store=file:/path/truststore.p12 and server.ssl.client-auth=need make the server demand a client certificate from one of these CAs. Needs keytool from a JDK, because Java only accepts trust entries written in its own way."}
+    tasks:
+      "create-java-<<kind>>":
+        p: "Create <<title>>."
+        a: ["<<args>>", "store-file+|path|Store file to write (.p12)", *pwfile, force]
+        op: change
+        nokubectl: true
+        traits: [change]
+        b: |
+          <<call>>
+        ex:
+          - "<<exa>> --password-file ./secrets/store-password.txt --dry-run"
+          - "<<exa>> --password-file ./secrets/store-password.txt"
+        noauto_ex: true
+        deps: "<<deps>>"
+        x: "<<sim>>"
+        notes:
+          - "<<tip>>"
+          - "The store password is read from --password-file or a hidden prompt, and is handed to the tool through a private file - never on a command line."
+          - "The toolkit's own Java applications read PEM files (Spring Boot SSL bundles) and need no stores; these scripts are for applications that expect PKCS12."
+          - *key
+        rel: [create-server-certificate, create-client-certificate, create-demo-ca, configure-java-mtls]
+  - rows:
+      - {kind: invalid, title: "a client certificate from an UNTRUSTED certificate authority", make: "cert-ca ${TMP}/rogue \"Untrusted Test CA\" 1", leaf: "cert-leaf client ${TMP}/rogue rogue rogue-client 1 ${TMP}/rogue", crt: "${TMP}/rogue/rogue.crt", keyf: "${TMP}/rogue/rogue.key", extra: [], why: "The server must refuse it: the certificate is perfectly formed, but it was stamped by an office the server does not trust."}
+      - {kind: expired, title: "an EXPIRED client certificate from the trusted certificate authority", make: "set expired = true", leaf: "cert-leaf client ${TMP}/old old expired-client 1 ${ca-dir}", crt: "${TMP}/old/old.crt", keyf: "${TMP}/old/old.key", extra: [*cadir], why: "The server must refuse it: the stamp is genuine, but the card is out of date. This needs the demonstration CA key (--ca-dir) to issue the test certificate."}
+    tasks:
+      "test-<<kind>>-certificate":
+        p: "Negative test for Java mTLS: connect to a server with <<title>> and expect to be refused."
+        a:
+          - "server-name=java-mtls-server|host|Name of the server as written in ITS certificate"
+          - "address=127.0.0.1|str|Address to connect to (default: a local port-forward to the server)"
+          - "port=8443|port|Port to connect to"
+          - "path=/|path-abs|Path to request"
+          - "cacert+|file|CA certificate that the SERVER certificate was issued by (PEM)"
+          - "<<extra>>"
+          - "max-time=10|posint|Seconds to wait"
+        op: read
+        nokubectl: true
+        fmt: text,json,yaml,csv,markdown,html
+        b: |
+          set force = true
+          set dry-run = ""
+          <<make>>
+          <<leaf>>
+          lreport "Java mTLS negative test (<<kind>> client certificate)"
+          field "Server" "https://${server-name}:${port}${path} at ${address}"
+          check "The server port is reachable" ok "" 11 "Nothing listens at ${address}:${port}. Start a port-forward first: port-forward-service --namespace demo --service java-mtls-server --local-port ${port} --remote-port 8443" "port-forward-service get-service-endpoints" fn tk_tcp_check ${address} ${port} ${max-time}
+          check "The server REFUSES the <<kind>> client certificate" fail "" 15 "The server ACCEPTED a certificate it must refuse. It does not require client certificates (client-auth is not 'need'), or it trusts too many CAs." "configure-java-mtls validate-certificate-chain" x curl --silent --show-error --output ${DEVNULL} --max-time ${max-time} --resolve ${server-name}:${port}:${address} --cacert ${cacert} --cert <<crt>> --key <<keyf>> https://${server-name}:${port}${path}
+          endreport
+        ex:
+          - "--cacert ./certificates/java-mtls/ca.crt"
+          - "--cacert ./certificates/java-mtls/ca.crt --address 127.0.0.1 --port 8443 --server-name java-mtls-server"
+        noauto_ex: true
+        deps: [curl, openssl]
+        x: "<<why>>"
+        notes:
+          - "The request is sent from THIS computer; start port-forward-service to java-mtls-server first (or pass the address of the server)."
+          - "The test certificate is created in a temporary folder and deleted when the script ends."
+          - "The first check guards against a false pass: a server that cannot be reached at all would also 'refuse' the certificate."
+          - "Run the positive counterpart too: check-https-endpoint cannot send a client certificate, so use the java-mtls-client application (test-java-mtls) to show that the VALID certificate is accepted."
+        rel: [configure-java-mtls, create-client-certificate, port-forward-service, test-mtls-rejection, deploy-java-mtls-server]

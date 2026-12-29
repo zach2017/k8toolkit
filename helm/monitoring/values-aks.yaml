@@ -1,0 +1,9 @@
+# Azure AKS. With the self-installed kube-prometheus-stack nothing changes.
+# With Azure Monitor managed Prometheus, ServiceMonitor/PodMonitor objects of
+# the group monitoring.coreos.com are NOT read: Azure uses its own CRD group
+# (azmonitoring.coreos.com). Keep the toolkit's own Prometheus for the
+# demonstration, or translate the monitors by hand (see docs/27-Prometheus-Queries.md).
+selectorLabels:
+  release: monitoring
+rules:
+  applicationNamespaces: "demo|identity|database"

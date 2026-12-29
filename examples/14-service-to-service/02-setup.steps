@@ -1,0 +1,16 @@
+# example: 14-service-to-service
+# step: 02-setup
+# title: Set up
+# about: Creates what the example "a program signs in (client credentials)" is about.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+create-keycloak-client-secret --client java-service-client {NS:app-namespace}
+build-java-docker-image --name java-service-client --tag 1.0.0
+? load-java-image-kind --name java-service-client --tag 1.0.0
+? push-java-docker-image --name java-service-client --tag 1.0.0
+deploy-java-service-client {NS} --tag 1.0.0
+deploy-curl-test-pod {NS}

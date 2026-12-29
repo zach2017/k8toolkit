@@ -1,0 +1,45 @@
+{{- include "istio-routing.validate" . -}}
+{{- $root := . -}}
+{{- range .Values.routes }}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "istio-routing.labels" $root | nindent 4 }}
+spec:
+  hosts:
+    - {{ .host | quote }}
+  gateways:
+    - {{ default $root.Values.gateway .gateway }}
+  http:
+    {{- range (default (list) .blockPrefixes) }}
+    - name: block-{{ . | trimPrefix "/" | replace "/" "-" }}
+      match:
+        - uri:
+            prefix: {{ . | quote }}
+      directResponse:
+        status: 403
+    {{- end }}
+    - name: default
+      route:
+        - destination:
+            host: {{ .service }}
+            port:
+              number: {{ .port }}
+      timeout: {{ default $root.Values.defaults.timeout .timeout }}
+      retries:
+        {{- toYaml (default $root.Values.defaults.retries .retries) | nindent 8 }}
+{{- end }}
+{{- range .Values.virtualServices }}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "istio-routing.labels" $root | nindent 4 }}
+spec:
+  {{- toYaml .spec | nindent 2 }}
+{{- end }}

@@ -1,0 +1,88 @@
+{{- $root := . -}}
+{{- range .Values.clients }}{{ include "keycloak-realm.validateClient" . }}{{ end -}}
+{{- /* ---- realm settings ---- */ -}}
+{{- $realm := merge (dict "realm" .Values.realm.name "enabled" .Values.realm.enabled "displayName" .Values.realm.displayName) (deepCopy .Values.realm.settings) -}}
+{{- /* ---- partial import: roles, groups, clients, users ---- */ -}}
+{{- $realmRoles := list -}}
+{{- range .Values.roles }}{{ $realmRoles = append $realmRoles (dict "name" .name "description" (default "" .description)) }}{{ end -}}
+{{- $clientRoles := dict -}}
+{{- range $client, $list := .Values.clientRoles -}}
+{{- $items := list -}}
+{{- range $list }}{{ $items = append $items (dict "name" .name "description" (default "" .description)) }}{{ end -}}
+{{- $_ := set $clientRoles $client $items -}}
+{{- end -}}
+{{- $groups := list -}}
+{{- range .Values.groups }}{{ $groups = append $groups (dict "name" .name "realmRoles" (default (list) .roles)) }}{{ end -}}
+{{- $clients := list -}}
+{{- range .Values.clients }}{{ $clients = append $clients (include "keycloak-realm.client" (dict "client" . "claims" $root.Values.claims "withSecret" true "withMappers" true) | fromJson) }}{{ end -}}
+{{- $users := list -}}
+{{- range .Values.users -}}
+{{- $paths := list -}}
+{{- range (default (list) .groups) }}{{ $paths = append $paths (printf "/%s" .) }}{{ end -}}
+{{- $users = append $users (dict "username" .username "enabled" true "emailVerified" true "email" (default "" .email) "firstName" (default "" .firstName) "lastName" (default "" .lastName) "groups" $paths "credentials" (list (dict "type" "password" "temporary" $root.Values.temporaryPasswords "value" (printf "@@USER_PASSWORD:%s@@" .username)))) -}}
+{{- end -}}
+{{- $import := dict "ifResourceExists" "SKIP" "roles" (dict "realm" $realmRoles "client" $clientRoles) "groups" $groups "clients" $clients "users" $users -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "keycloak-realm.fullname" . }}-config
+  labels:
+    {{- include "keycloak-realm.labels" . | nindent 4 }}
+data:
+  configure.sh: |
+{{ .Files.Get "files/configure.sh" | indent 4 }}
+  realm.json: |
+{{ toPrettyJson $realm | indent 4 }}
+  # The @@...@@ markers are replaced inside the Job with values read from
+  # mounted Secrets. No secret is stored in this ConfigMap.
+  import.json: |
+{{ toPrettyJson $import | indent 4 }}
+  roles.list: |
+    {{- range .Values.roles }}
+    {{ .name }}
+    {{- end }}
+  groups.list: |
+    {{- range .Values.groups }}
+    {{ .name }}
+    {{- end }}
+  clients.list: |
+    {{- range .Values.clients }}
+    {{ .clientId }}
+    {{- end }}
+  confidential-clients.list: |
+    {{- range .Values.clients }}
+    {{- if include "keycloak-realm.isConfidential" . }}
+    {{ .clientId }}
+    {{- end }}
+    {{- end }}
+  users.list: |
+    {{- range .Values.users }}
+    {{ .username }}
+    {{- end }}
+  mappers.list: |
+    {{- range $c := .Values.clients }}
+    {{- range (include "keycloak-realm.mappers" (dict "client" $c "claims" $root.Values.claims) | fromJsonArray) }}
+    {{ $c.clientId }} {{ .name }}
+    {{- end }}
+    {{- end }}
+  service-account-roles.list: |
+    {{- range $c := .Values.clients }}
+    {{- with $c.serviceAccountRoles }}
+    {{- range (default (list) .realm) }}
+    {{ $c.clientId }} realm {{ . }}
+    {{- end }}
+    {{- range $owner, $roles := (default (dict) .client) }}
+    {{- range $roles }}
+    {{ $c.clientId }} client:{{ $owner }} {{ . }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+  {{- range $c := .Values.clients }}
+  client__{{ $c.clientId }}.json: |
+{{ include "keycloak-realm.client" (dict "client" $c "claims" $root.Values.claims "withSecret" false "withMappers" false) | indent 4 }}
+  {{- range (include "keycloak-realm.mappers" (dict "client" $c "claims" $root.Values.claims) | fromJsonArray) }}
+  mapper__{{ $c.clientId }}__{{ .name }}.json: |
+{{ toPrettyJson . | indent 4 }}
+  {{- end }}
+  {{- end }}

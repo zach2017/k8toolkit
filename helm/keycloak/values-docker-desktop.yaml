@@ -1,0 +1,9 @@
+# Docker Desktop Kubernetes: one pod, local cache (faster start, less memory).
+replicaCount: 1
+cache:
+  mode: local
+resources:
+  requests: {cpu: 200m, memory: 640Mi}
+  limits: {memory: 1280Mi}
+podAntiAffinity:
+  enabled: false

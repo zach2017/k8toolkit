@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Istio Installation - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="istio-installation">Istio Installation</h1>
+<blockquote>
+<p>Install the service mesh in three checked steps - base, control
+plane, gateway - and add your applications to it.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Istio is a service mesh. It puts a small proxy, the
+<strong>sidecar</strong>, next to every application container. The
+proxies encrypt traffic between pods, apply rules, and count every
+request - without changes to the applications.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Encryption between services, fine-grained rules about who may call
+whom, and traffic numbers for every service are hard to build into each
+application. A mesh gives them to all applications at once.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The installation has three Helm charts: <code>base</code> (the new
+object kinds), <code>istiod</code> (the control plane that hands out
+certificates and rules) and <code>gateway</code> (the entrance for
+traffic from outside).</p>
+<p>A namespace joins the mesh by a label. New pods in it then get a
+sidecar automatically; existing pods get one at their next restart.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Istio is like the hallway security system of a school: it guides
+everyone between rooms and checks badges on the way.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Istio installation</strong></p>
+<figure><img src="img/istio-installation.png" alt="Diagram: Istio installation"><figcaption>Istio installation</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> and <code>helm</code>; cluster administrator
+rights (Istio adds cluster-wide object kinds).</li>
+<li>A cluster version that the pinned Istio version supports
+(<code>check-istio-prerequisites</code>).</li>
+<li>On AKS: check whether Azure already manages Istio.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Look first: <code>detect-istio-installation</code>. If Istio is
+already there, do not install a second one.</li>
+<li>Check the cluster: <code>check-istio-prerequisites</code>.</li>
+<li>Step 1: <code>install-istio-base</code>, then
+<code>verify-istio-base</code>.</li>
+<li>Step 2: <code>install-istiod</code>, then
+<code>verify-istiod</code>.</li>
+<li>Step 3: <code>install-istio-gateway</code>, then
+<code>verify-istio-gateway</code>.</li>
+<li>Add a namespace: <code>enable-sidecar-injection</code>, then
+<code>restart-injected-deployment</code> and
+<code>verify-sidecars</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>ISTIO_NAMESPACE</code></td>
+<td><code>istio-system</code></td>
+<td>Namespace of the control plane.</td>
+</tr>
+<tr class="even">
+<td><code>ISTIO_GATEWAY_NAMESPACE</code></td>
+<td><code>istio-ingress</code></td>
+<td>Namespace of the ingress gateway.</td>
+</tr>
+<tr class="odd">
+<td><code>ISTIO_GATEWAY_NAME</code></td>
+<td><code>demo-gateway</code></td>
+<td>Release and Service name of the gateway.</td>
+</tr>
+<tr class="even">
+<td><code>ISTIO_GATEWAY_SELECTOR</code></td>
+<td><code>istio=ingressgateway</code></td>
+<td>Label that Gateway objects use to pick the gateway pods.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Find out whether Istio is installed, by whom (Helm or the AKS
+add-on) and in which mode</td>
+<td><code>./scripts/20-istio/detect-istio-installation.sh</code></td>
+<td><code>scripts\20-istio\detect-istio-installation.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that this cluster and this computer are ready for a
+self-managed Istio installation</td>
+<td><code>./scripts/20-istio/check-istio-prerequisites.sh</code></td>
+<td><code>scripts\20-istio\check-istio-prerequisites.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Stage 1 of the Istio installation: install the base chart (CRDs and
+cluster-wide resources)</td>
+<td><code>./scripts/20-istio/install-istio-base.sh --dry-run</code></td>
+<td><code>scripts\20-istio\install-istio-base.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Stage 2 of the Istio installation: install the control plane
+(istiod)</td>
+<td><code>./scripts/20-istio/install-istiod.sh --dry-run</code></td>
+<td><code>scripts\20-istio\install-istiod.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Stage 3 of the Istio installation: install the ingress gateway (the
+front door of the mesh)</td>
+<td><code>./scripts/20-istio/install-istio-gateway.sh --dry-run</code></td>
+<td><code>scripts\20-istio\install-istio-gateway.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Label a namespace so that new pods in it get an Istio sidecar</td>
+<td><code>./scripts/20-istio/enable-sidecar-injection.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\20-istio\enable-sidecar-injection.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Restart the Deployments of a namespace (or one of them) so that
+their pods are created again with a sidecar</td>
+<td><code>./scripts/20-istio/restart-injected-deployment.sh --namespace demo --deployment grocery-api --dry-run</code></td>
+<td><code>scripts\20-istio\restart-injected-deployment.bat --namespace demo --deployment grocery-api --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Show a one-page health summary of the mesh - control plane,
+gateways, CRDs, injection and proxies</td>
+<td><code>./scripts/20-istio/get-istio-status.sh</code></td>
+<td><code>scripts\20-istio\get-istio-status.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Show the Istio version of the control plane, the gateways and this
+computer's istioctl</td>
+<td><code>./scripts/20-istio/get-istio-version.sh</code></td>
+<td><code>scripts\20-istio\get-istio-version.bat</code></td>
+</tr>
+<tr class="even">
+<td>Run Istio's configuration analyzer to find mistakes in routing and
+security resources</td>
+<td><code>./scripts/20-istio/analyze-istio.sh --namespace demo</code></td>
+<td><code>scripts\20-istio\analyze-istio.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Show whether every proxy has received the latest configuration from
+istiod (SYNCED or STALE)</td>
+<td><code>./scripts/20-istio/get-istio-proxy-status.sh</code></td>
+<td><code>scripts\20-istio\get-istio-proxy-status.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3
+id="detect-istio-installation"><code>detect-istio-installation</code></h3>
+<p>Find out whether Istio is installed, by whom (Helm or the AKS add-on)
+and in which mode.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script works with Istio components.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace aks-istio-system -o name</code></li>
+<li><code>helm list --all-namespaces --filter=istio --no-headers</code></li>
+<li><code>kubectl get deployments --all-namespaces --selector=app=istiod -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get customresourcedefinitions -o name</code></li>
+<li><code>kubectl get namespaces -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get daemonsets --all-namespaces --selector=app=ztunnel -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/detect-istio-installation.sh --output json</code></li>
+</ul>
+<h3
+id="check-istio-prerequisites"><code>check-istio-prerequisites</code></h3>
+<p>Check that this cluster and this computer are ready for a
+self-managed Istio installation.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script inspects the Istio components and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get --raw=/version</code></li>
+<li><code>kubectl auth can-i create customresourcedefinitions.apiextensions.k8s.io</code></li>
+<li><code>kubectl auth can-i create mutatingwebhookconfigurations.admissionregistration.k8s.io</code></li>
+<li><code>kubectl get nodes -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/check-istio-prerequisites.sh --output json</code></li>
+</ul>
+<h3 id="install-istio-base"><code>install-istio-base</code></h3>
+<p>Stage 1 of the Istio installation: install the base chart (CRDs and
+cluster-wide resources).</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script installs the pinned version of the Istio components with Helm and
+waits until it is ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl create namespace &lt;istio_namespace&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>helm upgrade --install &lt;pinned istio chart from config/versions.yaml&gt; --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/install-istio-base.sh</code></li>
+</ul>
+<h3 id="install-istiod"><code>install-istiod</code></h3>
+<p>Stage 2 of the Istio installation: install the control plane
+(istiod).</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script installs the pinned version of the Istio components with Helm and
+waits until it is ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition virtualservices.networking.istio.io -o name</code></li>
+<li><code>helm upgrade --install &lt;pinned istiod chart from config/versions.yaml&gt; --wait [--set=revision=&lt;revision&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/install-istiod.sh</code></li>
+</ul>
+<h3 id="install-istio-gateway"><code>install-istio-gateway</code></h3>
+<p>Stage 3 of the Istio installation: install the ingress gateway (the
+front door of the mesh).</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script installs the pinned version of the Istio components with Helm and
+waits until it is ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments --namespace=&lt;istio_namespace&gt; --selector=app=istiod -o name</code></li>
+<li><code>kubectl create namespace &lt;istio_gateway_namespace&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl label namespace &lt;istio_gateway_namespace&gt; istio.io/rev=&lt;revision&gt; istio-injection- --overwrite (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl label namespace &lt;istio_gateway_namespace&gt; istio-injection=enabled --overwrite (adds --dry-run=server with --dry-run)</code></li>
+<li><code>helm upgrade --install &lt;pinned istio_gateway chart from config/versions.yaml&gt; --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/install-istio-gateway.sh</code></li>
+</ul>
+<h3
+id="enable-sidecar-injection"><code>enable-sidecar-injection</code></h3>
+<p>Label a namespace so that new pods in it get an Istio sidecar.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script switches a feature on for the Istio components.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get namespace aks-istio-system -o name</code></li>
+<li><code>kubectl label namespace &lt;ns&gt; istio.io/rev=&lt;revision&gt; istio-injection- --overwrite (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl label namespace &lt;ns&gt; istio-injection=enabled istio.io/rev- --overwrite (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/enable-sidecar-injection.sh --namespace demo</code></li>
+</ul>
+<h3
+id="restart-injected-deployment"><code>restart-injected-deployment</code></h3>
+<p>Restart the Deployments of a namespace (or one of them) so that their
+pods are created again with a sidecar.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script replaces the running copies one at a time with fresh ones.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl rollout restart deployment/&lt;deployment&gt;</code></li>
+<li><code>kubectl rollout status deployment/&lt;deployment&gt; --timeout=&lt;timeout&gt;s</code></li>
+<li><code>kubectl rollout restart deployment</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/restart-injected-deployment.sh --namespace demo --deployment grocery-api</code></li>
+</ul>
+<h3 id="get-istio-status"><code>get-istio-status</code></h3>
+<p>Show a one-page health summary of the mesh - control plane, gateways,
+CRDs, injection and proxies.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script reads the current Istio components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments --all-namespaces --selector=app=istiod -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployments --all-namespaces --selector=app=istiod -o name</code></li>
+<li><code>kubectl get pods --namespace=&lt;istio_gateway_namespace&gt; --selector=&lt;istio_gateway_selector&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get events --namespace=&lt;istio_namespace&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/get-istio-status.sh --output json</code></li>
+</ul>
+<h3 id="get-istio-version"><code>get-istio-version</code></h3>
+<p>Show the Istio version of the control plane, the gateways and this
+computer's istioctl.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script reads the current Istio components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments --all-namespaces --selector=app=istiod -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --namespace=&lt;istio_gateway_namespace&gt; --selector=&lt;istio_gateway_selector&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>helm list --all-namespaces --filter=istio --no-headers</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/get-istio-version.sh --output json</code></li>
+</ul>
+<h3 id="analyze-istio"><code>analyze-istio</code></h3>
+<p>Run Istio's configuration analyzer to find mistakes in routing and
+security resources.</p>
+<p>The analyzer is a spell checker for mesh configuration: it reads your
+routes and policies and points at lines that cannot work, such as a
+route to a Service that does not exist.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>istioctl analyze --all-namespaces [--revision=&lt;revision&gt;]</code></li>
+<li><code>istioctl analyze --namespace=&lt;ns&gt; [--revision=&lt;revision&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/analyze-istio.sh --all-namespaces</code></li>
+</ul>
+<h3 id="get-istio-proxy-status"><code>get-istio-proxy-status</code></h3>
+<p>Show whether every proxy has received the latest configuration from
+istiod (SYNCED or STALE).</p>
+<p>istiod is the head office that sends every doorman (proxy) the
+current rule book. This shows which doormen have the newest edition.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>istioctl proxy-status &lt;pod&gt;.&lt;ns&gt;</code></li>
+<li><code>istioctl proxy-status</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/get-istio-proxy-status.sh --namespace demo --pod grocery-api-7c9d8b6f5-abcde</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>detect-istio-installation</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-istio-prerequisites</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>install-istio-base</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>install-istiod</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>install-istio-gateway</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>enable-sidecar-injection</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>restart-injected-deployment</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>get-istio-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-istio-version</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>analyze-istio</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-istio-proxy-status</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/20-istio/verify-istio-base.sh</code> - Verify stage
+1 - the Istio base release is deployed and every Istio CRD is
+established.</li>
+<li><code>./scripts/20-istio/verify-istiod.sh</code> - Verify stage 2 -
+istiod is running, its Service has endpoints and its admission webhooks
+exist.</li>
+<li><code>./scripts/20-istio/verify-istio-gateway.sh</code> - Verify
+stage 3 - the ingress gateway pods are ready and the Service has an
+address.</li>
+<li><code>./scripts/20-istio/verify-sidecars.sh --namespace demo</code>
+- Verify that every running pod of a namespace has a ready sidecar
+proxy.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Installing Istio next to an existing or managed one.</td>
+<td><code>detect-istio-installation</code> tells you. Two control planes
+fight over the same pods.</td>
+</tr>
+<tr class="even">
+<td>Labelling a namespace and expecting running pods to change.</td>
+<td>Sidecars are added when a pod starts. Restart the workloads.</td>
+</tr>
+<tr class="odd">
+<td>Mixing sidecar mode and ambient mode by accident.</td>
+<td>This toolkit uses sidecar mode. Do not add ambient labels to the
+same namespaces.</td>
+</tr>
+<tr class="even">
+<td>Skipping the verify steps.</td>
+<td>Each step builds on the one before. A broken base makes every later
+error confusing.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>istiod does not become ready.</td>
+<td><code>diagnose-istio</code></td>
+</tr>
+<tr class="even">
+<td>Pods have no sidecar.</td>
+<td><code>diagnose-sidecar</code></td>
+</tr>
+<tr class="odd">
+<td>The gateway has no address.</td>
+<td><code>diagnose-istio-gateway</code></td>
+</tr>
+<tr class="even">
+<td>Istio reports configuration problems.</td>
+<td><code>analyze-istio</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Istio changes how every pod in a labelled namespace communicates.
+Install it in a test cluster first.</li>
+<li>The gateway is the front door: publish only the hosts you mean to
+publish.</li>
+<li>Keep Istio within its supported versions; old versions get no
+security fixes.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Uninstall in the reverse order. <code>uninstall-istio-base</code>
+removes the Istio object kinds and with them every Istio object in the
+cluster - it asks twice.</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/20-istio/uninstall-istio-gateway.sh --dry-run</code>
+- Remove the ingress gateway release (the Gateway resources and routes
+are kept).</li>
+<li><code>./scripts/20-istio/uninstall-istiod.sh --dry-run</code> -
+Remove the Istio control plane release (running sidecars keep their last
+configuration).</li>
+<li><code>./scripts/20-istio/uninstall-istio-base.sh --dry-run</code> -
+Remove the Istio base release. The CRDs (and with them all Istio
+resources) are kept unless --delete-crds is given.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/">https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/install/helm/">https://istio.io/latest/docs/setup/install/helm/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/upgrade/helm/">https://istio.io/latest/docs/setup/upgrade/helm/</a></li>
+<li><a
+href="https://istio.io/latest/docs/releases/supported-releases/">https://istio.io/latest/docs/releases/supported-releases/</a></li>
+<li><a
+href="https://learn.microsoft.com/azure/aks/istio-about">https://learn.microsoft.com/azure/aks/istio-about</a></li>
+</ul>
+<hr />
+<p>Next: <a href="16-Istio-Routing.html">Istio Routing</a> - Back to the
+<a href="README.html">list of guides</a>.</p>
+</body>
+</html>

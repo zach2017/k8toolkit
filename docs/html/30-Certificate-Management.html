@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Certificate Management - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="certificate-management">Certificate Management</h1>
+<blockquote>
+<p>Create, check, renew and rotate certificates - by hand for learning,
+with cert-manager for real work.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>A certificate is a signed statement: "this key belongs to this name,
+until this date". A <strong>certificate authority (CA)</strong> signs
+it. Whoever trusts the CA trusts the certificate.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Certificates expire. An expired certificate at the gateway takes the
+whole platform offline, usually on a weekend. Knowing what you have,
+when it ends and how it is renewed prevents that.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>For learning, the toolkit creates a demonstration CA and certificates
+with <code>openssl</code>. For real use it installs
+<strong>cert-manager</strong>, which creates certificates from an
+Issuer, stores them as Secrets and renews them before they expire.</p>
+<p>The gateway reads its certificate from a Secret in its own
+namespace.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A certificate is like a staff ID card issued by the district: it
+proves who you are and it expires.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>mTLS certificate flow</strong></p>
+<figure><img src="img/mtls-certificate-flow.png" alt="Diagram: mTLS certificate flow"><figcaption>mTLS certificate flow</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>openssl</code>; for cert-manager: <code>helm</code> and
+cluster administrator rights.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Check what exists: <code>get-certificates</code> and
+<code>check-certificate-expiration</code>.</li>
+<li>Learning path: <code>create-demo-ca</code>, then
+<code>create-gateway-tls-secret</code>.</li>
+<li>Real path: <code>install-cert-manager</code>,
+<code>create-self-signed-issuer</code> or <code>create-ca-issuer</code>,
+then <code>create-gateway-certificate</code>.</li>
+<li>Check an address from the outside:
+<code>validate-tls-endpoint</code>.</li>
+<li>Practise renewal before you need it:
+<code>renew-certificate</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CERT_MANAGER_NAMESPACE</code></td>
+<td><code>cert-manager</code></td>
+<td>Namespace of cert-manager.</td>
+</tr>
+<tr class="even">
+<td><code>ISTIO_GATEWAY_NAMESPACE</code></td>
+<td><code>istio-ingress</code></td>
+<td>Where the gateway certificate Secret must be.</td>
+</tr>
+<tr class="odd">
+<td><code>KEYCLOAK_HOST</code></td>
+<td><code>keycloak.demo.local</code></td>
+<td>One of the names in the gateway certificate.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Install cert-manager with its official Helm chart (including its
+CRDs)</td>
+<td><code>./scripts/38-certificates/install-cert-manager.sh --dry-run</code></td>
+<td><code>scripts\38-certificates\install-cert-manager.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Show the state of cert-manager - its three components, CRDs, issuers
+and certificates that are not ready</td>
+<td><code>./scripts/38-certificates/get-cert-manager-status.sh</code></td>
+<td><code>scripts\38-certificates\get-cert-manager-status.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Create a self-signed issuer - certificates that sign themselves, for
+bootstrapping a CA or quick tests</td>
+<td><code>./scripts/38-certificates/create-self-signed-issuer.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\38-certificates\create-self-signed-issuer.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Create a CA issuer - cert-manager signs certificates with a CA whose
+certificate and key are in a Secret</td>
+<td><code>./scripts/38-certificates/create-ca-issuer.sh --namespace demo --name demo-ca --generate-ca --dry-run</code></td>
+<td><code>scripts\38-certificates\create-ca-issuer.bat --namespace demo --name demo-ca --generate-ca --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Ask cert-manager for a certificate - creates a Certificate object;
+the result lands in a TLS Secret and is renewed automatically</td>
+<td><code>./scripts/38-certificates/create-certificate.sh --namespace demo --name shop --dns-name shop.demo.local --issuer demo-ca --dry-run</code></td>
+<td><code>scripts\38-certificates\create-certificate.bat --namespace demo --name shop --dns-name shop.demo.local --issuer demo-ca --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Ask cert-manager for the Istio gateway's certificate - a Certificate
+in the gateway's namespace whose Secret the Gateway resource names as
+credentialName</td>
+<td><code>./scripts/38-certificates/create-gateway-certificate.sh --host shop.demo.local --host keycloak.demo.local --issuer platform-ca --dry-run</code></td>
+<td><code>scripts\38-certificates\create-gateway-certificate.bat --host shop.demo.local --host keycloak.demo.local --issuer platform-ca --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>List cert-manager Certificates with readiness, Secret, issuer,
+expiry and planned renewal</td>
+<td><code>./scripts/38-certificates/get-certificates.sh --namespace istio-ingress</code></td>
+<td><code>scripts\38-certificates\get-certificates.bat --namespace istio-ingress</code></td>
+</tr>
+<tr class="even">
+<td>Show one Certificate in detail - specification, conditions, events
+and its recent requests</td>
+<td><code>./scripts/38-certificates/describe-certificate.sh --namespace istio-ingress --name demo-gateway</code></td>
+<td><code>scripts\38-certificates\describe-certificate.bat --namespace istio-ingress --name demo-gateway</code></td>
+</tr>
+<tr class="odd">
+<td>Check every TLS certificate of a namespace for expiry - TLS Secrets
+and cert-manager Certificates</td>
+<td><code>./scripts/38-certificates/check-certificate-expiration.sh --namespace istio-ingress</code></td>
+<td><code>scripts\38-certificates\check-certificate-expiration.bat --namespace istio-ingress</code></td>
+</tr>
+<tr class="even">
+<td>Check the certificate in a TLS Secret - readable, chain complete up
+to its CA, valid for a host name, and not about to expire</td>
+<td><code>./scripts/38-certificates/check-certificate-chain.sh --namespace istio-ingress --secret demo-tls --host shop.demo.local</code></td>
+<td><code>scripts\38-certificates\check-certificate-chain.bat --namespace istio-ingress --secret demo-tls --host shop.demo.local</code></td>
+</tr>
+<tr class="odd">
+<td>Ask cert-manager to issue a Certificate again now, without waiting
+for its renewal time</td>
+<td><code>./scripts/38-certificates/renew-certificate.sh --namespace istio-ingress --name demo-gateway --dry-run</code></td>
+<td><code>scripts\38-certificates\renew-certificate.bat --namespace istio-ingress --name demo-gateway --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Connect to a TLS address, look at the certificate it presents and
+check name, expiry and trust</td>
+<td><code>./scripts/38-certificates/validate-tls-endpoint.sh --host shop.demo.local --port 443 --address 127.0.0.1 --ca-file ./certificates/ca.crt</code></td>
+<td><code>scripts\38-certificates\validate-tls-endpoint.bat --host shop.demo.local --port 443 --address 127.0.0.1 --ca-file .\certificates/ca.crt</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="install-cert-manager"><code>install-cert-manager</code></h3>
+<p>Install cert-manager with its official Helm chart (including its
+CRDs).</p>
+<p>cert-manager is the school secretary who issues and renews every
+pupil's ID card on time, so that nobody has to remember the expiry
+dates.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm status &lt;release&gt; --namespace=&lt;cert_manager_namespace&gt; --output=json</code></li>
+<li><code>kubectl get customresourcedefinition certificates.cert-manager.io -o name</code></li>
+<li><code>kubectl get deployments --all-namespaces --selector=app.kubernetes.io/name=cert-manager -o name</code></li>
+<li><code>kubectl create namespace &lt;cert_manager_namespace&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>helm upgrade --install &lt;pinned cert_manager chart from config/versions.yaml&gt; --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/install-cert-manager.sh</code></li>
+</ul>
+<h3
+id="get-cert-manager-status"><code>get-cert-manager-status</code></h3>
+<p>Show the state of cert-manager - its three components, CRDs, issuers
+and certificates that are not ready.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script reads the current
+certificates and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition certificates.cert-manager.io -o name</code></li>
+<li><code>kubectl get deployments --all-namespaces --selector=app.kubernetes.io/instance=&lt;release&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get clusterissuers.cert-manager.io -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get certificates.cert-manager.io --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/get-cert-manager-status.sh --output json</code></li>
+</ul>
+<h3
+id="create-self-signed-issuer"><code>create-self-signed-issuer</code></h3>
+<p>Create a self-signed issuer - certificates that sign themselves, for
+bootstrapping a CA or quick tests.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script creates new
+certificates from the options you give it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition issuers.cert-manager.io -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: %{kind}&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/create-self-signed-issuer.sh --namespace demo</code></li>
+</ul>
+<h3 id="create-ca-issuer"><code>create-ca-issuer</code></h3>
+<p>Create a CA issuer - cert-manager signs certificates with a CA whose
+certificate and key are in a Secret.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script creates new
+certificates from the options you give it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition issuers.cert-manager.io -o name</code></li>
+<li><code>kubectl get namespace &lt;cans&gt; -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: Issuer&gt;</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: Certificate&gt;</code></li>
+<li><code>kubectl get secret &lt;ca-secret&gt; --namespace=&lt;cans&gt; -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: %{kind}&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/create-ca-issuer.sh --namespace demo --name demo-ca --generate-ca</code></li>
+</ul>
+<h3 id="create-certificate"><code>create-certificate</code></h3>
+<p>Ask cert-manager for a certificate - creates a Certificate object;
+the result lands in a TLS Secret and is renewed automatically.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script creates new
+certificates from the options you give it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition certificates.cert-manager.io -o name</code></li>
+<li><code>kubectl get clusterissuers.cert-manager.io &lt;issuer&gt; -o name</code></li>
+<li><code>kubectl get issuers.cert-manager.io &lt;issuer&gt; -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: Certificate&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/create-certificate.sh --namespace demo --name shop --dns-name shop.demo.local --dns-name www.shop.demo.local --issuer demo-ca</code></li>
+</ul>
+<h3
+id="create-gateway-certificate"><code>create-gateway-certificate</code></h3>
+<p>Ask cert-manager for the Istio gateway's certificate - a Certificate
+in the gateway's namespace whose Secret the Gateway resource names as
+credentialName.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script creates new
+certificates from the options you give it.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: create-certificate --namespace &lt;ns&gt; --name &lt;name&gt; --secret-name &lt;secret-name&gt; [--dns-name=&lt;_&gt;] --issuer &lt;issuer&gt; --issuer-kind &lt;issuer-kind&gt; --days &lt;days&gt; --renew-days &lt;renew-days&gt; [--dry-run] [--context=&lt;ctx&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/create-gateway-certificate.sh --host '*.demo.local' --issuer platform-ca</code></li>
+</ul>
+<h3 id="get-certificates"><code>get-certificates</code></h3>
+<p>List cert-manager Certificates with readiness, Secret, issuer, expiry
+and planned renewal.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script reads the current
+certificates and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get certificates.cert-manager.io [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/get-certificates.sh --all-namespaces --output json</code></li>
+</ul>
+<h3 id="describe-certificate"><code>describe-certificate</code></h3>
+<p>Show one Certificate in detail - specification, conditions, events
+and its recent requests.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script prints the full
+details of one certificate, including recent events, so you can read its
+whole story.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl describe certificates.cert-manager.io &lt;name&gt;</code></li>
+<li><code>kubectl get certificaterequests.cert-manager.io --sort-by=.metadata.creationTimestamp</code></li>
+</ul></li>
+</ul>
+<h3
+id="check-certificate-expiration"><code>check-certificate-expiration</code></h3>
+<p>Check every TLS certificate of a namespace for expiry - TLS Secrets
+and cert-manager Certificates.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script inspects the
+certificates and tells you PASS or FAIL for each thing it looked at. It
+only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition certificates.cert-manager.io -o name</code></li>
+<li><code>kubectl get certificates.cert-manager.io -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/check-certificate-expiration.sh --namespace demo --min-days 60 --output json</code></li>
+</ul>
+<h3
+id="check-certificate-chain"><code>check-certificate-chain</code></h3>
+<p>Check the certificate in a TLS Secret - readable, chain complete up
+to its CA, valid for a host name, and not about to expire.</p>
+<p>A chain check is following the signatures upwards: the ID card was
+stamped by the school office, the office's stamp was issued by the
+ministry. If one link is missing, the card proves nothing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret &lt;secret&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/check-certificate-chain.sh --namespace demo --secret java-mtls-server-tls --ca-file ./certificates/java-mtls/ca.crt --output json</code></li>
+</ul>
+<h3 id="renew-certificate"><code>renew-certificate</code></h3>
+<p>Ask cert-manager to issue a Certificate again now, without waiting
+for its renewal time.</p>
+<p>A certificate is like a staff badge printed by head office: it proves
+who you are, and it has an expiry date. This script asks for a fresh
+certificate before the old one runs out.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get certificates.cert-manager.io &lt;name&gt; -o name</code></li>
+<li><code>kubectl get certificates.cert-manager.io &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl patch certificates.cert-manager.io &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/rotation.json (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl patch certificates.cert-manager.io &lt;name&gt; --subresource=status --type=json --patch-file=&lt;tmp&gt;/renew.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/renew-certificate.sh --namespace istio-ingress --name demo-gateway</code></li>
+</ul>
+<h3 id="validate-tls-endpoint"><code>validate-tls-endpoint</code></h3>
+<p>Connect to a TLS address, look at the certificate it presents and
+check name, expiry and trust.</p>
+<p>This is the ID check at the door: ask the server for its card, read
+the name on it, check the date, and check that the office which stamped
+it is one you trust.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/38-certificates/validate-tls-endpoint.sh --host keycloak.demo.local --port 8443 --address 127.0.0.1 --ca-file ./certificates/ca.crt --output json</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>install-cert-manager</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>get-cert-manager-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>create-self-signed-issuer</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>create-ca-issuer</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>create-certificate</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>create-gateway-certificate</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>get-certificates</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, READY,
+SECRET, ISSUER, NOT-AFTER, RENEWAL, NAMES. With --output json, yaml,
+csv, markdown or html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>describe-certificate</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>check-certificate-expiration</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-certificate-chain</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>renew-certificate</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>validate-tls-endpoint</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/38-certificates/get-cert-manager-status.sh</code> -
+Show the state of cert-manager - its three components, CRDs, issuers and
+certificates that are not ready.</li>
+<li><code>./scripts/38-certificates/check-certificate-expiration.sh --namespace istio-ingress</code>
+- Check every TLS certificate of a namespace for expiry - TLS Secrets
+and cert-manager Certificates.</li>
+<li><code>./scripts/38-certificates/check-certificate-chain.sh --namespace istio-ingress --secret demo-tls --host shop.demo.local</code>
+- Check the certificate in a TLS Secret - readable, chain complete up to
+its CA, valid for a host name, and not about to expire.</li>
+<li><code>./scripts/38-certificates/validate-tls-endpoint.sh --host shop.demo.local --port 443 --address 127.0.0.1 --ca-file ./certificates/ca.crt</code>
+- Connect to a TLS address, look at the certificate it presents and
+check name, expiry and trust.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Self-signed certificates in production.</td>
+<td>Browsers and clients must be told to trust each one. Use a real
+CA.</td>
+</tr>
+<tr class="even">
+<td>Telling clients to skip certificate checks.</td>
+<td>Trust the CA instead. Skipping the check removes the
+protection.</td>
+</tr>
+<tr class="odd">
+<td>No alarm before expiry.</td>
+<td>Run <code>check-certificate-expiration</code> on a schedule, or use
+the alert rule in the monitoring chart.</td>
+</tr>
+<tr class="even">
+<td>Replacing a CA in one step.</td>
+<td>Everything signed by the old CA stops being trusted at once. Trust
+both for a while, then remove the old one.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A certificate is not issued.</td>
+<td><code>get-certificate-requests</code></td>
+</tr>
+<tr class="even">
+<td>Browsers warn about the certificate.</td>
+<td><code>validate-tls-endpoint</code></td>
+</tr>
+<tr class="odd">
+<td>Chain or name errors.</td>
+<td><code>diagnose-certificate</code></td>
+</tr>
+<tr class="even">
+<td>cert-manager reports errors.</td>
+<td><code>get-cert-manager-logs</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Private keys are created in protected files or directly in Secrets,
+and are never printed.</li>
+<li>The project ships no private keys. The folder
+<code>certificates/</code> is ignored by git.</li>
+<li>Replacing a CA is a destructive operation and asks for
+confirmation.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Delete demonstration certificates on your computer by hand
+(<code>./certificates/</code>). Secrets created from them are removed
+with <code>delete-secret</code>.</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/38-certificates/uninstall-cert-manager.sh --dry-run</code>
+- Remove cert-manager. Issued certificates keep working until they
+expire, but nothing renews them any more.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://cert-manager.io/docs/">https://cert-manager.io/docs/</a></li>
+<li><a
+href="https://cert-manager.io/docs/usage/certificate/">https://cert-manager.io/docs/usage/certificate/</a></li>
+<li><a
+href="https://cert-manager.io/docs/configuration/ca/">https://cert-manager.io/docs/configuration/ca/</a></li>
+<li><a
+href="https://istio.io/latest/docs/tasks/traffic-management/ingress/secure-ingress/">https://istio.io/latest/docs/tasks/traffic-management/ingress/secure-ingress/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="31-Backup-and-Restore.html">Backup and Restore</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

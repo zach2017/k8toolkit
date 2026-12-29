@@ -1,0 +1,14 @@
+# example: 10-keycloak-realm
+# step: 03-verify
+# title: Verify
+# about: Confirms that the setup of the example "the demonstration realm" is in place. Reads only.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+list-keycloak-realms
+describe-keycloak-realm --realm demorealm
+list-keycloak-roles --realm demorealm
+list-keycloak-groups --realm demorealm

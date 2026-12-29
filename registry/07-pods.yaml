@@ -1,0 +1,486 @@
+category: 07-pods
+title: Pod Management
+concept: pod
+doc: docs/02-Kubernetes-Basics.md
+about: |
+  List, inspect, wait for, connect to and delete pods. Deleting a pod that a
+  controller (Deployment, StatefulSet, DaemonSet, Job) manages makes Kubernetes
+  create a replacement, so "delete" usually means "restart this one copy".
+  Diagnostic output never prints environment variable values or mounted secrets.
+docs:
+  - https://kubernetes.io/docs/concepts/workloads/pods/
+  - https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/
+  - https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/
+
+cols:
+  pod: &podcols
+    NAMESPACE: .metadata.namespace
+    NAME: .metadata.name
+    "READY:ratio": .status.containerStatuses[].ready
+    STATUS: &podstatus '={{$s := .status.phase}}{{with .status.reason}}{{$s = .}}{{end}}{{range .status.initContainerStatuses}}{{if .state.waiting}}{{$s = printf "Init:%s" .state.waiting.reason}}{{end}}{{end}}{{range .status.containerStatuses}}{{if .state.waiting}}{{$s = .state.waiting.reason}}{{else if .state.terminated}}{{$s = .state.terminated.reason}}{{end}}{{end}}{{if .metadata.deletionTimestamp}}Terminating{{else}}{{$s}}{{end}}'
+    "RESTARTS:sum": .status.containerStatuses[].restartCount
+    NODE: .spec.nodeName
+    IP: .status.podIP
+    "AGE:age": .metadata.creationTimestamp
+  podcontainer: &ccols
+    NAMESPACE: $p.metadata.namespace
+    POD: $p.metadata.name
+    CONTAINER: .name
+    READY: .ready
+    RESTARTS: .restartCount
+    STATE: '={{if .state.waiting}}Waiting{{else if .state.terminated}}Terminated{{else if .state.running}}Running{{end}}'
+    REASON: '={{if .state.waiting}}{{.state.waiting.reason}}{{else if .state.terminated}}{{.state.terminated.reason}}{{end}}'
+    EXIT: '={{if .state.terminated}}{{.state.terminated.exitCode}}{{end}}'
+    LAST-REASON: '={{with .lastState.terminated}}{{.reason}}{{end}}'
+    "MESSAGE:unq": '={{if .state.waiting}}{{with .state.waiting.message}}{{printf "%q" .}}{{end}}{{else if .state.terminated}}{{with .state.terminated.message}}{{printf "%q" .}}{{end}}{{end}}'
+default_cols: pod
+
+tasks:
+  get-pods:
+    p: List pods with readiness, status, restarts, node and age.
+    list: pods
+    sel: "[--field-selector=${field-selector}]"
+    a: ["field-selector|str|Field selector, for example status.phase=Running"]
+    ex: ["--all-namespaces --selector app=grocery-api --output csv"]
+    rel: [get-pod-status, describe-pod, get-unhealthy-pods, get-pod-logs, watch-pods]
+
+  get-pod-status:
+    p: Show the phase, conditions and container states of one pod.
+    a: [pod+]
+    one: pod ${pod}
+    fields:
+      Name: .metadata.name
+      Namespace: .metadata.namespace
+      Phase: .status.phase
+      Reason: .status.reason
+      Message: .status.message
+      Node: .spec.nodeName
+      Pod-IP: .status.podIP
+      QoS-class: .status.qosClass
+      Started: .status.startTime
+      Conditions: '={{range .status.conditions}}{{.type}}={{.status}} {{end}}'
+      Containers-ready: '={{range .status.containerStatuses}}{{.name}}={{.ready}} {{end}}'
+      Restart-counts: '={{range .status.containerStatuses}}{{.name}}={{.restartCount}} {{end}}'
+      Waiting-reasons: '={{range .status.containerStatuses}}{{if .state.waiting}}{{.name}}={{.state.waiting.reason}} {{end}}{{end}}'
+      Last-termination: '={{range .status.containerStatuses}}{{with .lastState.terminated}}{{.reason}}(exit {{.exitCode}}) {{end}}{{end}}'
+    rel: [get-pod-conditions, get-pod-events, describe-pod, diagnose-pod]
+
+  get-pod-details:
+    p: Show identity, ownership, scheduling and network details of one pod.
+    a: [pod+]
+    one: pod ${pod}
+    fields:
+      Name: .metadata.name
+      Namespace: .metadata.namespace
+      UID: .metadata.uid
+      Created: .metadata.creationTimestamp
+      Owner: '={{range .metadata.ownerReferences}}{{.kind}}/{{.name}} {{end}}'
+      Labels: '={{range $k, $v := .metadata.labels}}{{$k}}={{$v}} {{end}}'
+      Service-account: .spec.serviceAccountName
+      Node: .spec.nodeName
+      Host-IP: .status.hostIP
+      Pod-IP: .status.podIP
+      Phase: .status.phase
+      QoS-class: .status.qosClass
+      Priority-class: .spec.priorityClassName
+      Restart-policy: .spec.restartPolicy
+      Containers: '={{range .spec.containers}}{{.name}} {{end}}'
+      Init-containers: '={{range .spec.initContainers}}{{.name}} {{end}}'
+      Images: '={{range .spec.containers}}{{.image}} {{end}}'
+      Node-selector: '={{range $k, $v := .spec.nodeSelector}}{{$k}}={{$v}} {{end}}'
+      Tolerations: '={{range .spec.tolerations}}{{.key}}:{{.effect}} {{end}}'
+    notes: ["Environment variable values and mounted secret contents are never printed."]
+    rel: [describe-pod, get-pod-yaml, get-pod-containers, get-pod-node]
+
+  describe-pod:
+    p: Print the full kubectl description of one pod, including recent events.
+    a: [pod+]
+    b: kn describe pod ${pod}
+    notes: ["kubectl describe shows environment variable names and, for plain values, their values. Review the output before sharing it."]
+    rel: [get-pod-status, get-pod-events, get-pod-logs, diagnose-pod]
+
+  get-pod-yaml:
+    p: Print the live YAML of one pod.
+    a: [pod+]
+    b: kn get pod ${pod} -o yaml
+    expect: ["The pod manifest as stored by the API server, in YAML."]
+    notes: ["The manifest can contain plain-text environment values. Secrets referenced by name are not expanded."]
+    rel: [describe-pod, get-pod-details]
+
+  get-pod-containers:
+    p: List the containers of pods with their image, readiness, restarts and state.
+    a: [pod]
+    list: pods
+    sub: .status.containerStatuses
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      IMAGE: .image
+      READY: .ready
+      STARTED: .started
+      RESTARTS: .restartCount
+      STATE: '={{if .state.waiting}}Waiting:{{.state.waiting.reason}}{{else if .state.terminated}}Terminated:{{.state.terminated.reason}}{{else if .state.running}}Running{{end}}'
+    rel: [get-pod-images, get-pod-restarts, get-container-logs]
+
+  get-pod-images:
+    p: List the container images (and resolved image IDs) that pods are running.
+    a: [pod]
+    list: pods
+    sub: .status.containerStatuses
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      IMAGE: .image
+      IMAGE-ID: .imageID
+    w: ["You want to know exactly which image version is running.", "You are checking for unpinned or unexpected images."]
+    rel: [get-deployment-images, get-image-digest, get-pod-containers]
+
+  get-pod-ip:
+    p: Show the pod IP and host IP of pods.
+    a: [pod]
+    list: pods
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      POD-IP: .status.podIP
+      POD-IPS: .status.podIPs[].ip
+      HOST-IP: .status.hostIP
+      NODE: .spec.nodeName
+    rel: [get-pod-node, get-service-endpoints, check-pod-connectivity]
+
+  get-pod-node:
+    p: Show which node each pod is running on.
+    a: [pod]
+    list: pods
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      NODE: .spec.nodeName
+      HOST-IP: .status.hostIP
+      STATUS: .status.phase
+      NOMINATED-NODE: .status.nominatedNodeName
+    rel: [get-node-pods, describe-node, get-pod-ip]
+
+  get-pod-ports:
+    p: List the container ports that pods declare.
+    a: [pod]
+    list: pods
+    sub: .spec.containers
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      PORTS: '={{range .ports}}{{.name}}:{{.containerPort}}/{{.protocol}} {{end}}'
+    notes: ["A container can listen on ports it does not declare; the list shows declared ports only."]
+    rel: [get-service-ports, port-forward-pod, check-tcp-port]
+
+  get-pod-restarts:
+    p: List containers that have restarted, with the reason of the last termination.
+    a: [pod]
+    list: pods
+    sub: .status.containerStatuses
+    where: 'gt .restartCount 0'
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      RESTARTS: .restartCount
+      LAST-REASON: '={{with .lastState.terminated}}{{.reason}}{{end}}'
+      LAST-EXIT: '={{with .lastState.terminated}}{{.exitCode}}{{end}}'
+      LAST-FINISHED: '={{with .lastState.terminated}}{{.finishedAt}}{{end}}'
+    w: ["An application keeps restarting.", "You want to find unstable workloads across the cluster (--all-namespaces)."]
+    rel: [get-restart-history, get-previous-logs, get-crashloop-pods, get-oom-killed-pods]
+
+  get-pod-resource-usage:
+    p: Show current CPU and memory use of pods and their containers.
+    a: [pod, "containers!|Show each container separately"]
+    b: |
+      kn top pod [${pod}] ?containers:--containers
+    deps: [kubectl]
+    perms: ["get, list pods in metrics.k8s.io (needs Metrics Server)"]
+    errors: ["Metrics API not available: install Metrics Server (install-metrics-server) or use the AKS built-in one."]
+    trouble: ["Run check-metrics-server when this reports that metrics are not available."]
+    expect: ["One row per pod (or per container) with CPU in millicores and memory in Mi."]
+    rel: [get-pod-cpu, get-pod-memory, check-metrics-server, get-node-usage]
+
+  get-pod-cpu:
+    p: List pods sorted by current CPU use, highest first.
+    b: kn top pod --sort-by=cpu [--selector=${selector}]
+    a: [selector]
+    traits: [allns]
+    perms: ["get, list pods in metrics.k8s.io (needs Metrics Server)"]
+    errors: ["Metrics API not available: install Metrics Server (install-metrics-server)."]
+    expect: ["One row per pod with CPU in millicores and memory in Mi, highest CPU first."]
+    rel: [get-pod-memory, get-pod-resource-usage, get-node-cpu]
+
+  get-pod-memory:
+    p: List pods sorted by current memory use, highest first.
+    b: kn top pod --sort-by=memory [--selector=${selector}]
+    a: [selector]
+    traits: [allns]
+    perms: ["get, list pods in metrics.k8s.io (needs Metrics Server)"]
+    errors: ["Metrics API not available: install Metrics Server (install-metrics-server)."]
+    expect: ["One row per pod with CPU in millicores and memory in Mi, highest memory first."]
+    rel: [get-pod-cpu, get-pod-resource-usage, get-oom-killed-pods, get-node-memory]
+
+  get-pod-events:
+    p: List the events recorded for one pod, oldest first.
+    a: [pod+]
+    list: events
+    selector: false
+    sel: "--field-selector=involvedObject.kind=Pod,involvedObject.name=${pod} --sort-by=.lastTimestamp"
+    cols:
+      "LAST-SEEN:age": '={{or .lastTimestamp .eventTime}}'
+      TYPE: .type
+      REASON: .reason
+      COUNT: .count
+      SOURCE: '={{or .source.component .reportingComponent}}'
+      "MESSAGE:unq": '={{printf "%q" .message}}'
+    concept: events
+    notes: ["Kubernetes keeps events for about one hour by default. An empty list does not mean nothing happened earlier."]
+    rel: [get-warning-events, describe-pod, get-namespace-events]
+
+  get-pod-errors:
+    p: List containers that are waiting or terminated with an error, with reason and message.
+    a: [pod]
+    list: pods
+    sub: .status.containerStatuses
+    where: 'or (and .state.waiting (ne .state.waiting.reason "ContainerCreating") (ne .state.waiting.reason "PodInitializing")) (and .state.terminated (ne .state.terminated.reason "Completed"))'
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols: *ccols
+    concept: error
+    w: ["A pod is not Running or not Ready and you want the reason in one line.", "You want every failing container in a namespace or the whole cluster."]
+    rel: [diagnose-pod, get-pod-events, get-previous-logs, summarize-errors]
+
+  get-pod-conditions:
+    p: Show the conditions of one pod (PodScheduled, Initialized, ContainersReady, Ready).
+    a: [pod+]
+    b: |
+      table "TYPE,STATUS,REASON,LAST-TRANSITION:age,MESSAGE:unq" tpl @cond pod ${pod}
+    tpl:
+      cond: '{{range .status.conditions}}{{.type}}{{"\t"}}{{.status}}{{"\t"}}{{.reason}}{{"\t"}}{{.lastTransitionTime}}{{"\t"}}{{with .message}}{{printf "%q" .}}{{end}}{{"\n"}}{{end}}'
+    rel: [get-pod-status, wait-for-pod, diagnose-pending-pod]
+
+  get-pod-probes:
+    p: Show the startup, readiness and liveness probes of each container.
+    a: [pod+]
+    b: |
+      table "CONTAINER,PROBE,TYPE,TARGET,INITIAL-DELAY,PERIOD,TIMEOUT,FAILURE-THRESHOLD" tpl @probes pod ${pod}
+    tpl:
+      probes: '{{define "probe"}}{{if .httpGet}}httpGet{{"\t"}}{{.httpGet.scheme}} {{.httpGet.path}} port {{.httpGet.port}}{{else if .tcpSocket}}tcpSocket{{"\t"}}port {{.tcpSocket.port}}{{else if .exec}}exec{{"\t"}}{{range .exec.command}}{{.}} {{end}}{{else if .grpc}}grpc{{"\t"}}port {{.grpc.port}}{{else}}unknown{{"\t"}}{{end}}{{"\t"}}{{.initialDelaySeconds}}{{"\t"}}{{.periodSeconds}}{{"\t"}}{{.timeoutSeconds}}{{"\t"}}{{.failureThreshold}}{{"\n"}}{{end}}{{range $c := .spec.containers}}{{with $c.startupProbe}}{{$c.name}}{{"\t"}}startup{{"\t"}}{{template "probe" .}}{{end}}{{with $c.readinessProbe}}{{$c.name}}{{"\t"}}readiness{{"\t"}}{{template "probe" .}}{{end}}{{with $c.livenessProbe}}{{$c.name}}{{"\t"}}liveness{{"\t"}}{{template "probe" .}}{{end}}{{if not (or $c.startupProbe $c.readinessProbe $c.livenessProbe)}}{{$c.name}}{{"\t"}}(no probes configured){{"\n"}}{{end}}{{end}}'
+    notes: ["A container without a readiness probe is treated as ready as soon as it starts, even when the application inside is not."]
+    rel: [check-deployment-readiness, check-deployment-liveness, diagnose-probe-failure]
+
+  get-pod-security-context:
+    p: Show the security settings of a pod and its containers.
+    a: [pod+]
+    b: |
+      table "SCOPE,RUN-AS-USER,RUN-AS-NON-ROOT,PRIVILEGED,ALLOW-ESCALATION,READ-ONLY-ROOT,CAPS-ADD,CAPS-DROP,SECCOMP" tpl @sec pod ${pod}
+    tpl:
+      sec: 'pod{{"\t"}}{{.spec.securityContext.runAsUser}}{{"\t"}}{{.spec.securityContext.runAsNonRoot}}{{"\t"}}{{"\t"}}{{"\t"}}{{"\t"}}{{"\t"}}{{"\t"}}{{.spec.securityContext.seccompProfile.type}}{{"\n"}}{{range .spec.containers}}{{.name}}{{"\t"}}{{.securityContext.runAsUser}}{{"\t"}}{{.securityContext.runAsNonRoot}}{{"\t"}}{{.securityContext.privileged}}{{"\t"}}{{.securityContext.allowPrivilegeEscalation}}{{"\t"}}{{.securityContext.readOnlyRootFilesystem}}{{"\t"}}{{range .securityContext.capabilities.add}}{{.}},{{end}}{{"\t"}}{{range .securityContext.capabilities.drop}}{{.}},{{end}}{{"\t"}}{{.securityContext.seccompProfile.type}}{{"\n"}}{{end}}'
+    concept: security
+    notes: ["Empty cells mean the field is not set, so the container runtime or image default applies."]
+    rel: [get-privileged-pods, get-root-containers, check-pod-security-standards]
+
+  get-pod-service-account:
+    p: Show the service account of pods and whether its token is mounted.
+    a: [pod]
+    list: pods
+    sel: "[--field-selector=metadata.name=${pod}]"
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      SERVICE-ACCOUNT: .spec.serviceAccountName
+      AUTOMOUNT-TOKEN: .spec.automountServiceAccountToken
+    concept: rbac
+    rel: [get-service-accounts, check-service-account-permission, get-spiffe-identity]
+
+  get-pod-volume-mounts:
+    p: List where each container mounts its volumes, and the kind of each volume.
+    a: [pod+]
+    b: |
+      table "CONTAINER,VOLUME,MOUNT-PATH,READ-ONLY,SUB-PATH" tpl @mounts pod ${pod}
+      note ""
+      table "VOLUME,KIND,SOURCE" tpl @vols pod ${pod}
+    fmt: table,text
+    tpl:
+      mounts: '{{range $c := .spec.containers}}{{range $c.volumeMounts}}{{$c.name}}{{"\t"}}{{.name}}{{"\t"}}{{.mountPath}}{{"\t"}}{{.readOnly}}{{"\t"}}{{.subPath}}{{"\n"}}{{end}}{{end}}'
+      vols: '{{range .spec.volumes}}{{$e := printf "%v" .emptyDir}}{{$pr := printf "%v" .projected}}{{.name}}{{"\t"}}{{if .persistentVolumeClaim}}PersistentVolumeClaim{{"\t"}}{{.persistentVolumeClaim.claimName}}{{else if .configMap}}ConfigMap{{"\t"}}{{.configMap.name}}{{else if .secret}}Secret{{"\t"}}{{.secret.secretName}}{{else if and (ne $e "<nil>") (ne $e "<no value>")}}EmptyDir{{"\t"}}{{else if .hostPath}}HostPath{{"\t"}}{{.hostPath.path}}{{else if and (ne $pr "<nil>") (ne $pr "<no value>")}}Projected{{"\t"}}{{else if .csi}}CSI{{"\t"}}{{.csi.driver}}{{else}}Other{{"\t"}}{{end}}{{"\n"}}{{end}}'
+    concept: storage
+    notes: ["Only names and paths are shown. Secret and ConfigMap contents are never read."]
+    rel: [check-volume-mounts, get-persistent-volume-claims, get-host-path-volumes]
+
+  get-running-pods:
+    p: List pods whose phase is Running.
+    list: pods
+    sel: "--field-selector=status.phase=Running"
+    notes: ["Running means the containers started. It does not mean Ready: check the READY column or run get-unhealthy-pods."]
+    rel: [get-pods, get-unhealthy-pods, get-pending-pods]
+
+  get-pending-pods:
+    p: List pods that are stuck in Pending (not scheduled or still starting).
+    list: pods
+    sel: "--field-selector=status.phase=Pending"
+    w: ["A deployment does not become ready.", "You suspect the cluster is out of CPU, memory or matching nodes."]
+    rel: [diagnose-pending-pod, get-cluster-capacity, get-node-taints, get-pod-events]
+
+  get-failed-pods:
+    p: List pods whose phase is Failed (all containers stopped, at least one with an error).
+    list: pods
+    sel: "--field-selector=status.phase=Failed"
+    rel: [get-failed-jobs, get-termination-reasons, get-pod-errors]
+
+  get-terminating-pods:
+    p: List pods that are being deleted and have not finished terminating.
+    list: pods
+    where: .metadata.deletionTimestamp
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      STATUS: .status.phase
+      "DELETION-REQUESTED:age": .metadata.deletionTimestamp
+      GRACE-SECONDS: .metadata.deletionGracePeriodSeconds
+      FINALIZERS: .metadata.finalizers[]
+      NODE: .spec.nodeName
+    w: ["A pod has been 'Terminating' for a long time.", "A namespace or node drain does not finish."]
+    notes: ["A pod that stays Terminating usually waits for a finalizer or for an unreachable node. Removing finalizers by hand can leak resources; find the cause first."]
+    rel: [get-not-ready-nodes, describe-pod, diagnose-node]
+
+  get-crashloop-pods:
+    p: List containers that are in CrashLoopBackOff.
+    list: pods
+    sub: .status.containerStatuses
+    where: 'and .state.waiting (eq .state.waiting.reason "CrashLoopBackOff")'
+    cols: *ccols
+    concept: error
+    rel: [diagnose-crashloop, get-previous-logs, get-restart-history, get-termination-reasons]
+
+  get-image-pull-errors:
+    p: List containers that cannot pull their image (ImagePullBackOff, ErrImagePull, InvalidImageName).
+    list: pods
+    sub: .status.containerStatuses
+    where: 'and .state.waiting (or (eq .state.waiting.reason "ImagePullBackOff") (eq .state.waiting.reason "ErrImagePull") (eq .state.waiting.reason "InvalidImageName") (eq .state.waiting.reason "ErrImageNeverPull") (eq .state.waiting.reason "RegistryUnavailable"))'
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      IMAGE: .image
+      REASON: .state.waiting.reason
+      "MESSAGE:unq": '={{with .state.waiting.message}}{{printf "%q" .}}{{end}}'
+    concept: error
+    rel: [diagnose-image-pull, check-registry-access, create-registry-secret, load-image-into-kind]
+
+  get-oom-killed-pods:
+    p: List containers that were stopped because they used more memory than their limit (OOMKilled).
+    list: pods
+    sub: .status.containerStatuses
+    where: 'or (and .state.terminated (eq .state.terminated.reason "OOMKilled")) (and .lastState.terminated (eq .lastState.terminated.reason "OOMKilled"))'
+    cols:
+      NAMESPACE: $p.metadata.namespace
+      POD: $p.metadata.name
+      CONTAINER: .name
+      RESTARTS: .restartCount
+      LAST-REASON: '={{with .lastState.terminated}}{{.reason}}{{end}}'
+      LAST-FINISHED: '={{with .lastState.terminated}}{{.finishedAt}}{{end}}'
+    concept: error
+    rel: [diagnose-oom, check-deployment-resources, get-pod-memory, get-pods-without-limits]
+
+  get-unhealthy-pods:
+    p: List pods that are not healthy (not Running or Succeeded, or Running but not Ready).
+    list: pods
+    rowpre: '{{$bad := false}}{{if and (ne .status.phase "Running") (ne .status.phase "Succeeded")}}{{$bad = true}}{{end}}{{if eq .status.phase "Running"}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$bad = true}}{{end}}{{end}}{{end}}'
+    where: $bad
+    w: ["You want one list of everything that needs attention.", "As a first look when users report a problem."]
+    rel: [get-pod-errors, get-pending-pods, get-crashloop-pods, diagnose-namespace]
+
+  wait-for-pod:
+    p: Wait until a pod is Ready (or another condition holds), up to the time limit.
+    a: [pod+, "for=condition=Ready|str|Condition to wait for, in kubectl wait syntax"]
+    b: |
+      note "Waiting up to ${timeout}s for pod/${pod}: ${for}"
+      wait --for=${for} pod/${pod}
+      note "Condition met."
+    ex: ["--pod grocery-api-7d9f8b6c5-x2x4q --for jsonpath={.status.phase}=Running --timeout 2m"]
+    errors: ["Timeout (exit 7): the pod did not reach the condition in time."]
+    rel: [wait-for-deployment, get-pod-conditions, diagnose-pod]
+
+  watch-pods:
+    p: Refresh the pod list every few seconds until Ctrl+C or the time limit.
+    list: pods
+    pre: set watch = true
+    fmt: table,text
+    ex: ["--namespace demo --interval 2 --timeout 10m"]
+    notes: ["The watch stops by itself after --timeout (default from DEFAULT_TIMEOUT) so it can never run forever."]
+    rel: [get-pods, watch-deployment, watch-replica-count]
+
+  exec-pod:
+    p: Run a command inside a container of a pod (interactive shell with --tty).
+    a: [pod+, container, "tty!|Attach an interactive terminal (-it)"]
+    op: change
+    dryrun: false
+    b: |
+      banner "Run a command inside pod/${pod}"
+      knstream exec ${pod} [--container=${container}] ?tty:-it -- @@
+    ex: ["--pod grocery-api-7d9f8b6c5-x2x4q -- ls -l /tmp", "--pod grocery-api-7d9f8b6c5-x2x4q --tty -- sh"]
+    noauto_ex: true
+    x: "A pod is like an employee workstation. This script lets you step up to that workstation and run one command there. Whatever you run can change files inside the container, so it is treated as a change operation."
+    perms: ["create pods/exec", "get pods"]
+    notes: ["Commands run with the container's own permissions. Changes inside the container are lost when it restarts.", "Many hardened images have no shell; use deploy-network-test-pod or kubectl debug instead."]
+    errors: ["executable file not found: the image has no such program (many minimal images have no shell)."]
+    rel: [get-pod-logs, port-forward-pod, deploy-network-test-pod, copy-file-from-pod]
+
+  port-forward-pod:
+    p: Open a temporary tunnel from a local port to a port of one pod.
+    a: [pod+, local-port+, remote-port+, "address=127.0.0.1|str|Local address to listen on"]
+    b: |
+      note "Forwarding ${address}:${local-port} -> pod/${pod}:${remote-port}. Press Ctrl+C to stop."
+      knstream port-forward pod/${pod} ${local-port}:${remote-port} --address=${address}
+    perms: ["create pods/portforward", "get pods"]
+    notes: ["The tunnel listens on 127.0.0.1 only unless you change --address. It bypasses Services, Istio sidecars and NetworkPolicies, so it does not prove that in-cluster traffic works.", "The tunnel ends when the pod restarts."]
+    rel: [port-forward-service, check-http-endpoint, exec-pod]
+
+  copy-file-to-pod:
+    p: Copy a local file into a container of a pod.
+    a: [pod+, "local-path+|file|File on this computer", "remote-path+|path-abs|Destination path inside the container", container]
+    op: change
+    b: |
+      mutate-preview "Copy ${local-path} into pod/${pod}:${remote-path}" cp ${local-path} ${NS}/${pod}:${remote-path} [--container=${container}]
+    perms: ["create pods/exec", "get pods"]
+    notes: ["kubectl cp needs the 'tar' program inside the container.", "The copy is lost when the container restarts. Use a ConfigMap or a volume for anything that must stay."]
+    rel: [copy-file-from-pod, exec-pod, create-configmap-from-file]
+
+  copy-file-from-pod:
+    p: Copy a file from a container of a pod to this computer.
+    a: [pod+, "remote-path+|path-abs|File inside the container", "local-path+|path|Destination on this computer", container]
+    op: read
+    b: |
+      note "Copying pod/${pod}:${remote-path} to ${local-path}"
+      knlong cp ${NS}/${pod}:${remote-path} ${local-path} [--container=${container}]
+      note "Saved to ${local-path}"
+    perms: ["create pods/exec", "get pods"]
+    notes: ["kubectl cp needs the 'tar' program inside the container.", "Copied files can contain sensitive data. Store them carefully."]
+    rel: [copy-file-to-pod, export-logs, exec-pod]
+
+  delete-pod:
+    p: Delete one pod after confirmation; its controller normally starts a replacement.
+    a: [pod+, "grace-period|int|Seconds to wait for a clean shutdown (default: the pod's own setting)"]
+    b: |
+      let owner = tpl '{{range .metadata.ownerReferences}}{{.kind}}/{{.name}} {{end}}' pod ${pod}
+      if owner
+        note "This pod is managed by ${owner}. Kubernetes will create a replacement pod after the delete."
+      else
+        note "This pod has no controller. It will NOT be recreated after the delete."
+      end
+      destroy "Delete pod/${pod}" delete pod ${pod} [--grace-period=${grace-period}] --wait=false
+    downtime: possible
+    x: "A pod is like one employee at a workstation. Deleting the pod sends that employee home. If a staffing plan (a Deployment or other controller) owns the pod, a replacement arrives automatically; if nothing owns it, the workstation stays empty."
+    notes: ["Deleting a controller-managed pod restarts one copy; it does not remove the application. Use delete-deployment to remove the application.", "With a single replica, users may see errors until the replacement is Ready."]
+    rel: [restart-deployment, get-pods, wait-for-pod, delete-deployment]

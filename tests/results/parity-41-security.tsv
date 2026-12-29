@@ -1,0 +1,12 @@
+get-privileged-pods	41-security	read-only	0	0	OK	ok
+get-root-containers	41-security	read-only	0	0	OK	ok
+get-host-network-pods	41-security	read-only	0	0	OK	ok
+get-host-path-volumes	41-security	read-only	0	0	OK	ok
+get-unrestricted-capabilities	41-security	read-only	0	0	OK	ok
+get-pods-without-limits	41-security	read-only	0	0	OK	ok
+get-pods-without-probes	41-security	read-only	0	0	OK	ok
+check-pod-security-standards	41-security	read-only	0	0	OK	ok
+check-namespace-security	41-security	read-only	0	0	OK	ok
+check-network-isolation	41-security	read-only	0	0	OK	ok
+check-public-services	41-security	read-only	0	0	OK	ok
+generate-security-report	41-security	read-only	0	0	OK	ok

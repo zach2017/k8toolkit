@@ -1,0 +1,32 @@
+flowchart TB
+  subgraph C["Cluster"]
+    subgraph SYS["kube-system (protected)"]
+      DNS["CoreDNS"]
+    end
+    subgraph IS["istio-system"]
+      ISTIOD["istiod"]
+    end
+    subgraph IG["istio-ingress"]
+      GW["Ingress gateway"]
+    end
+    subgraph ID["identity"]
+      KC["Keycloak"]
+    end
+    subgraph DB["database"]
+      PG[("PostgreSQL")]
+    end
+    subgraph DEMO["demo"]
+      APPS["Java applications"]
+    end
+    subgraph MON["monitoring"]
+      PROM["Prometheus and Grafana"]
+    end
+    subgraph KEDA["keda"]
+      KO["KEDA operator"]
+    end
+  end
+  GW --> APPS
+  APPS --> KC
+  KC --> PG
+  PROM -. "scrapes" .-> APPS
+  KO -. "scales" .-> APPS

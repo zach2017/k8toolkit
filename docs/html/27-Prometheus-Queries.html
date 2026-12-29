@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Prometheus Queries - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="prometheus-queries">Prometheus Queries</h1>
+<blockquote>
+<p>Collect numbers from every part of the platform and ask questions
+about them - starting with the simplest: is it up?</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Prometheus collects <strong>metrics</strong>: numbers with a name and
+labels, read every few seconds from every pod that offers them. You ask
+questions in a small language called PromQL.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Logs tell you what happened in one place. Metrics tell you how the
+whole system is doing over time: how many requests, how many errors, how
+slow, how full. Most alerts and all autoscaling rules are built on
+them.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>A <strong>ServiceMonitor</strong> tells Prometheus which Services to
+read. The Java applications offer their numbers at
+<code>/actuator/prometheus</code> on the management port. Istio, KEDA,
+Keycloak and Kubernetes itself offer theirs.</p>
+<p>The full list of ready-made queries, each explained - what it
+measures, where the number comes from, what "no data" means - is in <a
+href="prometheus/Prometheus-Queries-and-Troubleshooting.html">prometheus/Prometheus-Queries-and-Troubleshooting.md</a>.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Prometheus is like the attendance register: every few seconds it
+writes down numbers about every class.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Prometheus monitoring</strong></p>
+<figure><img src="img/prometheus-monitoring.png" alt="Diagram: Prometheus monitoring"><figcaption>Prometheus monitoring</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code>, <code>helm</code>; about 2 GB of free memory
+in the cluster for the monitoring stack.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Install: <code>install-prometheus</code> (with
+<code>--dry-run</code> first).</li>
+<li>Add the toolkit's monitors, rules and dashboards:
+<code>install-monitoring-config</code>.</li>
+<li>Check that targets are found:
+<code>check-prometheus-targets</code>.</li>
+<li>Ask your first question: <code>query-prometheus</code> with
+<code>--query up</code>.</li>
+<li>Check the applications: <code>check-java-metrics</code>,
+<code>check-istio-metrics</code>, <code>check-keda-metrics</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>MONITORING_NAMESPACE</code></td>
+<td><code>monitoring</code></td>
+<td>Namespace of the monitoring stack.</td>
+</tr>
+<tr class="even">
+<td><code>PROMETHEUS_SERVICE</code></td>
+<td><code>prometheus-operated:9090</code></td>
+<td>Service name of Prometheus.</td>
+</tr>
+<tr class="odd">
+<td><code>PROMETHEUS_URL</code></td>
+<td><code>(empty)</code></td>
+<td>Address used by query scripts; empty means port-forward to the
+Service.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Install the Prometheus monitoring stack (Prometheus Operator,
+Prometheus, Alertmanager, kube-state-metrics, node exporter and Grafana)
+with the kube-prometheus-stack chart</td>
+<td><code>./scripts/34-prometheus/install-prometheus.sh --dry-run</code></td>
+<td><code>scripts\34-prometheus\install-prometheus.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Install the toolkit's monitoring rules - scrape configuration for
+Istio, Java, KEDA and Keycloak, alert rules and Grafana dashboards</td>
+<td><code>./scripts/34-prometheus/install-monitoring-config.sh --dry-run</code></td>
+<td><code>scripts\34-prometheus\install-monitoring-config.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Show a one-page health summary of Prometheus - pods, readiness,
+scrape targets and firing alerts</td>
+<td><code>./scripts/34-prometheus/get-prometheus-status.sh</code></td>
+<td><code>scripts\34-prometheus\get-prometheus-status.bat</code></td>
+</tr>
+<tr class="even">
+<td>List what Prometheus scrapes - every target with its health and last
+error</td>
+<td><code>./scripts/34-prometheus/get-prometheus-targets.sh</code></td>
+<td><code>scripts\34-prometheus\get-prometheus-targets.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check that Prometheus has targets, that none is down, and that the
+monitors the toolkit expects are present</td>
+<td><code>./scripts/34-prometheus/check-prometheus-targets.sh</code></td>
+<td><code>scripts\34-prometheus\check-prometheus-targets.bat</code></td>
+</tr>
+<tr class="even">
+<td>Run a PromQL query and show the current result - one row per
+series</td>
+<td><code>./scripts/34-prometheus/query-prometheus.sh --query up</code></td>
+<td><code>scripts\34-prometheus\query-prometheus.bat --query up</code></td>
+</tr>
+<tr class="odd">
+<td>Run a PromQL query over a period and show the values over time</td>
+<td><code>./scripts/34-prometheus/query-prometheus-range.sh --query 'sum(rate(istio_requests_total[5m]))' --since 1h --step 5m</code></td>
+<td><code>scripts\34-prometheus\query-prometheus-range.bat --query 'sum(rate(istio_requests_total[5m]))' --since 1h --step 5m</code></td>
+</tr>
+<tr class="even">
+<td>Run a PromQL query (current value or a period) and save the result
+to a file</td>
+<td><code>./scripts/34-prometheus/export-prometheus-results.sh --query up --output-file ./output/up.csv</code></td>
+<td><code>scripts\34-prometheus\export-prometheus-results.bat --query up --output-file .\output/up.csv</code></td>
+</tr>
+<tr class="odd">
+<td>List the alerts that are pending or firing right now</td>
+<td><code>./scripts/34-prometheus/get-prometheus-alerts.sh</code></td>
+<td><code>scripts\34-prometheus\get-prometheus-alerts.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that the metrics of the Java (Spring Boot) applications in a
+namespace arrive in Prometheus</td>
+<td><code>./scripts/34-prometheus/check-java-metrics.sh --namespace demo</code></td>
+<td><code>scripts\34-prometheus\check-java-metrics.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Check that Istio's traffic and control plane metrics arrive in
+Prometheus, and show mTLS share and error rate</td>
+<td><code>./scripts/34-prometheus/check-istio-metrics.sh</code></td>
+<td><code>scripts\34-prometheus\check-istio-metrics.bat</code></td>
+</tr>
+<tr class="even">
+<td>Create or update a ServiceMonitor - tell Prometheus to scrape the
+pods behind a Service</td>
+<td><code>./scripts/34-prometheus/create-service-monitor.sh --namespace demo --name grocery-api --label app.kubernetes.io/name=grocery-api --port http-management --path /actuator/prometheus --dry-run</code></td>
+<td><code>scripts\34-prometheus\create-service-monitor.bat --namespace demo --name grocery-api --label app.kubernetes.io/name=grocery-api --port http-management --path /actuator/prometheus --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="install-prometheus"><code>install-prometheus</code></h3>
+<p>Install the Prometheus monitoring stack (Prometheus Operator,
+Prometheus, Alertmanager, kube-state-metrics, node exporter and Grafana)
+with the kube-prometheus-stack chart.</p>
+<p>Prometheus is the store's stock-taker: every 30 seconds it walks past
+every shelf (every pod), reads the numbers on the labels (the metrics)
+and writes them into its book with the time. Grafana draws charts from
+the book; Alertmanager rings the bell.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm status &lt;release&gt; --namespace=&lt;monitoring_namespace&gt; --output=json</code></li>
+<li><code>kubectl get customresourcedefinition prometheuses.monitoring.coreos.com -o name</code></li>
+<li><code>kubectl create namespace &lt;monitoring_namespace&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl get secret grafana-admin --namespace=&lt;monitoring_namespace&gt; -o name</code></li>
+<li><code>helm upgrade --install &lt;pinned prometheus chart from config/versions.yaml&gt; --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/install-prometheus.sh</code></li>
+</ul>
+<h3
+id="install-monitoring-config"><code>install-monitoring-config</code></h3>
+<p>Install the toolkit's monitoring rules - scrape configuration for
+Istio, Java, KEDA and Keycloak, alert rules and Grafana dashboards.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+installs the pinned version of the Prometheus metrics with Helm and
+waits until it is ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition podmonitors.monitoring.coreos.com -o name</code></li>
+<li><code>helm upgrade --install &lt;release&gt; &lt;root&gt;/helm/monitoring --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/install-monitoring-config.sh</code></li>
+</ul>
+<h3 id="get-prometheus-status"><code>get-prometheus-status</code></h3>
+<p>Show a one-page health summary of Prometheus - pods, readiness,
+scrape targets and firing alerts.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+reads the current Prometheus metrics and shows them, so you can see what
+exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition prometheuses.monitoring.coreos.com -o name</code></li>
+<li><code>kubectl get prometheuses.monitoring.coreos.com -o name</code></li>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/get-prometheus-status.sh --output json</code></li>
+</ul>
+<h3 id="get-prometheus-targets"><code>get-prometheus-targets</code></h3>
+<p>List what Prometheus scrapes - every target with its health and last
+error.</p>
+<p>A target is one shelf on the stock-taker's round. 'up' means the last
+visit worked; 'down' means the shelf could not be read, and its numbers
+are missing from the book since then.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/get-prometheus-targets.sh --health down</code></li>
+</ul>
+<h3
+id="check-prometheus-targets"><code>check-prometheus-targets</code></h3>
+<p>Check that Prometheus has targets, that none is down, and that the
+monitors the toolkit expects are present.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+inspects the Prometheus metrics and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/check-prometheus-targets.sh --output json</code></li>
+</ul>
+<h3 id="query-prometheus"><code>query-prometheus</code></h3>
+<p>Run a PromQL query and show the current result - one row per
+series.</p>
+<p>PromQL is the question you ask the stock-taker's book. 'rate(x[5m])'
+means 'how fast did x grow, per second, over the last five minutes';
+'sum by (label)' adds the answers up per group.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/query-prometheus.sh --query 'sum by (destination_workload, response_code) (rate(istio_requests_total[5m]))'</code></li>
+</ul>
+<h3 id="query-prometheus-range"><code>query-prometheus-range</code></h3>
+<p>Run a PromQL query over a period and show the values over time.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+asks a question about the Prometheus metrics and prints the answer.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/query-prometheus-range.sh --query 'sum by (deployment) (kube_deployment_status_replicas_available{namespace="demo"})' --since 30m --step 1m --output csv</code></li>
+</ul>
+<h3
+id="export-prometheus-results"><code>export-prometheus-results</code></h3>
+<p>Run a PromQL query (current value or a period) and save the result to
+a file.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+saves a copy of the Prometheus metrics to a file.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/export-prometheus-results.sh --query 'sum(rate(istio_requests_total[5m]))' --since 2h --step 1m --output-file ./output/request-rate.csv</code></li>
+</ul>
+<h3 id="get-prometheus-alerts"><code>get-prometheus-alerts</code></h3>
+<p>List the alerts that are pending or firing right now.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+reads the current Prometheus metrics and shows them, so you can see what
+exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/get-prometheus-alerts.sh --output json</code></li>
+</ul>
+<h3 id="check-java-metrics"><code>check-java-metrics</code></h3>
+<p>Check that the metrics of the Java (Spring Boot) applications in a
+namespace arrive in Prometheus.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+inspects the Prometheus metrics and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/check-java-metrics.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="check-istio-metrics"><code>check-istio-metrics</code></h3>
+<p>Check that Istio's traffic and control plane metrics arrive in
+Prometheus, and show mTLS share and error rate.</p>
+<p>Prometheus is like the store's activity records: every few seconds it
+writes down numbers such as queue length and sales per till. This script
+inspects the Prometheus metrics and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/check-istio-metrics.sh --output markdown</code></li>
+</ul>
+<h3 id="create-service-monitor"><code>create-service-monitor</code></h3>
+<p>Create or update a ServiceMonitor - tell Prometheus to scrape the
+pods behind a Service.</p>
+<p>A ServiceMonitor is an entry on the stock-taker's route plan: 'also
+visit every shelf with THIS label, read the numbers at THAT door'.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get customresourcedefinition servicemonitors.monitoring.coreos.com -o name</code></li>
+<li><code>kubectl apply -f &lt;generated manifest: ServiceMonitor&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/34-prometheus/create-service-monitor.sh --namespace demo --name grocery-api --label app.kubernetes.io/name=grocery-api --port http-management --path /actuator/prometheus</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>install-prometheus</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>install-monitoring-config</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>get-prometheus-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-prometheus-targets</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>check-prometheus-targets</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>query-prometheus</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>query-prometheus-range</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>export-prometheus-results</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-prometheus-alerts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>check-java-metrics</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-istio-metrics</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>create-service-monitor</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/34-prometheus/get-prometheus-status.sh</code> - Show
+a one-page health summary of Prometheus - pods, readiness, scrape
+targets and firing alerts.</li>
+<li><code>./scripts/34-prometheus/check-prometheus-targets.sh</code> -
+Check that Prometheus has targets, that none is down, and that the
+monitors the toolkit expects are present.</li>
+<li><code>./scripts/34-prometheus/check-prometheus-scraping.sh --namespace demo</code>
+- Check whether the pods of a namespace are scraped by Prometheus, and
+why not if they are missing.</li>
+<li><code>./scripts/34-prometheus/check-service-monitors.sh --namespace demo</code>
+- Check the ServiceMonitors of a namespace - does each one select a
+Service, and does that Service have the named port?</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Reading "no data" as "no problem".</td>
+<td>No data can mean the thing is not scraped at all. Check the target
+first. The toolkit never treats missing metrics as healthy.</td>
+</tr>
+<tr class="even">
+<td>A ServiceMonitor that selects nothing.</td>
+<td>Labels must match the Service, and Prometheus must be allowed to
+watch that namespace. <code>check-service-monitors</code> checks
+both.</td>
+</tr>
+<tr class="odd">
+<td>Using <code>rate()</code> on a gauge.</td>
+<td><code>rate()</code> is for counters that only go up. For a gauge use
+the value itself or <code>avg_over_time()</code>.</td>
+</tr>
+<tr class="even">
+<td>Labels with endless values (user ids, full URLs).</td>
+<td>Every new value is a new series. Prometheus runs out of memory.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A target is DOWN.</td>
+<td><code>check-prometheus-scraping</code></td>
+</tr>
+<tr class="even">
+<td>A query returns nothing.</td>
+<td><code>check-prometheus-targets</code></td>
+</tr>
+<tr class="odd">
+<td>Prometheus itself is unhealthy.</td>
+<td><code>diagnose-prometheus</code></td>
+</tr>
+<tr class="even">
+<td>A monitor is ignored.</td>
+<td><code>check-service-monitors</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Prometheus and Grafana are not published through the gateway by
+default; use <code>port-forward-prometheus</code>.</li>
+<li>Metrics can reveal names, paths and volumes of traffic. Treat them
+as internal.</li>
+<li>In STRICT mTLS namespaces, scraping needs either a sidecar on
+Prometheus or a port-level exception; the monitoring chart documents
+both.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/34-prometheus/uninstall-monitoring-config.sh --dry-run</code>
+- Remove the toolkit's monitoring rules (scrape configuration, alert
+rules and dashboards).</li>
+<li><code>./scripts/34-prometheus/uninstall-prometheus.sh --dry-run</code>
+- Remove the Prometheus monitoring stack (its stored metrics are lost;
+the CRDs and your monitors stay).</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://prometheus-operator.dev/docs/developer/getting-started/">https://prometheus-operator.dev/docs/developer/getting-started/</a></li>
+<li><a
+href="https://prometheus.io/docs/practices/naming/">https://prometheus.io/docs/practices/naming/</a></li>
+<li><a
+href="https://prometheus.io/docs/prometheus/latest/querying/basics/">https://prometheus.io/docs/prometheus/latest/querying/basics/</a></li>
+<li><a
+href="https://prometheus.io/docs/prometheus/latest/querying/api/">https://prometheus.io/docs/prometheus/latest/querying/api/</a></li>
+<li><a
+href="https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack">https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack</a></li>
+<li><a
+href="https://prometheus-operator.dev/docs/api-reference/api/">https://prometheus-operator.dev/docs/api-reference/api/</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/metrics/">https://istio.io/latest/docs/reference/config/metrics/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="28-Grafana-Dashboards.html">Grafana Dashboards</a> -
+Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

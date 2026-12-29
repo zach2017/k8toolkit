@@ -1,0 +1,300 @@
+category: 18-kind
+title: Kind (local clusters)
+concept: kind
+doc: docs/07-Kind-Guide.md
+traits: [nons]
+about: |
+  Work with an EXISTING local Kind cluster: list clusters and nodes, load
+  images, set up and check a local registry on localhost:5001, and inspect
+  the Docker network and port mappings. The toolkit does not create or delete
+  Kind clusters.
+
+  Five different things are called "localhost" on a Kind computer:
+    - your computer: localhost:5001 is the registry you publish there;
+    - a Docker container: localhost is that container only;
+    - a Kind node (itself a container): localhost is that node;
+    - a pod: localhost is that pod;
+    - the registry container: reachable from nodes as kind-registry:5000.
+  Images are therefore NAMED localhost:5001/app:tag, and each node is told
+  that this name is served by http://kind-registry:5000.
+docs:
+  - https://kind.sigs.k8s.io/docs/user/quick-start/
+  - https://kind.sigs.k8s.io/docs/user/local-registry/
+  - https://kind.sigs.k8s.io/docs/user/loadbalancer/
+
+tpl:
+  hosts-toml: |
+    [host."http://%{registry-name}:5000"]
+  registry-configmap: |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: local-registry-hosting
+      namespace: kube-public
+    data:
+      localRegistryHosting.v1: |
+        host: "localhost:%{registry-port}"
+        help: "https://kind.sigs.k8s.io/docs/user/local-registry/"
+
+x-args:
+  cluster: &cluster "cluster-name=@CFG:CLUSTER_NAME|name|Kind cluster name (as shown by list-kind-clusters)"
+  regname: &regname "registry-name=kind-registry|name|Name of the registry container"
+  regport: &regport "registry-port=5001|port|Port of the registry on this computer"
+
+tasks:
+  list-kind-clusters:
+    p: List the Kind clusters on this computer.
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      run kind get clusters
+      note "The kubectl context of a Kind cluster is called kind-NAME (for example kind-demo-cluster)."
+    ex: [""]
+    noauto_ex: true
+    deps: [kind]
+    rel: [get-kind-cluster-status, get-kind-nodes, list-contexts, switch-context]
+
+  get-kind-nodes:
+    p: List the node containers of a Kind cluster with image, status and published ports.
+    a: [*cluster]
+    op: local
+    nokubectl: true
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      require cluster-name
+      table "NODE,IMAGE,STATUS,PORTS" x docker ps --all --filter=label=io.x-k8s.kind.cluster=${cluster-name} --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+    ex: ["--cluster-name demo-cluster", "--cluster-name demo-cluster --output json"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["Each Kind node is a Docker container. IMAGE shows the Kubernetes version of the node (kindest/node:vX.Y.Z).", "An empty table means no cluster with that name exists on this computer."]
+    rel: [list-kind-clusters, get-nodes, check-kind-port-mappings, get-docker-containers]
+
+  get-kind-cluster-status:
+    p: Check that a Kind cluster exists, its node containers run and its API server answers.
+    a: [*cluster]
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require cluster-name
+      lreport "Kind cluster status"
+      field "Cluster" "${cluster-name}"
+      field "kubectl context" "kind-${cluster-name}"
+      check "kind is installed" ok "" 3 "The kind command was not found on PATH." "install-local-tool check-kind" fn tk_tool_version kind
+      check "Docker is running" ok "" 4 "Kind needs a running Docker engine." "get-docker-status" x docker info --format '{{.ServerVersion}}'
+      check "The cluster exists" nonempty "" 6 "kind does not know a cluster with this name." "list-kind-clusters" grep ^${cluster-name}$ x kind get clusters
+      evidence "Node containers" x docker ps --all --filter=label=io.x-k8s.kind.cluster=${cluster-name} --format '{{.Names}}: {{.Status}} ({{.Image}})'
+      wcheck "No node container is stopped" empty "" 4 "A stopped node container means the cluster is down. Start it with 'docker start NAME' (Docker restarts Kind nodes after a reboot only when they were running)." "get-kind-nodes get-docker-containers" x docker ps --all --filter=label=io.x-k8s.kind.cluster=${cluster-name} --filter=status=exited --format '{{.Names}}'
+      check "The kubectl context kind-${cluster-name} exists" ok "" 14 "kubectl has no context for this cluster. Create one with get-kind-kubeconfig." "list-contexts get-kind-kubeconfig" fn tk_context_exists kind-${cluster-name}
+      check "The API server answers" ok "" 4 "The API server did not answer on the kind-${cluster-name} context." "check-cluster-connectivity check-api-server" x kubectl --context=kind-${cluster-name} --request-timeout=10s get --raw=/readyz
+      endreport
+    ex: ["--cluster-name demo-cluster", "--cluster-name demo-cluster --output json"]
+    noauto_ex: true
+    deps: [docker]
+    rel: [list-kind-clusters, get-kind-nodes, get-cluster-status, check-cluster-connectivity]
+
+  get-kind-kubeconfig:
+    p: Save the kubeconfig of a Kind cluster to a private file (it contains an administrator key).
+    a: [*cluster, "file|path|File to write (default: output/kind-NAME.kubeconfig)", "internal!|Use the cluster-internal API address (for other containers on the kind network)", force]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      require cluster-name
+      default file = ${OUT}/kind-${cluster-name}.kubeconfig
+      save-to ${file} x kind get kubeconfig --name=${cluster-name} ?internal:--internal
+      note "Use it with: --kubeconfig ${file}   (or merge it into your own kubeconfig with: kind export kubeconfig --name ${cluster-name})"
+      note "This file grants full control of the cluster. Keep it private and never commit it."
+    ex: ["--cluster-name demo-cluster", "--cluster-name demo-cluster --file ./output/kind.kubeconfig --force"]
+    noauto_ex: true
+    deps: [kind]
+    notes: ["The kubeconfig is written to a file instead of the screen because it contains the cluster administrator's private key.", "On Linux and macOS the file is created readable by you only."]
+    rel: [backup-kubeconfig, list-contexts, check-kubeconfig, get-kind-cluster-status]
+
+  load-image-into-kind:
+    p: Copy a local Docker image straight into the nodes of a Kind cluster (no registry needed).
+    a: ["image+|image|Local image, as NAME:TAG", *cluster, "nodes|str|Comma-separated node names (default: every node)", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      require cluster-name
+      if !ok fn tk_image_pinned ${image}
+        fail 2 "'${image}' has no fixed tag. With the tag 'latest' Kubernetes tries to pull the image from a registry instead of using the loaded copy."
+      end
+      exec kind load docker-image ${image} --name=${cluster-name} [--nodes=${nodes}]
+      if !dry-run
+        note "Loaded. Deploy with imagePullPolicy IfNotPresent (the toolkit default for Kind) so the node uses its local copy."
+      end
+    ex: ["--image java-api-server:1.0.0 --cluster-name demo-cluster", "--image localhost:5001/java-api-server:1.0.0 --cluster-name demo-cluster --dry-run"]
+    noauto_ex: true
+    deps: [kind, docker]
+    x: "A Kind node is a computer inside your computer, with its own shelf of images. Building an image puts it on YOUR shelf, not on the node's. This script carries the image over to the node's shelf, so a pod can start from it without any registry."
+    notes: ["This is the simplest way to run your own image on Kind. The alternative is a local registry (create-local-registry, connect-kind-registry).", "ImagePullBackOff after loading usually means the image name or tag in the Deployment differs from what was loaded, or imagePullPolicy is Always.", "The image must match the node architecture."]
+    rel: [load-image-archive-into-kind, build-docker-image, load-java-image-kind, diagnose-image-pull]
+
+  load-image-archive-into-kind:
+    p: Load images from a tar archive into the nodes of a Kind cluster.
+    a: ["archive+|file|Archive created with save-docker-image", *cluster, "nodes|str|Comma-separated node names (default: every node)", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      require cluster-name
+      exec kind load image-archive ${archive} --name=${cluster-name} [--nodes=${nodes}]
+    ex: ["--archive ./output/images.tar --cluster-name demo-cluster", "--archive ./output/images.tar --cluster-name demo-cluster --dry-run"]
+    noauto_ex: true
+    deps: [kind]
+    notes: ["Useful without internet access: save the images on a connected computer, copy the archive, load it here.", "Verify the archive checksum first (validate-offline-bundle)."]
+    rel: [load-image-into-kind, save-docker-image, import-image-archives]
+
+  create-local-registry:
+    p: Start a local container registry on localhost:5001 (or show that it already runs).
+    a: [*regname, *regport, "image|image|Registry image (default: pinned in config/versions.yaml)", dry-run]
+    op: local
+    nokubectl: true
+    fmt: text
+    b: |
+      default image = ${VER.images.registry}
+      if ok x docker inspect --type=container ${registry-name} --format '{{.Name}}'
+        let? running = x docker inspect --type=container ${registry-name} --format '{{.State.Running}}'
+        if running == true
+          note "Registry container '${registry-name}' is already running. Nothing to do."
+        else
+          exec docker start ${registry-name}
+          note "Started the existing registry container '${registry-name}'."
+        end
+      else
+        exec docker run --detach --restart=always --publish=127.0.0.1:${registry-port}:5000 --network=bridge --name=${registry-name} ${image}
+        note "Registry started. It listens on 127.0.0.1:${registry-port} only (this computer)."
+      end
+      note "Next: connect-kind-registry, then push images as localhost:${registry-port}/NAME:TAG."
+    ex: ["", "--registry-port 5001 --dry-run"]
+    noauto_ex: true
+    deps: [docker]
+    notes: ["The registry is published on 127.0.0.1 only, so other computers on your network cannot reach it.", "It has no password and no TLS. That is acceptable for a registry that only this computer can reach; never expose it.", "Images are kept inside the container; removing the container removes them."]
+    rel: [connect-kind-registry, check-kind-registry, push-docker-image, load-image-into-kind]
+
+  connect-kind-registry:
+    p: Teach the nodes of a Kind cluster that localhost:5001 means the local registry container.
+    a: [*cluster, *regname, *regport, dry-run]
+    op: change
+    traits: [nons, change]
+    fmt: text
+    b: |
+      require cluster-name
+      if !ok x docker inspect --type=container ${registry-name} --format '{{.Name}}'
+        fail 6 "Registry container '${registry-name}' does not exist. Run create-local-registry first."
+      end
+      let nodes = x kind get nodes --name=${cluster-name}
+      if !nodes
+        fail 6 "Kind cluster '${cluster-name}' has no nodes (does it exist? see list-kind-clusters)."
+      end
+      render-to ${TMP}/hosts.toml @hosts-toml
+      each nodes
+        if !ok x docker exec ${_} grep -q config_path /etc/containerd/config.toml
+          warn "Node ${_}: containerd is not configured to read /etc/containerd/certs.d (config_path is missing). This cluster was created without registry support; use load-image-into-kind instead, or recreate the cluster as described in docs/07-Kind-Guide.md."
+        end
+        exec docker exec ${_} mkdir -p /etc/containerd/certs.d/localhost:${registry-port}
+        exec docker cp ${TMP}/hosts.toml ${_}:/etc/containerd/certs.d/localhost:${registry-port}/hosts.toml
+      end
+      let? attached = grep ${registry-name} x docker network inspect kind --format '{{range .Containers}}{{println .Name}}{{end}}'
+      if !attached
+        exec docker network connect kind ${registry-name}
+      else
+        note "Registry '${registry-name}' is already attached to the 'kind' network."
+      end
+      set context = kind-${cluster-name}
+      capply @registry-configmap
+      if !dry-run
+        note "Done. Push with: docker push localhost:${registry-port}/NAME:TAG   and use the same name in your Deployment."
+      end
+    ex: ["--cluster-name demo-cluster", "--cluster-name demo-cluster --dry-run"]
+    noauto_ex: true
+    deps: [docker, kind, kubectl]
+    perms: ["create configmaps in kube-public (documents the registry for tools)"]
+    x: "Inside a Kind node, 'localhost' means the node itself - not your computer. So when a node is asked to pull localhost:5001/app, it would look in the wrong place. This script leaves a note on every node: 'localhost:5001 really lives at kind-registry:5000', and plugs the registry into the same Docker network as the nodes."
+    notes:
+      - "Follows the official Kind local-registry guide: a hosts.toml per node, the registry attached to the 'kind' network, and the local-registry-hosting ConfigMap."
+      - "It only works when the cluster's containerd reads /etc/containerd/certs.d. The script checks this on every node and tells you when it does not."
+      - "The setting lives inside the node containers; run the script again after recreating the cluster."
+    rel: [create-local-registry, check-kind-registry, load-image-into-kind, check-kind-network]
+
+  check-kind-registry:
+    p: Check that the local registry runs, is reachable from this computer and is wired into the Kind nodes.
+    a: [*cluster, *regname, *regport]
+    op: local
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require cluster-name
+      lreport "Kind local registry check"
+      field "Registry on this computer" "localhost:${registry-port}"
+      field "Registry as seen by the nodes" "${registry-name}:5000"
+      check "The registry container exists and runs" eq "true" 6 "No running container with this name. Run create-local-registry." "create-local-registry get-docker-containers" x docker inspect --type=container ${registry-name} --format '{{.State.Running}}'
+      show "Published port" x docker port ${registry-name}
+      check "The registry answers on this computer" ok "" 11 "Nothing answered on http://localhost:${registry-port}/v2/." "get-docker-containers create-local-registry" x curl -sS -o ${DEVNULL} -m 5 -w '%{http_code}' http://localhost:${registry-port}/v2/
+      check "The registry is attached to the 'kind' Docker network" nonempty "" 4 "The nodes cannot reach the registry by name. Run connect-kind-registry." "connect-kind-registry check-kind-network" grep ${registry-name} x docker network inspect kind --format '{{range .Containers}}{{println .Name}}{{end}}'
+      let? node = first 1 x kind get nodes --name=${cluster-name}
+      if node
+        check "Node ${node} knows the registry (hosts.toml)" ok "" 14 "The node has no registry configuration for localhost:${registry-port}. Run connect-kind-registry." "connect-kind-registry" x docker exec ${node} test -f /etc/containerd/certs.d/localhost:${registry-port}/hosts.toml
+        wcheck "Node ${node} reads /etc/containerd/certs.d" ok "" 14 "containerd on this node ignores the registry configuration (no config_path). Use load-image-into-kind, or recreate the cluster with registry support." "load-image-into-kind" x docker exec ${node} grep -q config_path /etc/containerd/config.toml
+      else
+        skip "Node configuration" "no nodes found for cluster ${cluster-name}"
+      end
+      evidence "Repositories in the registry" x curl -sS -m 5 http://localhost:${registry-port}/v2/_catalog
+      endreport
+    ex: ["--cluster-name demo-cluster", "--cluster-name demo-cluster --output json"]
+    noauto_ex: true
+    deps: [docker]
+    nokubectl: true
+    rel: [create-local-registry, connect-kind-registry, check-kind-network, diagnose-image-pull]
+
+  check-kind-network:
+    p: Inspect the Docker network of Kind and explain which address means what.
+    a: [*cluster, *regname]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require cluster-name
+      lreport "Kind network check"
+      check "The Docker network 'kind' exists" ok "" 6 "Kind creates this network with its first cluster. It is missing, so no Kind cluster has been created on this Docker engine." "list-kind-clusters get-docker-networks" x docker network inspect kind --format '{{.Name}}'
+      show "Subnets" x docker network inspect kind --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}'
+      evidence "Containers on the network (name, address)" x docker network inspect kind --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'
+      check "The nodes of cluster ${cluster-name} are on the network" nonempty "" 6 "No node container of this cluster is attached." "get-kind-nodes" grep ^${cluster-name}- x docker network inspect kind --format '{{range .Containers}}{{println .Name}}{{end}}'
+      wcheck "The registry container is on the network" nonempty "" 4 "The registry is not attached, so nodes cannot pull from it. Run connect-kind-registry (only needed if you use the local registry)." "connect-kind-registry" grep ${registry-name} x docker network inspect kind --format '{{range .Containers}}{{println .Name}}{{end}}'
+      section "Which 'localhost' is which"
+      infoline "Your computer: localhost:5001 is the registry; localhost:PORT reaches the cluster only through a published port or a port-forward."
+      infoline "A Kind node: 'localhost' is the node itself. It reaches the registry as ${registry-name}:5000 over this Docker network."
+      infoline "A pod: 'localhost' is the pod itself. It reaches other pods through Service names such as grocery-api.demo.svc.cluster.local."
+      infoline "Image names stay localhost:5001/NAME:TAG everywhere; each node translates that name to ${registry-name}:5000."
+      endreport
+    ex: ["--cluster-name demo-cluster", "--cluster-name demo-cluster --output json"]
+    noauto_ex: true
+    deps: [docker]
+    rel: [check-kind-registry, get-docker-networks, check-kind-port-mappings, check-dns-resolution]
+
+  check-kind-port-mappings:
+    p: Show which ports of a Kind cluster are published on this computer and what to do when none are.
+    a: [*cluster]
+    op: local
+    nokubectl: true
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      require cluster-name
+      lreport "Kind port mappings"
+      field "Cluster" "${cluster-name}"
+      evidence "Published ports per node" x docker ps --filter=label=io.x-k8s.kind.cluster=${cluster-name} --format '{{.Names}}: {{.Ports}}'
+      wcheck "Port 80 of a node is published (HTTP)" nonempty "" 4 "No host port is mapped to port 80 of a node. This is normal for a cluster created without extraPortMappings." "port-forward-ingress-gateway port-forward-service" grep ':80->|->80/' x docker ps --filter=label=io.x-k8s.kind.cluster=${cluster-name} --format '{{.Ports}}'
+      wcheck "Port 443 of a node is published (HTTPS)" nonempty "" 4 "No host port is mapped to port 443 of a node. This is normal for a cluster created without extraPortMappings." "port-forward-ingress-gateway port-forward-service" grep ':443->|->443/' x docker ps --filter=label=io.x-k8s.kind.cluster=${cluster-name} --format '{{.Ports}}'
+      section "If no ports are published"
+      infoline "Port mappings are fixed when a Kind cluster is created; they cannot be added later, and this toolkit never recreates your cluster."
+      infoline "Alternative 1 (works everywhere): port-forward-ingress-gateway --local-port 8443 opens https://localhost:8443 to the Istio gateway."
+      infoline "Alternative 2: run cloud-provider-kind, which gives LoadBalancer Services a reachable address on Linux (and through a local proxy on macOS and Windows)."
+      infoline "With a port-forward, add the demo host names to your hosts file pointing at 127.0.0.1 (see configure-demo-hosts)."
+      endreport
+    ex: ["--cluster-name demo-cluster", "--cluster-name demo-cluster --output json"]
+    noauto_ex: true
+    deps: [docker]
+    x: "A Kind cluster lives inside Docker, like a shop inside a shopping mall. A port mapping is a door from the street straight into the shop. Doors can only be built when the shop is built. If your cluster has none, you use the mall's side entrance instead: a port-forward."
+    rel: [port-forward-ingress-gateway, get-kind-nodes, check-loadbalancer-status, port-forward-service]

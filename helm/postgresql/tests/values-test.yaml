@@ -1,0 +1,8 @@
+auth:
+  existingSecret: postgresql-auth
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+networkPolicy:
+  enabled: true

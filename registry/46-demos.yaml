@@ -1,0 +1,623 @@
+category: 46-demos
+title: Demonstrations
+concept: demo
+doc: docs/45-Hands-On-Labs.md
+traits: [ns]
+nskey: DEMO_NAMESPACE
+about: |
+  Run whole demonstrations with one command. Each run-*-demo script calls
+  the single-task scripts of the other categories in the right order - it
+  contains no logic of its own, so everything it does can also be done by
+  hand, step by step.
+
+    run-basic-demo        cluster checks, a namespace, the public home page
+    run-istio-demo        service mesh, gateway, HTTPS route
+    run-keycloak-demo     PostgreSQL, Keycloak, the realm with users and roles
+    run-sso-demo          the Java applications with single sign-on
+    run-mtls-demo         mutual TLS in the mesh and in the Java applications
+    run-keda-demo         KEDA and the autoscaling demonstration
+    run-monitoring-demo   Prometheus, Grafana and the dashboards
+    run-complete-demo     everything, in 36 steps
+    verify-complete-demo  check the result (changes nothing)
+    cleanup-complete-demo remove what the demonstration installed
+
+  Install or reuse: a component that is already in the cluster (PostgreSQL,
+  Istio, Keycloak, KEDA, Prometheus) is used as it is and NOT recorded as
+  installed by the demonstration, so a later cleanup leaves it alone.
+
+  Every run can be stopped and continued: --resume skips the steps that
+  already worked, --start-at and --stop-after choose a range, --skip leaves
+  steps out, --dry-run shows what would happen.
+docs:
+  - https://kubernetes.io/docs/concepts/overview/
+  - https://istio.io/latest/docs/setup/getting-started/
+  - https://www.keycloak.org/getting-started/getting-started-kube
+
+shared:
+  tag: &tag "tag=1.0.0|name|Image tag of the Java applications"
+  mode: &mode "build-mode=docker|enum:docker,host|Where the applications are compiled: inside Docker (needs only Docker) or on this computer (needs a JDK 25)"
+  nobuild: &nobuild "skip-build!|Do not build images (they exist already with this tag)"
+  registry: &registry "registry|str|Container registry to push to, for example myregistry (Azure) or registry.example.com. Without it images are loaded into Kind or used locally"
+  n:
+    resume: &resume "Stopped by an error? Fix it and run the same command with --resume. --start-at ID, --stop-after ID and --skip ID,ID choose steps; the step IDs are shown in square brackets."
+    reuse: &reuse "Components that are already installed are reused and not recorded as part of the demonstration; cleanup-demo will not remove them."
+    dry: &dry "--dry-run passes through every step: nothing is changed."
+    nopw: &nopw "Passwords, client secrets and private keys are generated in the cluster or on this computer and never printed. See export-demo-user-credentials for the passwords of the demonstration users."
+    cost: &cost "On a cloud cluster the load balancer, the volumes and pushed images may cost money. cleanup-complete-demo removes what the demonstration created."
+
+tasks:
+  run-basic-demo:
+    p: Run the smallest demonstration - check the cluster, create the namespace and deploy the public home page.
+    a: [*tag, *mode, *nobuild, *registry]
+    op: change
+    b: |
+      set plat = ${CFG.PLATFORM}
+      sh: if [ -n "${OPT_REGISTRY:-}" ]; then case "$OPT_REGISTRY" in *.*|*:*) TK_REGISTRY_HOST="$OPT_REGISTRY" ;; *) TK_REGISTRY_HOST="${OPT_REGISTRY}.azurecr.io" ;; esac; export TK_REGISTRY_HOST; fi
+      ps: if ($global:TkOpt['registry']) { $r = [string]$global:TkOpt['registry']; if ($r.Contains('.') -or $r.Contains(':')) { $env:TK_REGISTRY_HOST = $r } else { $env:TK_REGISTRY_HOST = "$r.azurecr.io" } }
+      steps-begin basic
+      step prerequisites "Check the tools on this computer" check-prerequisites --for core
+      step context "Check the connection to the cluster" check-cluster-connectivity
+      step cluster "Show the target cluster" get-cluster-info
+      step namespace "Create the namespace ${NS}" create-namespace --namespace ${NS}
+      if !skip-build
+        step build-home "Build the image of java-home" build-java-docker-image --name java-home --tag ${tag} --build-mode ${build-mode}
+        if registry
+          step push-home "Push the image of java-home" push-java-docker-image --name java-home --tag ${tag}
+        elif plat == kind
+          step load-home "Load the image into Kind" load-java-image-kind --name java-home --tag ${tag}
+        end
+      end
+      step deploy-home "Deploy java-home" deploy-java-home --namespace ${NS} --tag ${tag}
+      step status "Check the application" get-java-application-status --namespace ${NS} --name java-home
+      steps-end
+      if !dry-run
+        note "The home page runs as Service java-home in namespace ${NS}. Look at it: port-forward-service --namespace ${NS} --name java-home --port 8080, then open http://localhost:8080"
+        note "Next: run-istio-demo (gateway and HTTPS), or run-complete-demo for everything."
+      end
+    ex: ["--namespace demo --profile kind --dry-run", "--namespace demo --profile kind", "--namespace demo --profile aks --registry myregistry"]
+    noauto_ex: true
+    x: "The smallest possible shop: one counter, one sign above the door. If this works, the building (the cluster), the delivery of goods (images) and the shop window (the Service) are all in order. Everything else builds on it."
+    notes: [*resume, *dry, "With build mode 'host' build-java-application must have produced the jar first (the image is then made from it)."]
+    rel: [run-complete-demo, run-istio-demo, cleanup-demo, deploy-java-home, get-deployment-inventory]
+
+  run-istio-demo:
+    p: Install the service mesh with a gateway and an HTTPS route to the home page (or reuse an existing Istio).
+    op: change
+    b: |
+      steps-begin istio
+      step context "Check the connection to the cluster" check-cluster-connectivity
+      step detect "Look for an existing Istio" detect-istio-installation
+      if ok k get namespace aks-istio-system -o name
+        note "AKS manages Istio in this cluster: it is reused. Nothing is installed."
+      elif ok k get deployment istiod --namespace=${CFG.ISTIO_NAMESPACE} -o name
+        note "Istio is already installed in namespace ${CFG.ISTIO_NAMESPACE}: it is reused."
+      else
+        step istio-base "Install the Istio base chart (CRDs)" install-istio-base
+        step istiod "Install the Istio control plane" install-istiod
+      end
+      let? gateway = k get deployments --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR} -o name
+      if gateway
+        note "An ingress gateway is already running in namespace ${CFG.ISTIO_GATEWAY_NAMESPACE}: it is reused."
+      else
+        step gateway "Install the Istio ingress gateway" install-istio-gateway
+      end
+      step namespace "Create the namespace ${NS}" create-namespace --namespace ${NS}
+      step injection "Switch on sidecar injection for ${NS}" enable-sidecar-injection --namespace ${NS}
+      if !ok fn tk_path_exists ${ROOT}/certificates/ca.crt
+        step demo-ca "Create the demonstration certificate authority" create-demo-ca --output-dir ${ROOT}/certificates
+      end
+      if !ok fn tk_path_exists ${ROOT}/certificates/gateway.key
+        step gateway-cert "Create the certificate of the gateway" create-server-certificate --name gateway --output-dir ${ROOT}/certificates --ca-dir ${ROOT}/certificates --dns-name ${CFG.HOME_HOST} --dns-name ${CFG.APPLICATION_HOST} --dns-name ${CFG.API_HOST} --dns-name ${CFG.ADMIN_HOST} --dns-name ${CFG.KEYCLOAK_HOST} --dns-name ${CFG.GRAFANA_HOST} --dns-name ${CFG.KIALI_HOST}
+      end
+      step gateway-tls "Store the gateway certificate as a Secret" create-gateway-tls-secret --cert-file ${ROOT}/certificates/gateway-fullchain.crt --key-file ${ROOT}/certificates/gateway.key
+      step gateway-config "Create the Gateway (HTTPS for the demonstration hosts)" install-gateway-config
+      step routes "Create the routes to the applications" install-istio-routing --namespace ${NS}
+      step verify "Check the mesh" get-istio-status
+      steps-end
+      if !dry-run
+        note "Applications deployed BEFORE injection was switched on need a restart to get a sidecar: restart-injected-deployment."
+        note "Make the host names known on this computer: configure-demo-hosts. Then open https://${CFG.HOME_HOST} (the browser warns until you trust certificates/ca.crt)."
+      end
+    ex: ["--namespace demo --profile kind --dry-run", "--namespace demo --profile kind", "--namespace demo --resume"]
+    noauto_ex: true
+    x: "Istio gives the building a reception desk (the gateway) and a guard in front of every room (the sidecar). Visitors enter through the reception only; the guards make sure rooms talk to each other on protected lines."
+    notes: [*resume, *reuse, *dry, "The private key of the demonstration CA stays in the certificates folder on this computer. It is for demonstrations only.", "On AKS with the Istio add-on nothing is installed; the add-on's gateway is used (set ISTIO_GATEWAY_NAMESPACE and ISTIO_GATEWAY_SELECTOR in your profile)."]
+    rel: [run-complete-demo, run-mtls-demo, install-istiod, install-gateway-config, configure-demo-hosts, cleanup-demo]
+
+  run-keycloak-demo:
+    p: Install PostgreSQL and Keycloak and configure the demonstration realm with its roles, groups, clients and users (or reuse what is there).
+    op: change
+    b: |
+      steps-begin keycloak
+      step context "Check the connection to the cluster" check-cluster-connectivity
+      step ns-database "Create the namespace ${CFG.POSTGRES_NAMESPACE}" create-namespace --namespace ${CFG.POSTGRES_NAMESPACE}
+      step ns-identity "Create the namespace ${CFG.KEYCLOAK_NAMESPACE}" create-namespace --namespace ${CFG.KEYCLOAK_NAMESPACE}
+      step ns-apps "Create the namespace ${NS}" create-namespace --namespace ${NS}
+      step db-secret "Generate the database passwords" create-postgresql-secret
+      if ok k get statefulset postgresql --namespace=${CFG.POSTGRES_NAMESPACE} -o name
+        note "PostgreSQL is already installed in namespace ${CFG.POSTGRES_NAMESPACE}: it is reused."
+      else
+        step postgresql "Install PostgreSQL" install-postgresql
+      end
+      step admin-secret "Generate the Keycloak administrator password" create-keycloak-admin-secret
+      if ok k get statefulset keycloak --namespace=${CFG.KEYCLOAK_NAMESPACE} -o name
+        note "Keycloak is already installed in namespace ${CFG.KEYCLOAK_NAMESPACE}: it is reused."
+      else
+        step keycloak "Install Keycloak" install-keycloak
+      end
+      step sso "Client secrets, user passwords and the realm" configure-sso --namespace ${NS}
+      step validate "Check the realm (roles, groups, clients, users)" validate-keycloak-realm
+      steps-end
+      if !dry-run
+        note "Realm ${CFG.KEYCLOAK_REALM} is ready: roles admin, developer, user, viewer, service-reader, service-writer; users admin, developer, user1, viewer."
+        note "Passwords of the demonstration users: export-demo-user-credentials (writes a private file). Administration console: port-forward-keycloak."
+      end
+    ex: ["--namespace demo --profile kind --dry-run", "--namespace demo --profile kind", "--namespace demo --resume"]
+    noauto_ex: true
+    x: "Keycloak is the front office of the school: it keeps the list of students, their classes (groups) and what each may do (roles), and it issues the hall passes. PostgreSQL is its filing cabinet."
+    notes: [*resume, *reuse, *dry, *nopw, "Existing passwords, client secrets and realm objects are kept; nothing is reset on a second run."]
+    rel: [run-complete-demo, run-sso-demo, install-keycloak, install-keycloak-realm, configure-sso, export-demo-user-credentials]
+
+  run-sso-demo:
+    p: Build and deploy the Java applications with single sign-on and test the sign-in (needs Keycloak; run-keycloak-demo provides it).
+    a: [*tag, *mode, *nobuild, *registry]
+    op: change
+    b: |
+      set plat = ${CFG.PLATFORM}
+      sh: if [ -n "${OPT_REGISTRY:-}" ]; then case "$OPT_REGISTRY" in *.*|*:*) TK_REGISTRY_HOST="$OPT_REGISTRY" ;; *) TK_REGISTRY_HOST="${OPT_REGISTRY}.azurecr.io" ;; esac; export TK_REGISTRY_HOST; fi
+      ps: if ($global:TkOpt['registry']) { $r = [string]$global:TkOpt['registry']; if ($r.Contains('.') -or $r.Contains(':')) { $env:TK_REGISTRY_HOST = $r } else { $env:TK_REGISTRY_HOST = "$r.azurecr.io" } }
+      if !ok k get statefulset keycloak --namespace=${CFG.KEYCLOAK_NAMESPACE} -o name
+        fail 6 "Keycloak is not installed in namespace ${CFG.KEYCLOAK_NAMESPACE}. Run run-keycloak-demo first."
+      end
+      steps-begin sso
+      step sso "Client secrets, user passwords and the realm" configure-sso --namespace ${NS}
+      set apps = "java-home java-api-server java-web-client java-admin java-service-client"
+      sh: OPT_APPS="$(printf '%s' "$OPT_APPS" | tr ' ' '\n')"
+      ps: $global:TkOpt['apps'] = ([string]$global:TkOpt['apps']).Replace(' ', "`n")
+      if !skip-build
+        each apps
+          step build-${_} "Build the image of ${_}" build-java-docker-image --name ${_} --tag ${tag} --build-mode ${build-mode}
+          if registry
+            step push-${_} "Push the image of ${_}" push-java-docker-image --name ${_} --tag ${tag}
+          elif plat == kind
+            step load-${_} "Load the image of ${_} into Kind" load-java-image-kind --name ${_} --tag ${tag}
+          end
+        end
+      end
+      step deploy-java-home "Deploy java-home" deploy-java-home --namespace ${NS} --tag ${tag}
+      step deploy-java-api-server "Deploy java-api-server" deploy-java-api-server --namespace ${NS} --tag ${tag}
+      step deploy-java-web-client "Deploy java-web-client" deploy-java-web-client --namespace ${NS} --tag ${tag}
+      step deploy-java-admin "Deploy java-admin" deploy-java-admin --namespace ${NS} --tag ${tag}
+      step deploy-java-service-client "Deploy java-service-client" deploy-java-service-client --namespace ${NS} --tag ${tag}
+      step test-pod "Create the test pod" deploy-curl-test-pod --namespace ${NS}
+      step test-api "Test the API" test-java-api --namespace ${NS}
+      step test-machine "Test the sign-in of a program" test-client-credentials --namespace ${NS}
+      step test-sso "Test the sign-in of a user" test-sso-login --namespace ${NS}
+      step test-roles "Test the role table" test-role-access --namespace ${NS}
+      steps-end
+      if !dry-run
+        note "Try it in a browser: https://${CFG.HOME_HOST} -> Sign in (needs the gateway: run-istio-demo, and the host names: configure-demo-hosts)."
+      end
+    ex: ["--namespace demo --profile kind --dry-run", "--namespace demo --profile kind", "--namespace demo --profile aks --registry myregistry --skip-build"]
+    noauto_ex: true
+    x: "Now the school opens: every classroom (application) accepts the hall passes of the front office. One pass is enough for all rooms - that is single sign-on."
+    notes: [*resume, *dry, *nopw, "Inside a mesh with STRICT mutual TLS the tests need a test pod with a sidecar: run the test scripts with --from-pod tk-mesh-test (deploy-mesh-test-pod)."]
+    rel: [run-keycloak-demo, run-complete-demo, configure-sso, test-sso-login, test-role-access, generate-sso-report]
+
+  run-mtls-demo:
+    p: Switch on mutual TLS in the mesh step by step and deploy the two Java applications that do mutual TLS themselves.
+    a: [*tag, *mode, *nobuild, *registry]
+    op: change
+    b: |
+      set plat = ${CFG.PLATFORM}
+      sh: if [ -n "${OPT_REGISTRY:-}" ]; then case "$OPT_REGISTRY" in *.*|*:*) TK_REGISTRY_HOST="$OPT_REGISTRY" ;; *) TK_REGISTRY_HOST="${OPT_REGISTRY}.azurecr.io" ;; esac; export TK_REGISTRY_HOST; fi
+      ps: if ($global:TkOpt['registry']) { $r = [string]$global:TkOpt['registry']; if ($r.Contains('.') -or $r.Contains(':')) { $env:TK_REGISTRY_HOST = $r } else { $env:TK_REGISTRY_HOST = "$r.azurecr.io" } }
+      set dir = ${ROOT}/certificates/java-mtls
+      steps-begin mtls
+      if ok k get customresourcedefinition peerauthentications.security.istio.io -o name
+        step mesh-permissive "Mesh mutual TLS, stage 1: accept both (PERMISSIVE)" enable-mtls-permissive --namespace ${NS}
+        step mesh-status "Show who talks with mutual TLS" get-mtls-status --namespace ${NS}
+        step mesh-strict "Mesh mutual TLS, stage 2: require it (STRICT)" install-istio-security --namespace ${NS} --stage mtls
+        step mesh-pod "Create a test pod with a sidecar" deploy-mesh-test-pod --namespace ${NS}
+        step mesh-verify "Verify encrypted communication" verify-mtls --namespace ${NS}
+      else
+        note "Istio is not installed: the mesh part is skipped (run-istio-demo installs it). The Java part below works without a mesh."
+      end
+      if !ok fn tk_path_exists ${dir}/ca.crt
+        step java-ca "Create a certificate authority for the Java applications" create-demo-ca --output-dir ${dir} --common-name "Java mTLS Demo CA"
+      end
+      if !ok fn tk_path_exists ${dir}/server.key
+        step java-server-cert "Create the server certificate" create-server-certificate --name server --output-dir ${dir} --ca-dir ${dir} --dns-name java-mtls-server --dns-name java-mtls-server.${NS} --dns-name java-mtls-server.${NS}.svc --dns-name java-mtls-server.${NS}.svc.${DOMAIN} --dns-name localhost
+      end
+      if !ok fn tk_path_exists ${dir}/client.key
+        step java-client-cert "Create the client certificate" create-client-certificate --name client --common-name java-mtls-client --output-dir ${dir} --ca-dir ${dir}
+      end
+      step java-secrets "Store the certificates as Secrets" configure-java-mtls --namespace ${NS} --cert-dir ${dir}
+      if !skip-build
+        set apps = "java-mtls-server java-mtls-client"
+        sh: OPT_APPS="$(printf '%s' "$OPT_APPS" | tr ' ' '\n')"
+        ps: $global:TkOpt['apps'] = ([string]$global:TkOpt['apps']).Replace(' ', "`n")
+        each apps
+          step build-${_} "Build the image of ${_}" build-java-docker-image --name ${_} --tag ${tag} --build-mode ${build-mode}
+          if registry
+            step push-${_} "Push the image of ${_}" push-java-docker-image --name ${_} --tag ${tag}
+          elif plat == kind
+            step load-${_} "Load the image of ${_} into Kind" load-java-image-kind --name ${_} --tag ${tag}
+          end
+        end
+      end
+      step deploy-java-mtls-server "Deploy java-mtls-server" deploy-java-mtls-server --namespace ${NS} --tag ${tag}
+      step deploy-java-mtls-client "Deploy java-mtls-client" deploy-java-mtls-client --namespace ${NS} --tag ${tag}
+      if ok k get customresourcedefinition peerauthentications.security.istio.io -o name
+        step java-port-exception "Let the application do its own TLS on port 8443" enable-workload-mtls --namespace ${NS} --app java-mtls-server --mode STRICT --port-mode 8443=DISABLE
+      end
+      step java-test-pod "Create the test pod" deploy-curl-test-pod --namespace ${NS}
+      step java-test "Test: one call must work, three must be refused" test-java-mtls --namespace ${NS}
+      steps-end
+    ex: ["--namespace demo --profile kind --dry-run", "--namespace demo --profile kind", "--namespace demo --resume"]
+    noauto_ex: true
+    x: "Mutual TLS means both sides show an ID card before they talk. In the mesh the guards in front of the rooms do that for the applications. The two Java applications show how it works when an application checks the ID cards itself."
+    notes: [*resume, *dry, "STRICT is applied in stages (PERMISSIVE first, then a check, then STRICT), so that nobody is locked out by surprise.", "An HTTP 200 alone does not prove mutual TLS. verify-mtls and test-java-mtls prove it with calls that must fail.", "Private keys are created in certificates/java-mtls on this computer and stored as Kubernetes Secrets; they are never printed."]
+    rel: [run-istio-demo, run-complete-demo, verify-mtls, test-java-mtls, configure-java-mtls, test-mtls-rejection]
+
+  run-keda-demo:
+    p: Install KEDA (or reuse it) and set up two autoscaling demonstrations - an event-driven one with a RabbitMQ queue that scales from zero, and one for java-api-server.
+    a: ["skip-queue!|Leave out the RabbitMQ queue demonstration", "queue=orders|name|Name of the demonstration queue"]
+    op: change
+    b: |
+      steps-begin keda
+      step detect "Look for an existing KEDA" detect-keda-installation
+      set kedahere = true
+      if ok k get customresourcedefinition scaledobjects.keda.sh -o name
+        note "KEDA is already installed (or managed by AKS): it is reused."
+      else
+        step keda "Install KEDA" install-keda
+        if dry-run
+          set kedahere = ""
+        end
+      end
+      if !skip-queue
+        note "Part 1: event-driven scaling with a queue (0 to 5 pods)."
+        step namespace "Create the namespace ${NS}" create-namespace --namespace ${NS}
+        if ok k get deployment rabbitmq --namespace=${CFG.MESSAGING_NAMESPACE} -o name
+          note "The demonstration RabbitMQ exists already: it is reused."
+          step queue-secret "Write the connection Secret for namespace ${NS}" install-rabbitmq --app-namespace ${NS}
+        else
+          step rabbitmq "Install a small RabbitMQ for the demonstration" install-rabbitmq --app-namespace ${NS}
+        end
+        set nshere = true
+        if !ok k get namespace ${NS} -o name
+          set nshere = ""
+        end
+        if nshere
+          step worker "Deploy the demonstration worker" deploy-queue-worker --namespace ${NS} --queue ${queue}
+        end
+        set ready = true
+        if !nshere or !kedahere
+          set ready = ""
+        end
+        if dry-run
+          if !ok k get deployment queue-worker --namespace=${NS} -o name
+            set ready = ""
+          end
+        end
+        if ready
+          step queue-auth "Tell KEDA where the queue's credentials are" create-trigger-authentication --namespace ${NS} --name rabbitmq-auth --secret rabbitmq-connection --parameter host=host
+          step queue-scaler "Scale the worker by queue length: 0 to 5 pods, checked every 15 seconds, back to zero after 60 quiet seconds" create-scaled-object --namespace ${NS} --name queue-worker --type rabbitmq --queue-name ${queue} --trigger-auth rabbitmq-auth --threshold 5 --min-replicas 0 --max-replicas 5 --polling-interval 15 --cooldown-period 60
+        else
+          note "PREVIEW ONLY: KEDA, the namespace or the worker does not exist yet, so the API server cannot check the scaling objects. A real run continues with create-trigger-authentication and create-scaled-object (queue-worker: 0 to 5 pods, checked every 15 seconds, back to zero after 60 quiet seconds)."
+        end
+        if !dry-run
+          note "Waiting until KEDA has accepted the ScaledObject (at most ${timeout} seconds) ..."
+          cwait --for=condition=Ready scaledobject.keda.sh/queue-worker --namespace=${NS}
+          step queue-verify "Check the queue scaler" check-keda-scaler --namespace ${NS} --name queue-worker
+        end
+      end
+      set apihere = ""
+      if ok k get deployment java-api-server --namespace=${NS} -o name
+        set apihere = true
+        note "Part 2: scaling java-api-server by requests per second."
+        step target "Check that no other autoscaler rules the workload" check-scaling-target --namespace ${NS} --deployment java-api-server
+        if kedahere
+          step scaling "Install the scaling rules" install-keda-scaling --namespace ${NS}
+        else
+          note "PREVIEW ONLY: KEDA is not installed yet, so the API server cannot check the scaling rules. A real run continues with install-keda-scaling."
+        end
+        if !dry-run
+          note "Waiting until KEDA has accepted the ScaledObject (at most ${timeout} seconds) ..."
+          cwait --for=condition=Ready scaledobject.keda.sh/java-api-server --namespace=${NS}
+          step verify "Check the scaler" check-keda-scaler --namespace ${NS} --name java-api-server
+        end
+      else
+        if skip-queue
+          fail 6 "java-api-server is not deployed in namespace ${NS}; its scaling rules need it. Run run-sso-demo (or deploy-java-api-server) first, or leave out --skip-queue to run the queue demonstration."
+        end
+        note "java-api-server is not deployed in namespace ${NS}: its scaling rules are skipped. Deploy it (run-sso-demo or deploy-java-api-server) and run this script again to add them."
+      end
+      steps-end
+      if !dry-run
+        if !skip-queue
+          note "Watch the queue demonstration (nothing is sent automatically):"
+          note "  1. watch-keda-scaling --namespace ${NS}"
+          note "  2. In a second terminal: deploy-curl-test-pod --namespace ${NS}, then generate-queue-messages --namespace ${NS} --queue ${queue} --count 100"
+          note "  3. verify-scale-up --namespace ${NS} --deployment queue-worker"
+          note "  4. About a minute after the queue is empty: verify-scale-to-zero --namespace ${NS} --deployment queue-worker"
+        end
+        if apihere
+          note "Watch java-api-server scale: watch-keda-scaling --namespace ${NS} in one terminal, generate-http-traffic --namespace ${NS} --service java-api-server --path /api/hello --yes in another."
+        end
+        note "Load is never started automatically."
+      end
+    ex: ["--namespace demo --profile kind --dry-run", "--namespace demo --profile kind", "--namespace demo --skip-queue"]
+    noauto_ex: true
+    x: "A grocery store opens more checkouts when the queue grows and closes them when it is quiet. KEDA is the store manager who watches the queue (messages waiting, requests per second) and decides how many checkouts (pods) are open. In the queue demonstration the store even closes every checkout when nobody waits, and opens the first one when a customer arrives."
+    notes:
+      - *resume
+      - *reuse
+      - *dry
+      - "The queue demonstration needs nothing but KEDA: a small RabbitMQ (install-rabbitmq), a worker (deploy-queue-worker) and a ScaledObject with minReplicaCount 0, maxReplicaCount 5, pollingInterval 15 and cooldownPeriod 60. An empty queue means zero pods."
+      - "Scaling from zero works here because KEDA itself looks at the queue. CPU or memory could never wake the worker: with no pod there is nothing to measure."
+      - "The rule for java-api-server scales on requests per second measured by Istio and read from Prometheus (run-monitoring-demo); a CPU trigger is the fallback. It is set up only when java-api-server is deployed."
+      - "A workload is ruled by ONE autoscaler: the script stops when a separate HPA already scales java-api-server."
+      - "On AKS with the managed KEDA add-on nothing is installed twice."
+      - "Remove the queue demonstration with cleanup-complete-demo (worker and scaling objects) and uninstall-rabbitmq."
+    rel: [run-complete-demo, install-keda, install-rabbitmq, deploy-queue-worker, install-keda-scaling, watch-keda-scaling, generate-queue-messages, verify-scale-to-zero]
+
+  run-monitoring-demo:
+    p: Install Prometheus and Grafana with the demonstration dashboards and alerts (or reuse an existing Prometheus).
+    op: change
+    b: |
+      steps-begin monitoring
+      if ok k get customresourcedefinition prometheuses.monitoring.coreos.com -o name
+        note "A Prometheus operator is already in the cluster: it is reused."
+      else
+        step prometheus "Install Prometheus and Grafana (kube-prometheus-stack)" install-prometheus
+      end
+      step config "Install dashboards, scrape rules and alerts of the demonstration" install-monitoring-config
+      step targets "Check what Prometheus scrapes" get-prometheus-targets
+      steps-end
+      if !dry-run
+        note "Open Grafana: port-forward-grafana (the administrator password is in a Secret; get-grafana-status tells you where). Dashboards are never exposed publicly by the toolkit."
+        note "Useful queries: docs/prometheus/Prometheus-Queries-and-Troubleshooting.md"
+      end
+    ex: ["--profile kind --dry-run", "--profile kind"]
+    noauto_ex: true
+    x: "Monitoring is the dashboard of a car: speed, fuel, warning lights. Prometheus collects the numbers every few seconds, Grafana draws the dials. Without it you only notice a problem when the car stops."
+    notes: [*resume, *reuse, *dry, "Missing metrics are not proof of health: check-java-metrics and get-prometheus-targets show whether data really arrives."]
+    rel: [run-complete-demo, install-prometheus, install-monitoring-config, get-prometheus-targets, port-forward-grafana, check-java-metrics]
+
+  run-complete-demo:
+    p: Run the complete demonstration in 36 steps - cluster checks, PostgreSQL, Istio, Keycloak, the Java applications, security, and optionally mutual TLS, KEDA and monitoring.
+    a:
+      - *tag
+      - *mode
+      - *nobuild
+      - *registry
+      - "with-mtls!|Also switch on mutual TLS (mesh and Java applications)"
+      - "with-keda!|Also install KEDA and the autoscaling demonstration"
+      - "with-monitoring!|Also install Prometheus, Grafana and the dashboards"
+      - "resource-group|str|AKS: resource group of the cluster (only used to show and check the cluster)"
+      - "cluster|str|AKS: name of the cluster (only used to show and check the cluster)"
+    op: change
+    b: |
+      set plat = ${CFG.PLATFORM}
+      sh: if [ -n "${OPT_REGISTRY:-}" ]; then case "$OPT_REGISTRY" in *.*|*:*) TK_REGISTRY_HOST="$OPT_REGISTRY" ;; *) TK_REGISTRY_HOST="${OPT_REGISTRY}.azurecr.io" ;; esac; export TK_REGISTRY_HOST; fi
+      ps: if ($global:TkOpt['registry']) { $r = [string]$global:TkOpt['registry']; if ($r.Contains('.') -or $r.Contains(':')) { $env:TK_REGISTRY_HOST = $r } else { $env:TK_REGISTRY_HOST = "$r.azurecr.io" } }
+      set dir = ${ROOT}/certificates
+      steps-begin complete
+      step 01-prerequisites "1. Validate prerequisites" check-prerequisites --for core
+      step 02-context "2. Validate the Kubernetes context" check-cluster-connectivity
+      step 03-cluster "3. Display the target cluster" get-cluster-info
+      if resource-group and cluster
+        step 03-aks "3. Display the AKS cluster" get-aks-cluster-status --resource-group ${resource-group} --cluster ${cluster}
+      end
+      step 04-resources "4. Validate available resources" get-cluster-capacity
+      step 05-detect "5. Detect existing components" get-optional-components
+      step 06-ns-apps "6. Create the namespace ${NS}" create-namespace --namespace ${NS}
+      step 06-ns-database "6. Create the namespace ${CFG.POSTGRES_NAMESPACE}" create-namespace --namespace ${CFG.POSTGRES_NAMESPACE}
+      step 06-ns-identity "6. Create the namespace ${CFG.KEYCLOAK_NAMESPACE}" create-namespace --namespace ${CFG.KEYCLOAK_NAMESPACE}
+      step 07-db-secret "7. Generate the database passwords" create-postgresql-secret
+      if ok k get statefulset postgresql --namespace=${CFG.POSTGRES_NAMESPACE} -o name
+        note "7. PostgreSQL is already installed: reused."
+      else
+        step 07-postgresql "7. Install PostgreSQL" install-postgresql
+      end
+      if ok k get namespace aks-istio-system -o name
+        note "8.-9. AKS manages Istio in this cluster: reused."
+      elif ok k get deployment istiod --namespace=${CFG.ISTIO_NAMESPACE} -o name
+        note "8.-9. Istio is already installed: reused."
+      else
+        step 08-istio-base "8. Install the Istio base chart" install-istio-base
+        step 09-istiod "9. Install the Istio control plane" install-istiod
+      end
+      let? gateway = k get deployments --namespace=${CFG.ISTIO_GATEWAY_NAMESPACE} --selector=${CFG.ISTIO_GATEWAY_SELECTOR} -o name
+      if gateway
+        note "10. An ingress gateway is already running: reused."
+      else
+        step 10-gateway "10. Install the Istio ingress gateway" install-istio-gateway
+      end
+      step 11-injection "11. Configure sidecar injection for ${NS}" enable-sidecar-injection --namespace ${NS}
+      step 12-admin-secret "12. Generate the Keycloak administrator password" create-keycloak-admin-secret
+      if ok k get statefulset keycloak --namespace=${CFG.KEYCLOAK_NAMESPACE} -o name
+        note "12. Keycloak is already installed: reused."
+      else
+        step 12-keycloak "12. Install Keycloak" install-keycloak
+      end
+      step 13-realm "13.-16. Configure the realm: clients, roles, groups, users" configure-sso --namespace ${NS}
+      step 16-validate "16. Check roles, groups, clients and users" validate-keycloak-realm
+      if !ok fn tk_path_exists ${dir}/ca.crt
+        step 17-ca "17. Create the demonstration certificate authority" create-demo-ca --output-dir ${dir}
+      end
+      if !ok fn tk_path_exists ${dir}/gateway.key
+        step 17-gateway-cert "17. Create the certificate of the gateway" create-server-certificate --name gateway --output-dir ${dir} --ca-dir ${dir} --dns-name ${CFG.HOME_HOST} --dns-name ${CFG.APPLICATION_HOST} --dns-name ${CFG.API_HOST} --dns-name ${CFG.ADMIN_HOST} --dns-name ${CFG.KEYCLOAK_HOST} --dns-name ${CFG.GRAFANA_HOST} --dns-name ${CFG.KIALI_HOST}
+      end
+      set apps = "java-home java-api-server java-web-client java-admin java-service-client"
+      sh: OPT_APPS="$(printf '%s' "$OPT_APPS" | tr ' ' '\n')"
+      ps: $global:TkOpt['apps'] = ([string]$global:TkOpt['apps']).Replace(' ', "`n")
+      if skip-build
+        note "18.-20. Building and publishing images is skipped (--skip-build)."
+      else
+        each apps
+          step 18-build-${_} "18.-19. Build ${_} and its image" build-java-docker-image --name ${_} --tag ${tag} --build-mode ${build-mode}
+          if registry
+            step 20-push-${_} "20. Publish the image of ${_}" push-java-docker-image --name ${_} --tag ${tag}
+          elif plat == kind
+            step 20-load-${_} "20. Load the image of ${_} into Kind" load-java-image-kind --name ${_} --tag ${tag}
+          end
+        end
+      end
+      step 21-deploy-java-home "21.-22. Deploy java-home (Deployment and Service)" deploy-java-home --namespace ${NS} --tag ${tag}
+      step 21-deploy-java-api-server "21.-22. Deploy java-api-server (Deployment and Service)" deploy-java-api-server --namespace ${NS} --tag ${tag}
+      step 21-deploy-java-web-client "21.-22. Deploy java-web-client (Deployment and Service)" deploy-java-web-client --namespace ${NS} --tag ${tag}
+      step 21-deploy-java-admin "21.-22. Deploy java-admin (Deployment and Service)" deploy-java-admin --namespace ${NS} --tag ${tag}
+      step 21-deploy-java-service-client "21.-22. Deploy java-service-client (Deployment and Service)" deploy-java-service-client --namespace ${NS} --tag ${tag}
+      step 23-gateway-tls "23. Store the gateway certificate as a Secret" create-gateway-tls-secret --cert-file ${dir}/gateway-fullchain.crt --key-file ${dir}/gateway.key
+      step 23-gateway-config "23. Create the Gateway" install-gateway-config
+      step 23-routes "23. Configure the Istio routes" install-istio-routing --namespace ${NS}
+      step 24-test-pod "24. Create a test pod with a sidecar" deploy-mesh-test-pod --namespace ${NS}
+      step 24-connectivity "24. Validate basic connectivity" test-java-api --namespace ${NS} --from-pod tk-mesh-test
+      if with-mtls
+        step 25-permissive "25. Enable mutual TLS, stage 1 (PERMISSIVE)" enable-mtls-permissive --namespace ${NS}
+        step 25-strict "25. Enable mutual TLS, stage 2 (STRICT)" install-istio-security --namespace ${NS} --stage mtls
+        step 25-keycloak-keys "25. Keep Keycloak's key address reachable for istiod" allow-keycloak-jwks
+        step 26-verify "26. Verify encrypted communication" verify-mtls --namespace ${NS}
+      else
+        note "25.-26. Mutual TLS is skipped (add --with-mtls)."
+      end
+      step 27-jwt "27. Configure JWT authentication in the mesh" install-istio-security --namespace ${NS} --stage jwt
+      step 28-authorization "28. Configure authorization policies" install-istio-security --namespace ${NS} --stage authorization
+      step 29-sso "29. Validate single sign-on" test-sso-login --namespace ${NS} --from-pod tk-mesh-test
+      if with-keda
+        if ok k get customresourcedefinition scaledobjects.keda.sh -o name
+          note "30. KEDA is already installed: reused."
+        else
+          step 30-keda "30. Install KEDA" install-keda
+        end
+        step 31-scaling "31. Deploy the autoscaling demonstration" install-keda-scaling --namespace ${NS}
+      else
+        note "30.-31. KEDA is skipped (add --with-keda)."
+      end
+      if with-monitoring
+        if ok k get customresourcedefinition prometheuses.monitoring.coreos.com -o name
+          note "32. A Prometheus operator is already installed: reused."
+        else
+          step 32-prometheus "32. Install Prometheus and Grafana" install-prometheus
+        end
+        step 32-monitoring-config "32. Install dashboards and alerts" install-monitoring-config
+      else
+        note "32. Monitoring is skipped (add --with-monitoring)."
+      end
+      step 33-roles "33. Functional test: the role table" test-role-access --namespace ${NS} --from-pod tk-mesh-test
+      step 33-machine "33. Functional test: sign-in of a program" test-client-credentials --namespace ${NS} --from-pod tk-mesh-test
+      step 34-api "34. Security test: the API refuses what it must refuse" test-api-authentication --namespace ${NS} --from-pod tk-mesh-test
+      step 34-namespace "34. Security test: pod settings of the namespace" check-namespace-security --namespace ${NS}
+      step 35-report "35. Generate the final report" generate-full-platform-report --namespace ${NS}
+      steps-end
+      note "36. Addresses (after configure-demo-hosts, and after trusting certificates/ca.crt in the browser):"
+      note "      Home            https://${CFG.HOME_HOST}"
+      note "      Web application https://${CFG.APPLICATION_HOST}"
+      note "      Administration  https://${CFG.ADMIN_HOST}"
+      note "      API             https://${CFG.API_HOST}/api/hello"
+      note "      Keycloak        https://${CFG.KEYCLOAK_HOST}"
+      note "    Next steps: configure-demo-hosts (host names), export-demo-user-credentials (passwords of the demonstration users),"
+      note "    verify-complete-demo (check everything again), get-deployment-inventory (what was installed), cleanup-complete-demo (remove it)."
+    ex:
+      - "--profile kind --namespace demo --dry-run"
+      - "--profile kind --namespace demo --with-monitoring --with-keda --with-mtls"
+      - "--profile aks --resource-group rg-demo --cluster aks-demo --registry myregistry --with-monitoring"
+      - "--profile kind --namespace demo --resume"
+      - "--profile kind --namespace demo --start-at 21-deploy-java-home --stop-after 24-connectivity"
+    noauto_ex: true
+    downtime: "None for existing workloads: only the demonstration's own namespaces and releases are touched. With --with-mtls the namespace ends in STRICT mutual TLS; callers without a sidecar are then refused."
+    x: "Opening a whole shopping centre in one day: check the building, lay the cables, hire the guards, open the front office, stock the shops, switch on the cameras - in the right order, with a checklist. If something goes wrong at step 23, you fix it and continue at step 23, not at the beginning."
+    notes:
+      - *resume
+      - *reuse
+      - *dry
+      - *nopw
+      - *cost
+      - "The script never changes the kubeconfig context. Select the cluster first (use-context, or get-aks-credentials for AKS); --resource-group and --cluster only display and check it."
+      - "Without --registry the images are loaded into Kind (profile kind) or expected to be available to the cluster already."
+      - "A typical first run on a laptop takes 20 to 40 minutes; most of it is downloading images and building the applications."
+      - "Every Helm release the demonstration installs is noted in output/inventory (get-deployment-inventory)."
+    rel: [verify-complete-demo, cleanup-complete-demo, get-deployment-inventory, configure-demo-hosts, export-demo-user-credentials, run-basic-demo, generate-full-platform-report]
+
+  verify-complete-demo:
+    p: Check the complete demonstration again without changing anything - applications, sign-in, roles, mesh security and scaling.
+    a: ["from-pod=tk-mesh-test|k8sname|Test pod that sends the requests (tk-curl-test when there is no mesh)"]
+    op: read
+    fmt: text
+    b: |
+      set failed = ""
+      set apps = "java-home java-api-server java-web-client java-admin java-service-client"
+      sh: OPT_APPS="$(printf '%s' "$OPT_APPS" | tr ' ' '\n')"
+      ps: $global:TkOpt['apps'] = ([string]$global:TkOpt['apps']).Replace(' ', "`n")
+      each apps
+        say "=== ${_} ==="
+        trycall check-java-readiness --namespace ${NS} --name ${_}
+        if RC != 0
+          sh: OPT_FAILED="${OPT_FAILED} readiness:$_i"
+          ps: $global:TkOpt['failed'] = ([string]$global:TkOpt['failed'] + ' readiness:' + $i)
+        end
+      end
+      say "=== API ==="
+      trycall test-java-api --namespace ${NS} --from-pod ${from-pod}
+      if RC != 0
+        set failed = "${failed} api"
+      end
+      say "=== Sign-in of a program ==="
+      trycall test-client-credentials --namespace ${NS} --from-pod ${from-pod}
+      if RC != 0
+        set failed = "${failed} client-credentials"
+      end
+      say "=== Sign-in of a user ==="
+      trycall test-sso-login --namespace ${NS} --from-pod ${from-pod}
+      if RC != 0
+        set failed = "${failed} sign-in"
+      end
+      say "=== Role table ==="
+      trycall test-role-access --namespace ${NS} --from-pod ${from-pod}
+      if RC != 0
+        set failed = "${failed} roles"
+      end
+      if ok k get customresourcedefinition peerauthentications.security.istio.io -o name
+        say "=== Mutual TLS ==="
+        trycall get-mtls-status --namespace ${NS}
+        if RC != 0
+          set failed = "${failed} mtls"
+        end
+      end
+      if ok k get customresourcedefinition scaledobjects.keda.sh -o name
+        say "=== Autoscaling ==="
+        trycall get-scaled-objects --namespace ${NS}
+        if RC != 0
+          set failed = "${failed} keda"
+        end
+      end
+      if failed
+        fail 15 "Problems were found in:${failed}. Scroll up to the matching section; every failed check names the scripts to look further."
+      end
+      note "Everything that was checked is in order. No resources were changed."
+    ex: ["--namespace demo", "--namespace demo --from-pod tk-curl-test"]
+    noauto_ex: true
+    notes: ["Read-only: nothing is installed, restarted or deleted. The sign-in tests create sessions in Keycloak that end by themselves.", "Checks that do not apply (no Istio, no KEDA) are left out.", "Exit code 15 when any check found a problem."]
+    rel: [run-complete-demo, generate-full-platform-report, generate-sso-report, diagnose-namespace, get-deployment-inventory]
+
+  cleanup-complete-demo:
+    p: Remove what the complete demonstration installed - by default only in the demonstration namespace.
+    a: ["include-platform!|Also remove the shared components the demonstration installed itself (PostgreSQL, Istio, Keycloak, KEDA, monitoring)", "delete-namespace!|Also delete the demonstration namespace, if the toolkit created it"]
+    op: destroy
+    traits: [kube, ns, change, confirm]
+    b: |
+      call cleanup-demo --namespace ${NS} --demo complete ?include-platform:--include-platform ?delete-namespace:--delete-namespace ?yes:--yes ?dry-run:--dry-run
+      sh: rm -f "$TK_ROOT/output/state/complete.$(tk_context_name | tr -c 'A-Za-z0-9._-' '_').state" 2>/dev/null || true
+      ps: Remove-Item -LiteralPath ([IO.Path]::Combine($global:TkRoot, 'output', 'state', ('complete.' + ((Get-TkContextName) -replace '[^A-Za-z0-9._-]', '_') + '.state'))) -Force -ErrorAction SilentlyContinue
+      if !dry-run
+        note "The step record of run-complete-demo was reset: the next run starts at step 1."
+        note "Local files are kept: certificates/, output/, reports/, backups/. Host names: cleanup-demo-hosts."
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo", "--namespace demo --include-platform --delete-namespace"]
+    noauto_ex: true
+    downtime: "The demonstration stops. With --include-platform the service mesh, Keycloak, PostgreSQL, KEDA and monitoring installed by the demonstration are removed as well."
+    notes: ["Only releases recorded for the demonstration 'complete' and objects labelled by the toolkit are removed. Components that existed before are not in the inventory and stay.", "Every shared component asks for its own confirmation unless --yes is given.", "PersistentVolumeClaims (the Keycloak database) and Secrets are kept; delete them yourself when the data is no longer needed.", "The other demonstrations are removed with cleanup-demo --demo NAME (basic, istio, keycloak, sso, mtls, keda, monitoring)."]
+    rel: [cleanup-demo, get-deployment-inventory, cleanup-demo-hosts, run-complete-demo, delete-namespace]

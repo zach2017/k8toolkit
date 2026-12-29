@@ -1,0 +1,13 @@
+flowchart TB
+  subgraph OUT["Outside: a computer with internet access"]
+    L["1. list-required-charts, list-required-images"] --> D["2. download and export"]
+    D --> BUN["3. generate-offline-bundle with checksums"]
+  end
+  BUN ==>|"carried in on trusted media"| VAL
+  subgraph IN["Inside: the network without internet"]
+    VAL["4. validate-offline-bundle"] --> IMP["5. import-image-archives"]
+    IMP --> MIR["6. mirror-container-images, mirror-helm-charts"]
+    MIR --> REG["Internal registry"]
+    REG --> INST["7. install scripts with --profile airgap"]
+    INST --> CL["Cluster"]
+  end

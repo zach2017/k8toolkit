@@ -1,0 +1,105 @@
+suite: statefulset
+templates:
+  - templates/statefulset.yaml
+  - templates/configmap-tools.yaml
+values:
+  - values-test.yaml
+tests:
+  - it: starts in production mode with the pinned image
+    template: templates/statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: quay.io/keycloak/keycloak:26.8.4
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: ["start"]
+  - it: takes the database password from a Secret, never from values
+    template: templates/statefulset.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_DB_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: keycloak-db
+                key: password
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_DB_URL
+            value: jdbc:postgresql://postgresql.database.svc.cluster.local:5432/keycloak
+  - it: publishes the public issuer and trusts the gateway headers
+    template: templates/statefulset.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_HOSTNAME
+            value: https://keycloak.demo.local
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_PROXY_HEADERS
+            value: xforwarded
+  - it: probes the management port
+    template: templates/statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /health/ready
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: http-management
+  - it: keeps temporary files in memory and never runs as root
+    template: templates/statefulset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0].emptyDir.medium
+          value: Memory
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+  - it: refuses a public address without https
+    template: templates/statefulset.yaml
+    set:
+      hostname.url: http://keycloak.demo.local
+    asserts:
+      - failedTemplate: {}
+  - it: refuses the tag latest
+    template: templates/statefulset.yaml
+    set:
+      image.tag: latest
+    asserts:
+      - failedTemplate: {}
+  - it: can run in development mode for an isolated local demo
+    template: templates/statefulset.yaml
+    set:
+      mode: development
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: ["start-dev"]
+  - it: serves HTTPS on 8443 from a mounted certificate when asked
+    template: templates/statefulset.yaml
+    set:
+      https.enabled: true
+      https.existingSecret: keycloak-tls
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KC_HTTPS_CERTIFICATE_FILE
+            value: /etc/keycloak-tls/tls.crt
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: https
+            containerPort: 8443
+            protocol: TCP

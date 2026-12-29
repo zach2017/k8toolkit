@@ -1,0 +1,7 @@
+# Jaeger v2 (chart "jaeger" 4.21.0) for the tracing demonstration.
+# No "userconfig" is given, so Jaeger runs its built-in all-in-one
+# configuration with IN-MEMORY storage: traces are lost when the pod restarts.
+# That is fine for a demonstration and wrong for anything else; for real use
+# supply a userconfig with a storage backend (see the chart's values.yaml).
+jaeger:
+  replicas: 1

@@ -1,0 +1,41 @@
+# "helm test" pod: logs in as the application user and runs SELECT 1.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "postgresql.fullname" . }}-test-connection
+  labels:
+    {{- include "postgresql.labels" . | nindent 4 }}
+    tk.toolkit/test-pod: "true"
+    sidecar.istio.io/inject: "false"
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: psql
+      image: {{ include "postgresql.image" . | quote }}
+      command: ["psql", "--host={{ include "postgresql.fullname" . }}", "--port={{ .Values.service.port }}",
+                "--username={{ .Values.auth.username }}", "--dbname={{ .Values.auth.database }}",
+                "--no-password", "--command=SELECT 1"]
+      env:
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.auth.existingSecret }}
+              key: {{ .Values.auth.passwordKey }}
+        - name: PGCONNECT_TIMEOUT
+          value: "10"
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 128Mi}

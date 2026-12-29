@@ -1,0 +1,390 @@
+category: 05-nodes
+title: Node Management
+concept: node
+doc: docs/02-Kubernetes-Basics.md
+admin: maybe
+about: |
+  Inspect nodes and prepare them for maintenance. Cordon stops new pods from
+  landing on a node. Drain moves the existing pods away, respecting
+  PodDisruptionBudgets. On AKS, prefer node pool operations (upgrade, scale)
+  over changing individual nodes: the platform may replace nodes at any time.
+docs:
+  - https://kubernetes.io/docs/concepts/architecture/nodes/
+  - https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
+  - https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+
+cols:
+  node: &nodecols
+    NAME: .metadata.name
+    STATUS: &nodestatus '={{range .status.conditions}}{{if eq .type "Ready"}}{{if eq .status "True"}}Ready{{else}}NotReady{{end}}{{end}}{{end}}{{if .spec.unschedulable}},SchedulingDisabled{{end}}'
+    ROLES: '={{range $k, $v := .metadata.labels}}{{if gt (len $k) 24}}{{if eq (slice $k 0 24) "node-role.kubernetes.io/"}}{{slice $k 24}},{{end}}{{end}}{{end}}'
+    VERSION: .status.nodeInfo.kubeletVersion
+    INTERNAL-IP: '={{range .status.addresses}}{{if eq .type "InternalIP"}}{{.address}}{{end}}{{end}}'
+    CPU: .status.capacity.cpu
+    MEMORY: .status.capacity.memory
+    "AGE:age": .metadata.creationTimestamp
+
+tpl:
+  conditions: '{{range .status.conditions}}{{.type}}{{"\t"}}{{.status}}{{"\t"}}{{.reason}}{{"\t"}}{{.lastTransitionTime}}{{"\t"}}{{printf "%q" .message}}{{"\n"}}{{end}}'
+  bad-conditions: '{{range .status.conditions}}{{if or (and (eq .type "Ready") (ne .status "True")) (and (ne .type "Ready") (eq .status "True"))}}{{.type}}={{.status}} ({{.reason}}): {{.message}}{{"\n"}}{{end}}{{end}}'
+  pressure: '{{range .status.conditions}}{{if or (eq .type "MemoryPressure") (eq .type "DiskPressure") (eq .type "PIDPressure")}}{{if eq .status "True"}}{{.type}}: {{.message}}{{"\n"}}{{end}}{{end}}{{end}}'
+  ready: '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}'
+  node-pods-brief: '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}} {{range .metadata.ownerReferences}}({{.kind}}){{end}}{{"\n"}}{{end}}'
+  local-storage-pods: '{{range .items}}{{$n := .metadata.name}}{{$ns := .metadata.namespace}}{{range .spec.volumes}}{{$e := printf "%v" .emptyDir}}{{if and (ne $e "<nil>") (ne $e "<no value>")}}{{$ns}}/{{$n}} uses emptyDir volume {{.name}}{{"\n"}}{{end}}{{end}}{{end}}'
+  unmanaged-pods: '{{range .items}}{{if not .metadata.ownerReferences}}{{.metadata.namespace}}/{{.metadata.name}}{{"\n"}}{{end}}{{end}}'
+  pdbs: '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: allowed disruptions {{.status.disruptionsAllowed}}{{"\n"}}{{end}}'
+
+tasks:
+  get-nodes:
+    p: List nodes with status, roles, version, address, CPU and memory.
+    clist: nodes
+    cols: *nodecols
+    rel: [get-node-status, describe-node, get-not-ready-nodes, get-cluster-capacity]
+
+  get-node-details:
+    p: Show identity, system software, capacity and addresses of one node.
+    a: [node+]
+    cone: node ${node}
+    fields:
+      Name: .metadata.name
+      Created: .metadata.creationTimestamp
+      Unschedulable: .spec.unschedulable
+      Provider-ID: .spec.providerID
+      Pod-CIDR: .spec.podCIDR
+      Addresses: '={{range .status.addresses}}{{.type}}={{.address}} {{end}}'
+      Architecture: .status.nodeInfo.architecture
+      Operating-system: .status.nodeInfo.osImage
+      Kernel: .status.nodeInfo.kernelVersion
+      Container-runtime: .status.nodeInfo.containerRuntimeVersion
+      Kubelet: .status.nodeInfo.kubeletVersion
+      CPU-capacity: .status.capacity.cpu
+      CPU-allocatable: .status.allocatable.cpu
+      Memory-capacity: .status.capacity.memory
+      Memory-allocatable: .status.allocatable.memory
+      Pods-capacity: .status.capacity.pods
+      Taints: '={{range .spec.taints}}{{.key}}={{.value}}:{{.effect}} {{end}}'
+      Zone: '={{with .metadata.labels}}{{index . "topology.kubernetes.io/zone"}}{{end}}'
+      Instance-type: '={{with .metadata.labels}}{{index . "node.kubernetes.io/instance-type"}}{{end}}'
+    rel: [describe-node, get-node-status, get-node-capacity, get-node-versions]
+
+  describe-node:
+    p: Print the full kubectl description of one node (conditions, capacity, pods and events).
+    a: [node+]
+    b: k describe node ${node}
+    rel: [get-node-details, get-node-conditions, get-node-pods, diagnose-node]
+
+  get-node-status:
+    p: Show whether nodes are Ready and schedulable, with their conditions.
+    clist: nodes
+    sel: "[--field-selector=metadata.name=${node}]"
+    a: [node]
+    cols:
+      NAME: .metadata.name
+      STATUS: *nodestatus
+      MEMORY-PRESSURE: '={{range .status.conditions}}{{if eq .type "MemoryPressure"}}{{.status}}{{end}}{{end}}'
+      DISK-PRESSURE: '={{range .status.conditions}}{{if eq .type "DiskPressure"}}{{.status}}{{end}}{{end}}'
+      PID-PRESSURE: '={{range .status.conditions}}{{if eq .type "PIDPressure"}}{{.status}}{{end}}{{end}}'
+      NETWORK-UNAVAILABLE: '={{range .status.conditions}}{{if eq .type "NetworkUnavailable"}}{{.status}}{{end}}{{end}}'
+      TAINTS: '={{range .spec.taints}}{{.key}}:{{.effect}} {{end}}'
+    rel: [get-node-conditions, get-not-ready-nodes, get-node-pressure, diagnose-node]
+
+  get-node-capacity:
+    p: Show the capacity of nodes and how much of it pods may use.
+    clist: nodes
+    sel: "[--field-selector=metadata.name=${node}]"
+    a: [node]
+    cols:
+      NAME: .metadata.name
+      CPU: .status.capacity.cpu
+      CPU-ALLOCATABLE: .status.allocatable.cpu
+      MEMORY: .status.capacity.memory
+      MEMORY-ALLOCATABLE: .status.allocatable.memory
+      PODS: .status.allocatable.pods
+      EPHEMERAL-STORAGE: '={{index .status.allocatable "ephemeral-storage"}}'
+    notes: ["To see how much is already requested by pods, run describe-node and read 'Allocated resources'."]
+    rel: [get-cluster-capacity, get-node-usage, describe-node]
+
+  get-node-usage:
+    p: Show current CPU and memory use of nodes.
+    a: [node]
+    b: k top node [${node}]
+    perms: ["get, list nodes in metrics.k8s.io (needs Metrics Server)"]
+    errors: ["Metrics API not available: install Metrics Server (install-metrics-server)."]
+    expect: ["One row per node with CPU cores, CPU percent, memory and memory percent."]
+    rel: [get-node-cpu, get-node-memory, get-cluster-usage, check-metrics-server]
+
+  get-node-cpu:
+    p: List nodes sorted by current CPU use, highest first.
+    b: k top nodes --sort-by=cpu
+    perms: ["get, list nodes in metrics.k8s.io (needs Metrics Server)"]
+    errors: ["Metrics API not available: install Metrics Server (install-metrics-server)."]
+    expect: ["One row per node, highest CPU use first."]
+    rel: [get-node-memory, get-node-usage, get-pod-cpu]
+
+  get-node-memory:
+    p: List nodes sorted by current memory use, highest first.
+    b: k top nodes --sort-by=memory
+    perms: ["get, list nodes in metrics.k8s.io (needs Metrics Server)"]
+    errors: ["Metrics API not available: install Metrics Server (install-metrics-server)."]
+    expect: ["One row per node, highest memory use first."]
+    rel: [get-node-cpu, get-node-usage, get-pod-memory, get-node-pressure]
+
+  get-node-pods:
+    p: List the pods that run on one node.
+    a: [node+]
+    concept: pod
+    list: pods
+    traits: [nons]
+    pre: set all-namespaces = true
+    sel: "--field-selector=spec.nodeName=${node}"
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      "READY:ratio": .status.containerStatuses[].ready
+      STATUS: .status.phase
+      "RESTARTS:sum": .status.containerStatuses[].restartCount
+      OWNER: '={{range .metadata.ownerReferences}}{{.kind}}{{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    w: ["Before draining a node, to see what will move.", "A node is slow and you want to know what runs on it."]
+    rel: [drain-node, get-pod-node, describe-node]
+
+  get-node-events:
+    p: List the events recorded for one node.
+    a: [node+]
+    concept: events
+    clist: events
+    selector: false
+    sel: "--all-namespaces --field-selector=involvedObject.kind=Node,involvedObject.name=${node} --sort-by=.lastTimestamp"
+    cols:
+      "LAST-SEEN:age": '={{or .lastTimestamp .eventTime}}'
+      TYPE: .type
+      REASON: .reason
+      COUNT: .count
+      "MESSAGE:unq": '={{printf "%q" .message}}'
+    rel: [describe-node, get-node-errors, get-cluster-events]
+
+  get-node-errors:
+    p: Show unhealthy conditions and warning events of one node.
+    a: [node+]
+    concept: error
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Node errors"
+      field "Node" "${node}"
+      check "The node exists" ok "" 6 "No node with this name." "get-nodes" k get node ${node} -o name
+      check "The node is Ready" eq True 15 "The kubelet on this node is not reporting Ready. Pods on it may be unreachable." "diagnose-node get-node-conditions" ctpl @ready node ${node}
+      wcheck "No unhealthy condition" empty "" 15 "Conditions other than Ready should be False; Ready should be True." "get-node-conditions get-node-pressure" ctpl @bad-conditions node ${node}
+      evidence "Warning events for this node" ctpl '{{range .items}}{{.reason}}: {{.message}}{{"\n"}}{{end}}' events --all-namespaces --field-selector=involvedObject.kind=Node,involvedObject.name=${node},type=Warning
+      endreport
+    rel: [diagnose-node, get-node-events, get-node-conditions, get-not-ready-nodes]
+
+  get-node-labels:
+    p: List the labels of one node.
+    a: [node+]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "LABEL,VALUE" ctpl '{{range $k, $v := .metadata.labels}}{{$k}}{{"\t"}}{{$v}}{{"\n"}}{{end}}' node ${node}
+    rel: [label-node, remove-node-label, get-node-taints]
+
+  get-node-taints:
+    p: List the taints of nodes (marks that keep ordinary pods away).
+    a: [node]
+    clist: nodes
+    sub: .spec.taints
+    sel: "[--field-selector=metadata.name=${node}]"
+    cols:
+      NODE: $p.metadata.name
+      KEY: .key
+      VALUE: .value
+      EFFECT: .effect
+      "ADDED:age": .timeAdded
+    expect: ["One row per taint. 'No resources found' means no node has a taint."]
+    rel: [taint-node, remove-node-taint, diagnose-pending-pod, get-pending-pods]
+
+  get-node-conditions:
+    p: Show every condition of one node with reason, message and last change.
+    a: [node+]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "CONDITION,STATUS,REASON,LAST-TRANSITION:age,MESSAGE:unq" ctpl @conditions node ${node}
+    notes: ["Healthy values: Ready=True; MemoryPressure, DiskPressure, PIDPressure and NetworkUnavailable=False."]
+    rel: [get-node-status, get-node-pressure, get-node-errors]
+
+  get-node-pressure:
+    p: Show whether nodes are short of memory, disk space or process IDs.
+    a: [node]
+    clist: nodes
+    sel: "[--field-selector=metadata.name=${node}]"
+    cols:
+      NAME: .metadata.name
+      MEMORY-PRESSURE: '={{range .status.conditions}}{{if eq .type "MemoryPressure"}}{{.status}}{{end}}{{end}}'
+      DISK-PRESSURE: '={{range .status.conditions}}{{if eq .type "DiskPressure"}}{{.status}}{{end}}{{end}}'
+      PID-PRESSURE: '={{range .status.conditions}}{{if eq .type "PIDPressure"}}{{.status}}{{end}}{{end}}'
+      MEMORY-ALLOCATABLE: .status.allocatable.memory
+      EPHEMERAL-STORAGE: '={{index .status.allocatable "ephemeral-storage"}}'
+    notes: ["Under pressure the kubelet evicts pods, starting with those that use more than they requested."]
+    rel: [get-node-memory, check-node-storage, get-oom-killed-pods, diagnose-node]
+
+  get-node-versions:
+    p: List the kubelet, container runtime, kernel and operating system versions of every node.
+    clist: nodes
+    cols:
+      NAME: .metadata.name
+      KUBELET: .status.nodeInfo.kubeletVersion
+      CONTAINER-RUNTIME: .status.nodeInfo.containerRuntimeVersion
+      OS-IMAGE: .status.nodeInfo.osImage
+      KERNEL: .status.nodeInfo.kernelVersion
+      ARCH: .status.nodeInfo.architecture
+    w: ["Before and after a cluster upgrade.", "You suspect that nodes run different versions."]
+    rel: [get-cluster-version, get-aks-upgrade-versions, get-node-details]
+
+  get-not-ready-nodes:
+    p: List nodes that are not Ready or are cordoned.
+    clist: nodes
+    rowpre: '{{$bad := false}}{{if .spec.unschedulable}}{{$bad = true}}{{end}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$bad = true}}{{end}}{{end}}'
+    where: $bad
+    cols: *nodecols
+    expect: ["One row per node that needs attention. 'No resources found' means every node is Ready and schedulable."]
+    rel: [diagnose-node, get-node-conditions, uncordon-node, get-terminating-pods]
+
+  check-node-network:
+    p: Check the network-related state of one node (addresses, pod range, NetworkUnavailable condition).
+    a: [node+]
+    concept: network
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Node network check"
+      field "Node" "${node}"
+      check "The node exists" ok "" 6 "No node with this name." "get-nodes" k get node ${node} -o name
+      check "The node is Ready" eq True 15 "A node that is not Ready often has a network or kubelet problem." "diagnose-node" ctpl @ready node ${node}
+      show "Addresses" ctpl '{{range .status.addresses}}{{.type}}={{.address}} {{end}}' node ${node}
+      check "The node has an internal IP address" nonempty "" 15 "Without an InternalIP the control plane cannot reach the kubelet." "describe-node" ctpl '{{range .status.addresses}}{{if eq .type "InternalIP"}}{{.address}}{{end}}{{end}}' node ${node}
+      show "Pod address range" ctpl '{{or .spec.podCIDR "(not set on the Node object; normal for several network plugins)"}}' node ${node}
+      wcheck "NetworkUnavailable is not True" ne True 15 "The network plugin has not configured this node." "get-cluster-network-info get-pod-logs" ctpl '{{range .status.conditions}}{{if eq .type "NetworkUnavailable"}}{{.status}}{{end}}{{end}}' node ${node}
+      endreport
+    rel: [get-cluster-network-info, check-pod-connectivity, diagnose-node, diagnose-network]
+
+  check-node-storage:
+    p: Check the disk state of one node (DiskPressure condition and ephemeral storage).
+    a: [node+]
+    concept: storage
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Node storage check"
+      field "Node" "${node}"
+      check "The node exists" ok "" 6 "No node with this name." "get-nodes" k get node ${node} -o name
+      check "DiskPressure is False" eq False 15 "The node is running out of disk space; the kubelet will evict pods and refuse new images." "get-node-pods get-docker-disk-usage" ctpl '{{range .status.conditions}}{{if eq .type "DiskPressure"}}{{.status}}{{end}}{{end}}' node ${node}
+      show "Ephemeral storage capacity" ctpl '{{index .status.capacity "ephemeral-storage"}}' node ${node}
+      show "Ephemeral storage allocatable" ctpl '{{index .status.allocatable "ephemeral-storage"}}' node ${node}
+      show "Volumes attached" count ctpl '{{range .status.volumesAttached}}{{.name}}{{"\n"}}{{end}}' node ${node}
+      evidence "Pods on this node that use emptyDir (local) volumes" ctpl @local-storage-pods pods --all-namespaces --field-selector=spec.nodeName=${node}
+      endreport
+    rel: [get-node-pressure, check-storage-capacity, drain-node]
+
+  label-node:
+    p: Add or change labels on a node.
+    a: [node+, "label+*|kv|Label as KEY=VALUE (repeatable)"]
+    b: cmutate "Label node ${node}" label node ${node} *label:${_} --overwrite
+    notes: ["Labels are used by nodeSelector and affinity rules. Changing one does not move running pods.", "On AKS, labels set this way are lost when the node is replaced. Set them on the node pool instead."]
+    rel: [get-node-labels, remove-node-label, taint-node]
+
+  remove-node-label:
+    p: Remove a label from a node.
+    a: [node+, "key+|str|Label key to remove"]
+    b: cmutate "Remove label ${key} from node ${node}" label node ${node} ${key}-
+    rel: [label-node, get-node-labels]
+
+  taint-node:
+    p: Add a taint to a node so that only pods that tolerate it are scheduled there.
+    a: [node+, "key+|str|Taint key", "value|str|Taint value", "effect=NoSchedule|enum:NoSchedule,PreferNoSchedule,NoExecute|What happens to pods that do not tolerate the taint"]
+    b: |
+      if effect == NoExecute
+        note "NoExecute also EVICTS running pods that do not tolerate the taint."
+      end
+      if value
+        cmutate "Taint node ${node} with ${key}=${value}:${effect}" taint node ${node} ${key}=${value}:${effect} --overwrite
+      else
+        cmutate "Taint node ${node} with ${key}:${effect}" taint node ${node} ${key}:${effect} --overwrite
+      end
+    notes: ["NoSchedule keeps new pods away; NoExecute also removes running ones.", "On AKS, set taints on the node pool so that they survive node replacement."]
+    rel: [get-node-taints, remove-node-taint, cordon-node]
+
+  remove-node-taint:
+    p: Remove a taint from a node.
+    a: [node+, "key+|str|Taint key", "effect|enum:NoSchedule,PreferNoSchedule,NoExecute|Only the taint with this effect"]
+    b: |
+      if effect
+        cmutate "Remove taint ${key}:${effect} from node ${node}" taint node ${node} ${key}:${effect}-
+      else
+        cmutate "Remove taint ${key} from node ${node}" taint node ${node} ${key}-
+      end
+    rel: [taint-node, get-node-taints, uncordon-node]
+
+  cordon-node:
+    p: Mark a node unschedulable so that no new pods are placed on it.
+    a: [node+]
+    b: |
+      cmutate "Cordon node ${node}" cordon ${node}
+      note "Running pods stay where they are. Use drain-node to move them, and uncordon-node when maintenance is over."
+    x: "A node is like one work area of the store. Cordoning it hangs a 'no new staff here' sign on that area: the people already working there carry on, but nobody new is sent in. It is the gentle first step before maintenance."
+    rel: [drain-node, uncordon-node, get-node-pods, get-not-ready-nodes]
+
+  uncordon-node:
+    p: Mark a node schedulable again after maintenance.
+    a: [node+]
+    b: |
+      cmutate "Uncordon node ${node}" uncordon ${node}
+      note "The scheduler may place new pods here again. Existing pods are not moved back automatically."
+    rel: [cordon-node, drain-node, get-not-ready-nodes]
+
+  drain-node:
+    p: Safely move pods off a node for maintenance, respecting PodDisruptionBudgets.
+    a: [node+, "delete-emptydir-data!|Also evict pods that use emptyDir volumes (their local data is DELETED)", "force!|Also evict pods that no controller manages (they are NOT recreated)", "grace-period|int|Seconds each pod gets to stop (default: the pod's own setting)", "no-ignore-daemonsets!|Fail instead of skipping DaemonSet pods", timeout]
+    b: |
+      if !ok k get node ${node} -o name
+        fail 6 "Node '${node}' does not exist."
+      end
+      note "What draining does:"
+      note "  1. Cordons the node (no new pods)."
+      note "  2. Evicts each pod through the Eviction API. PodDisruptionBudgets are respected: a pod is"
+      note "     only evicted when its budget allows it, otherwise the drain waits (until --timeout)."
+      note "  3. DaemonSet pods stay (the DaemonSet would recreate them at once)."
+      note ""
+      note "Pods on this node:"
+      evidence "Pods on the node" ctpl @node-pods-brief pods --all-namespaces --field-selector=spec.nodeName=${node}
+      let? local = ctpl @local-storage-pods pods --all-namespaces --field-selector=spec.nodeName=${node}
+      if local and !delete-emptydir-data
+        note "These pods use emptyDir (local) storage. The drain will stop at them unless you add --delete-emptydir-data,"
+        note "which DELETES that local data:"
+        say "${local}"
+      end
+      let? bare = ctpl @unmanaged-pods pods --all-namespaces --field-selector=spec.nodeName=${node}
+      if bare and !force
+        note "These pods have no controller. The drain will stop at them unless you add --force; they are then"
+        note "deleted and NOT recreated:"
+        say "${bare}"
+      end
+      note "PodDisruptionBudgets in the cluster:"
+      evidence "PodDisruptionBudgets" ctpl @pdbs poddisruptionbudgets --all-namespaces
+      cdestroy "Drain node ${node}" drain ${node} ?!no-ignore-daemonsets:--ignore-daemonsets ?delete-emptydir-data:--delete-emptydir-data ?force:--force [--grace-period=${grace-period}] --timeout=${timeout}s
+      note "The node stays cordoned. Run uncordon-node --node ${node} when maintenance is finished."
+    downtime: possible
+    admin: yes
+    fmt: ""
+    x: "A node is like one work area of the store. Draining it politely asks everyone working there to move to another area so the floor can be repaired. A staffing rule (a PodDisruptionBudget) can say 'never fewer than two cashiers at once'; the drain obeys such rules and waits instead of breaking them. Notes left on a desk (emptyDir data) do not move with the person."
+    ex: ["--node worker-1 --dry-run", "--node worker-1 --timeout 10m --yes"]
+    noauto_ex: true
+    notes: ["PodDisruptionBudgets are never bypassed: this script does not use --disable-eviction.", "Local data (emptyDir) and pods without a controller are only touched when you pass the matching flag.", "Stateful workloads move only if their volumes can attach to another node (zone and access mode matter).", "On AKS, upgrading or scaling a node pool drains nodes for you; draining by hand is for one-off maintenance. A drained node still costs money until the pool is scaled down.", "Single-replica workloads are unavailable while their pod restarts elsewhere."]
+    errors: ["Timeout (exit 7): an eviction was blocked, usually by a PodDisruptionBudget with no disruptions allowed."]
+    rel: [cordon-node, uncordon-node, get-node-pods, get-pod-disruption-budgets]
+
+  watch-nodes:
+    p: Refresh the node list every few seconds until Ctrl+C or the time limit.
+    clist: nodes
+    pre: set watch = true
+    fmt: table,text
+    cols: *nodecols
+    ex: ["--interval 5 --timeout 10m"]
+    noauto_ex: true
+    notes: ["Stops after --timeout so it can never run forever."]
+    rel: [get-nodes, watch-cluster-health, get-not-ready-nodes]

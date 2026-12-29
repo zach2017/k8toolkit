@@ -1,0 +1,7 @@
+flowchart TB
+  A["1. install-istio-base"] -->|"custom resource definitions"| B["2. install-istiod"]
+  B -->|"control plane in istio-system"| C["3. install-istio-gateway"]
+  C -->|"gateway in istio-ingress"| D["4. enable-sidecar-injection"]
+  D -->|"label on the namespace"| E["5. restart-injected-deployment"]
+  E --> F["Pods now have a sidecar"]
+  V["verify-istio-base, verify-istiod, verify-istio-gateway"] -. "check after each step" .-> B

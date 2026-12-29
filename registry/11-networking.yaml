@@ -1,0 +1,720 @@
+category: 11-networking
+title: Networking and Connectivity
+concept: network
+doc: docs/33-Troubleshooting.md
+about: |
+  Inspect Ingress, Gateway API and NetworkPolicy objects, test connectivity
+  (DNS, TCP, HTTP, HTTPS) from inside the cluster or from this computer, and
+  create small diagnostic pods to test from. In-cluster tests run inside a
+  toolkit test pod (create it with deploy-curl-test-pod), never inside your
+  application pods.
+docs:
+  - https://kubernetes.io/docs/concepts/services-networking/
+  - https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  - https://gateway-api.sigs.k8s.io/
+  - https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+
+tpl:
+  pod-ready: '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}'
+  testpod-manifest: |
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/name: %{name}
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        tk.toolkit/test-pod: "true"
+        sidecar.istio.io/inject: %{inject|q}            #?inject
+    spec:
+      restartPolicy: Never
+      activeDeadlineSeconds: %{ttl|int}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 2
+      imagePullSecrets:                                 #?image-pull-secret
+        - name: %{image-pull-secret}                    #?image-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: %{run-as-user|int}
+        runAsGroup: %{run-as-user|int}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: test
+          image: %{image}
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", %{ttl|q}]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+  java-test-manifest: |
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/name: %{name}
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+        tk.toolkit/test-pod: "true"
+    spec:
+      restartPolicy: Never
+      activeDeadlineSeconds: %{ttl|int}
+      automountServiceAccountToken: false
+      imagePullSecrets:                                 #?image-pull-secret
+        - name: %{image-pull-secret}                    #?image-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: test
+          image: %{image}:%{tag}
+          imagePullPolicy: %{CFG.IMAGE_PULL_POLICY}
+          env:
+            - {name: APP_API_BASE_URL, value: %{api-url|q}}
+            - {name: APP_CALL_ON_STARTUP, value: "true"}
+            - {name: %{k|q}, value: %{v|q}}             #*env
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+  netpol-manifest: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: %{name}
+      labels:
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    spec:
+      podSelector: {}                                   #?!pod-selector
+      podSelector:                                      #?pod-selector
+        matchLabels:                                    #?pod-selector
+          %{k}: %{v|q}                                  #*pod-selector
+      policyTypes:
+        - Ingress                                       #?p-ingress
+        - Egress                                        #?p-egress
+      ingress:                                          #?r-ingress
+        - from:                                         #?r-ingress
+            - podSelector: {}                           #?r-same-ns
+            - namespaceSelector:                        #?r-ingress,from-namespace
+                matchLabels:                            #?r-ingress,from-namespace
+                  kubernetes.io/metadata.name: %{from-namespace}    #?r-ingress,from-namespace
+              podSelector:                              #?r-ingress,from-namespace,from-pod-selector
+                matchLabels:                            #?r-ingress,from-namespace,from-pod-selector
+            - podSelector:                              #?r-ingress,!from-namespace,from-pod-selector
+                matchLabels:                            #?r-ingress,!from-namespace,from-pod-selector
+                  %{k}: %{v|q}                          #*from-pod-selector   #?r-ingress
+          ports:                                        #?r-ingress,port
+            - {protocol: TCP, port: %{item|int}}        #*port   #?r-ingress
+      egress:                                           #?r-egress
+        - to:                                           #?r-dns
+            - namespaceSelector:                        #?r-dns
+                matchLabels:                            #?r-dns
+                  kubernetes.io/metadata.name: kube-system   #?r-dns
+          ports:                                        #?r-dns
+            - {protocol: UDP, port: 53}                 #?r-dns
+            - {protocol: TCP, port: 53}                 #?r-dns
+        - to:                                           #?r-to-ns
+            - namespaceSelector:                        #?r-to-ns
+                matchLabels:                            #?r-to-ns
+                  kubernetes.io/metadata.name: %{to-namespace}   #?r-to-ns
+          ports:                                        #?r-to-ns,port
+            - {protocol: TCP, port: %{item|int}}        #*port   #?r-to-ns
+  default-deny-ingress: '{{range .items}}{{if and (not .spec.podSelector.matchLabels) (not .spec.podSelector.matchExpressions) (not .spec.ingress)}}{{range .spec.policyTypes}}{{if eq . "Ingress"}}x{{end}}{{end}}{{end}}{{end}}'
+  default-deny-egress: '{{range .items}}{{if and (not .spec.podSelector.matchLabels) (not .spec.podSelector.matchExpressions) (not .spec.egress)}}{{range .spec.policyTypes}}{{if eq . "Egress"}}x{{end}}{{end}}{{end}}{{end}}'
+  netpol-lines: '{{range .items}}{{.metadata.name}}: pods {{if .spec.podSelector.matchLabels}}{{range $k, $v := .spec.podSelector.matchLabels}}{{$k}}={{$v}} {{end}}{{else}}(all) {{end}}types {{range .spec.policyTypes}}{{.}} {{end}}ingress-rules={{len (or .spec.ingress (slice "" 0 0))}} egress-rules={{len (or .spec.egress (slice "" 0 0))}}{{"\n"}}{{end}}'
+  lb-pending: '{{range .items}}{{if eq .spec.type "LoadBalancer"}}{{if not .status.loadBalancer.ingress}}{{.metadata.namespace}}/{{.metadata.name}}: no external address yet{{"\n"}}{{end}}{{end}}{{end}}'
+  lb-ready: '{{range .items}}{{if eq .spec.type "LoadBalancer"}}{{if .status.loadBalancer.ingress}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .status.loadBalancer.ingress}}{{or .ip .hostname}} {{end}}{{"\n"}}{{end}}{{end}}{{end}}'
+  lb-events: '{{range .items}}{{if eq .involvedObject.kind "Service"}}{{.involvedObject.name}} {{.reason}}: {{printf "%.200s" .message}}{{"\n"}}{{end}}{{end}}'
+  svc-types: '{{range .items}}{{.spec.type}}{{"\n"}}{{end}}'
+  svc-port-lines: '{{range .spec.ports}}{{or .name "(unnamed)"}}: service port {{.port}} -> pod port {{.targetPort}}/{{.protocol}}{{"\n"}}{{end}}'
+  container-port-lines: '{{range .items}}{{$n := .metadata.name}}{{range .spec.containers}}{{$c := .name}}{{range .ports}}{{$n}}/{{$c}}: {{or .name "-"}} {{.containerPort}}/{{or .protocol "TCP"}}{{"\n"}}{{end}}{{end}}{{end}}'
+  ready-addresses: '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}'
+
+x-args:
+  from: &frompod "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod to run the check from (create it with deploy-curl-test-pod)"
+  maxtime: &maxtime "max-time=10|posint|Seconds to wait for an answer"
+  podhint: &podmsg "The test pod is missing or not Ready. Create it first with deploy-curl-test-pod (it removes itself after one hour)."
+
+tasks:
+  # ---------------------------------------------------------------- inventory
+  get-ingress:
+    p: List Ingress objects with class, hosts, address and TLS secrets.
+    concept: ingress
+    list: ingresses
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      CLASS: .spec.ingressClassName
+      HOSTS: '={{range .spec.rules}}{{or .host "*"}} {{end}}'
+      ADDRESS: '={{range .status.loadBalancer.ingress}}{{or .ip .hostname}} {{end}}'
+      TLS-SECRETS: '={{range .spec.tls}}{{.secretName}} {{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    notes: ["This toolkit routes external traffic through the Istio ingress gateway (Gateway and VirtualService, or Gateway API). Ingress objects are listed for clusters that also use an ingress controller."]
+    rel: [describe-ingress, get-ingress-classes, get-gateways, get-istio-gateways]
+
+  describe-ingress:
+    p: Print the full kubectl description of one Ingress, including backends and events.
+    a: ["name+|k8sname|Ingress name"]
+    concept: ingress
+    b: kn describe ingress ${name}
+    ex: ["--namespace demo --name demo-ingress"]
+    noauto_ex: true
+    rel: [get-ingress, get-ingress-classes, get-service-endpoints]
+
+  get-ingress-classes:
+    p: List IngressClasses and which one is the default.
+    concept: ingress
+    clist: ingressclasses
+    cols:
+      NAME: .metadata.name
+      CONTROLLER: .spec.controller
+      DEFAULT: '={{with .metadata.annotations}}{{index . "ingressclass.kubernetes.io/is-default-class"}}{{end}}'
+      PARAMETERS: '={{with .spec.parameters}}{{.kind}}/{{.name}}{{end}}'
+      "AGE:age": .metadata.creationTimestamp
+    rel: [get-ingress, get-gateway-classes]
+
+  get-gateway-classes:
+    p: List Gateway API GatewayClasses and whether their controller accepted them.
+    concept: istio-gateway
+    b: |
+      if !ok k get crd gatewayclasses.gateway.networking.k8s.io -o name
+        fail 6 "The Gateway API is not installed in this cluster (the GatewayClass CRD is missing). See install-gateway-api-crds."
+      end
+      clist "NAME,CONTROLLER,ACCEPTED,AGE:age" @rows gatewayclasses.gateway.networking.k8s.io [--selector=${selector}]
+    a: ["selector|selector|Label selector"]
+    tpl:
+      rows: '{{range .items}}{{.metadata.name}}{{"\t"}}{{.spec.controllerName}}{{"\t"}}{{range .status.conditions}}{{if eq .type "Accepted"}}{{.status}}{{end}}{{end}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}'
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["Istio creates the GatewayClass 'istio' automatically when the Gateway API CRDs are installed."]
+    rel: [get-gateways, get-http-routes, install-gateway-api-crds, get-ingress-classes]
+
+  get-gateways:
+    p: List Gateway API Gateways with class, addresses, listeners and status.
+    concept: istio-gateway
+    traits: [allns]
+    b: |
+      if !ok k get crd gateways.gateway.networking.k8s.io -o name
+        fail 6 "The Gateway API is not installed in this cluster (the Gateway CRD is missing). For Istio's own Gateway objects use get-istio-gateways."
+      end
+      list "NAMESPACE,NAME,CLASS,ADDRESS,PROGRAMMED,LISTENERS,AGE:age" @rows gateways.gateway.networking.k8s.io [--selector=${selector}]
+    a: ["selector|selector|Label selector"]
+    tpl:
+      rows: '{{range .items}}{{.metadata.namespace}}{{"\t"}}{{.metadata.name}}{{"\t"}}{{.spec.gatewayClassName}}{{"\t"}}{{range .status.addresses}}{{.value}} {{end}}{{"\t"}}{{range .status.conditions}}{{if eq .type "Programmed"}}{{.status}}{{end}}{{end}}{{"\t"}}{{range .spec.listeners}}{{.name}}:{{.port}}/{{.protocol}} {{end}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}'
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["These are Kubernetes Gateway API objects (gateway.networking.k8s.io). Istio's own Gateway kind (networking.istio.io) is listed by get-istio-gateways."]
+    rel: [get-http-routes, get-gateway-classes, get-istio-gateways, check-gateway-routes]
+
+  get-http-routes:
+    p: List Gateway API HTTPRoutes with hostnames, parent gateways and backends.
+    concept: routing
+    traits: [allns]
+    b: |
+      if !ok k get crd httproutes.gateway.networking.k8s.io -o name
+        fail 6 "The Gateway API is not installed in this cluster (the HTTPRoute CRD is missing). Istio VirtualServices are listed by get-virtual-services."
+      end
+      list "NAMESPACE,NAME,HOSTNAMES,PARENTS,BACKENDS,ACCEPTED,AGE:age" @rows httproutes.gateway.networking.k8s.io [--selector=${selector}]
+    a: ["selector|selector|Label selector"]
+    tpl:
+      rows: '{{range .items}}{{.metadata.namespace}}{{"\t"}}{{.metadata.name}}{{"\t"}}{{range .spec.hostnames}}{{.}} {{end}}{{"\t"}}{{range .spec.parentRefs}}{{or .namespace ""}}{{if .namespace}}/{{end}}{{.name}} {{end}}{{"\t"}}{{range .spec.rules}}{{range .backendRefs}}{{.name}}:{{.port}} {{end}}{{end}}{{"\t"}}{{range .status.parents}}{{range .conditions}}{{if eq .type "Accepted"}}{{.status}} {{end}}{{end}}{{end}}{{"\t"}}{{.metadata.creationTimestamp}}{{"\n"}}{{end}}'
+    ex: ["--namespace demo", "--all-namespaces --output json"]
+    noauto_ex: true
+    rel: [get-gateways, get-virtual-services, check-gateway-routes]
+
+  get-network-policies:
+    p: List NetworkPolicies with the pods they select and how many rules they have.
+    concept: network-policy
+    list: networkpolicies
+    cols:
+      NAMESPACE: .metadata.namespace
+      NAME: .metadata.name
+      POD-SELECTOR: '={{if .spec.podSelector.matchLabels}}{{range $k, $v := .spec.podSelector.matchLabels}}{{$k}}={{$v}} {{end}}{{else}}(all pods){{end}}'
+      POLICY-TYPES: '={{range .spec.policyTypes}}{{.}} {{end}}'
+      INGRESS-RULES: '={{len (or .spec.ingress (slice "" 0 0))}}'
+      EGRESS-RULES: '={{len (or .spec.egress (slice "" 0 0))}}'
+      "AGE:age": .metadata.creationTimestamp
+    notes: ["A policy with POLICY-TYPES Ingress and 0 ingress rules denies all incoming traffic to the selected pods (default deny).", "NetworkPolicies only work when the cluster network plugin enforces them (Kind: yes; AKS: needs a network policy engine; Docker Desktop: no)."]
+    rel: [check-network-policy, create-network-policy, check-network-isolation, get-authorization-policies]
+
+  create-network-policy:
+    p: Create or update a NetworkPolicy from a well-known pattern (default deny, allow from a namespace, allow DNS ...).
+    a:
+      - "name+|k8sname|Policy name"
+      - "type+|enum:default-deny-ingress,default-deny-egress,default-deny-all,allow-same-namespace,allow-from-namespace,allow-from-pods,allow-dns-egress,allow-egress-to-namespace|Policy pattern"
+      - "pod-selector*|kv|Labels of the pods the policy applies to, KEY=VALUE (default: every pod in the namespace)"
+      - "from-namespace|label|Namespace that may connect (allow-from-namespace)"
+      - "from-pod-selector*|kv|Labels of the pods that may connect, KEY=VALUE (allow-from-pods, allow-from-namespace)"
+      - "to-namespace|label|Namespace the pods may connect to (allow-egress-to-namespace)"
+      - "port*|port|TCP port to allow (repeatable; default: all ports)"
+    concept: network-policy
+    b: |
+      if type == default-deny-ingress
+        set p-ingress = true
+      elif type == default-deny-egress
+        set p-egress = true
+        warn "Denying all egress also blocks DNS. Add a second policy with --type allow-dns-egress, or names will stop resolving."
+      elif type == default-deny-all
+        set p-ingress = true
+        set p-egress = true
+        warn "Denying all egress also blocks DNS. Add a second policy with --type allow-dns-egress, or names will stop resolving."
+      elif type == allow-same-namespace
+        set p-ingress = true
+        set r-ingress = true
+        set r-same-ns = true
+      elif type == allow-from-namespace
+        require from-namespace
+        set p-ingress = true
+        set r-ingress = true
+      elif type == allow-from-pods
+        require from-pod-selector
+        set p-ingress = true
+        set r-ingress = true
+      elif type == allow-dns-egress
+        set p-egress = true
+        set r-egress = true
+        set r-dns = true
+      elif type == allow-egress-to-namespace
+        require to-namespace
+        set p-egress = true
+        set r-egress = true
+        set r-to-ns = true
+      end
+      note "Tip: use --dry-run first, and apply deny policies in stages (allow rules first, deny last) to avoid locking the application out."
+      apply @netpol-manifest
+    ex:
+      - "--namespace demo --name default-deny --type default-deny-ingress --dry-run"
+      - "--namespace demo --name allow-gateway --type allow-from-namespace --from-namespace istio-ingress --pod-selector app=grocery-api --port 8080"
+      - "--namespace demo --name allow-dns --type allow-dns-egress"
+    noauto_ex: true
+    downtime: possible
+    x: "A NetworkPolicy is a rule about which doors inside the store may be used. 'Default deny' locks every internal door; 'allow' policies then hand out keys to exactly the staff who need them. This script writes the most common rules for you."
+    notes:
+      - "Policies add up: traffic is allowed when any policy allows it. A pod selected by no policy accepts everything."
+      - "With Istio sidecars, allow traffic from the gateway namespace to the application port. Ports 15008 (HBONE) and 15090 (Prometheus scrape of the sidecar) may be needed depending on the mesh mode."
+      - "The network plugin must enforce NetworkPolicies, otherwise the object is stored but has no effect."
+    rel: [get-network-policies, check-network-policy, apply-network-policy, delete-network-policy, create-network-policy]
+
+  apply-network-policy:
+    p: Apply a NetworkPolicy manifest file, with a server-side dry run on request.
+    a: ["file+|file|YAML or JSON manifest file"]
+    concept: network-policy
+    b: |
+      mutate "Apply ${file}" apply -f ${file} --field-manager=k8s-platform-toolkit
+    ex: ["--namespace demo --file ./manifests/network-policies/default-deny.yaml --dry-run", "--namespace demo --file ./manifests/network-policies/default-deny.yaml"]
+    noauto_ex: true
+    downtime: possible
+    perms: ["get, create, patch networkpolicies"]
+    notes: ["A deny policy takes effect immediately for new connections. Test with --dry-run and check-network-policy first."]
+    rel: [create-network-policy, get-network-policies, check-network-policy]
+
+  delete-network-policy:
+    p: Delete a NetworkPolicy after confirmation.
+    a: ["name+|k8sname|Policy name"]
+    concept: network-policy
+    b: |
+      if !ok kn get networkpolicy ${name} -o name
+        fail 6 "NetworkPolicy '${name}' was not found in namespace '${NS}'."
+      end
+      destroy "Delete networkpolicy/${name}" delete networkpolicy ${name}
+      note "If this was the only policy selecting some pods, those pods now accept traffic from everywhere again."
+    ex: ["--namespace demo --name default-deny --dry-run", "--namespace demo --name default-deny --yes"]
+    noauto_ex: true
+    rel: [get-network-policies, create-network-policy]
+
+  check-network-policy:
+    p: Check which NetworkPolicies exist in a namespace, whether a default-deny is in place and which policies select one pod.
+    a: ["pod|k8sname|Show the policies that select this pod"]
+    concept: network-policy
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "NetworkPolicy check"
+      field "Namespace" "${NS}"
+      stat "NetworkPolicies in the namespace" network_policies count tpl @names networkpolicies
+      evidence "Policies" tpl @netpol-lines networkpolicies
+      wcheck "A default-deny policy for incoming traffic exists" nonempty "" 8 "Without a default-deny policy every pod in the namespace accepts connections from the whole cluster. This is normal for a demo, not for production." "create-network-policy create-network-policy" tpl @default-deny-ingress networkpolicies
+      show "Default-deny for outgoing traffic (x = present)" tpl @default-deny-egress networkpolicies
+      if pod
+        field "Pod" "${pod}"
+        evidence "Policies whose pod selector matches pod '${pod}' (label selectors with matchExpressions are not evaluated)" tpl '{{$pod := ""}}{{range .items}}{{if and (eq .kind "Pod") (eq .metadata.name "${pod}")}}{{$pod = .}}{{end}}{{end}}{{if $pod}}{{range $np := .items}}{{if eq $np.kind "NetworkPolicy"}}{{$match := true}}{{range $k, $v := $np.spec.podSelector.matchLabels}}{{$have := ""}}{{with $pod.metadata.labels}}{{$have = index . $k}}{{end}}{{if ne (printf "%v" $have) $v}}{{$match = false}}{{end}}{{end}}{{if $match}}{{$np.metadata.name}}: types {{range $np.spec.policyTypes}}{{.}} {{end}}{{if $np.spec.podSelector.matchExpressions}}(also has matchExpressions - check by hand){{end}}{{"\n"}}{{end}}{{end}}{{end}}{{else}}pod not found{{"\n"}}{{end}}' networkpolicies,pods
+        infoline "A pod selected by no policy accepts all traffic. A pod selected by at least one Ingress policy accepts only what some policy allows."
+      end
+      infoline "Enforcement depends on the network plugin. Test the real behaviour with check-pod-connectivity or check-network-isolation."
+      endreport
+    ex: ["--namespace demo", "--namespace demo --pod grocery-api-7d9f8b6c5-x2x4q", "--namespace demo --output json"]
+    noauto_ex: true
+    rel: [get-network-policies, create-network-policy, check-pod-connectivity, check-network-isolation]
+
+  get-network-summary:
+    p: Summarise the networking objects of a namespace or of the whole cluster.
+    traits: [allns]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Network summary"
+      field "Scope" "${NS}"
+      field "Cluster DNS domain (from the profile)" "${DOMAIN}"
+      stat "Services" services count tpl @names services
+      stat "ClusterIP Services" clusterip_services count grep ^ClusterIP tpl @svc-types services
+      stat "NodePort Services" nodeport_services count grep ^NodePort tpl @svc-types services
+      stat "LoadBalancer Services" loadbalancer_services count grep ^LoadBalancer tpl @svc-types services
+      stat "EndpointSlices" endpoint_slices count tpl @names endpointslices
+      stat "Ingress objects" ingresses count tpl @names ingresses
+      stat "NetworkPolicies" network_policies count tpl @names networkpolicies
+      stat "Gateway API Gateways" gateways count tpl @names gateways.gateway.networking.k8s.io
+      stat "Gateway API HTTPRoutes" http_routes count tpl @names httproutes.gateway.networking.k8s.io
+      wcheck "Every LoadBalancer Service has an external address" empty "" 15 "These Services are still waiting for an address." "check-loadbalancer-status" tpl @lb-pending services
+      evidence "External addresses" tpl @lb-ready services
+      endreport
+    ex: ["--namespace demo", "--all-namespaces", "--namespace demo --output json"]
+    noauto_ex: true
+    notes: ["Counts shown as UNKNOWN mean the resource type is not installed (for example the Gateway API) or you may not read it. UNKNOWN is not a failure."]
+    rel: [get-services, get-network-policies, get-cluster-network-info, get-gateways]
+
+  # ---------------------------------------------------------------- checks
+  check-service-connectivity:
+    p: Test from inside the cluster that a Service name resolves, its port accepts connections and it answers HTTP.
+    a:
+      - "service+|k8sname|Service to reach"
+      - "target-namespace|label|Namespace of the Service (default: the namespace of the test pod)"
+      - "port|port|Service port (default: the first port of the Service)"
+      - "scheme=http|enum:http,https,tcp|Protocol to test; tcp only opens a connection"
+      - "path=/|path-abs|HTTP path to request"
+      - *frompod
+      - *maxtime
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      default target-namespace = ${NS}
+      if !port
+        let port = ktpl '{{(index .spec.ports 0).port}}' get service ${service} --namespace=${target-namespace}
+      end
+      set host = ${service}.${target-namespace}.svc.${DOMAIN}
+      if scheme == https
+        set tls-skip = true
+      end
+      report "Service connectivity check"
+      field "From" "pod ${from-pod} in namespace ${NS}"
+      field "To" "${scheme}://${host}:${port}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it first with deploy-curl-test-pod (it removes itself after one hour)." "deploy-curl-test-pod get-pod-status" tpl @pod-ready pod ${from-pod}
+      check "The Service name resolves (DNS)" ok "" 15 "The name could not be turned into an address from inside the cluster." "check-dns-resolution check-core-dns get-service-dns" px ${from-pod} sh -c 'getent hosts $0 || nslookup $0' ${host}
+      check "The port accepts TCP connections" ok "" 15 "Nothing answered on the port. Typical reasons: no ready endpoints, a wrong targetPort, a NetworkPolicy, or STRICT mTLS when the test pod is outside the mesh." "get-service-status get-service-endpoints check-network-policy get-mtls-status" px ${from-pod} nc -z -w 5 ${host} ${port}
+      if scheme != tcp
+        check "An HTTP request gets an answer (any status code)" ok "" 15 "A TCP connection opened but no valid HTTP answer came back. Check the scheme (http or https), the port name and, with Istio, the mTLS mode." "check-http-endpoint get-service-ports diagnose-503" px ${from-pod} curl -sS -o /dev/null -m ${max-time} ?tls-skip:--insecure -w 'HTTP %{http_code} in %{time_total}s from %{remote_ip}' ${scheme}://${host}:${port}${path}
+      end
+      endreport
+    ex:
+      - "--namespace demo --service grocery-api"
+      - "--namespace demo --service postgresql --target-namespace database --port 5432 --scheme tcp"
+      - "--namespace demo --service java-api-server --port 8080 --path /actuator/health --output json"
+    noauto_ex: true
+    perms: ["get pods, services", "create pods/exec (in the namespace of the test pod)"]
+    x: "This script walks the path a real client takes: look the name up in the phone book (DNS), ring the number (TCP), and say hello (HTTP). It tells you at which of the three steps the call fails. The call is made from a small test pod, so it sees the network exactly as your applications do."
+    notes:
+      - "The test runs inside the toolkit test pod, not from your computer. Its namespace decides which NetworkPolicies and which mTLS rules apply."
+      - "For https the certificate is NOT verified here (the test only proves that something answers). Use check-https-endpoint or validate-tls-endpoint to check certificates."
+      - "An HTTP 401, 403 or 404 still proves connectivity. It does not prove that mTLS is active."
+    rel: [deploy-curl-test-pod, check-dns-resolution, check-tcp-port, diagnose-service, verify-mtls]
+
+  check-pod-connectivity:
+    p: Test from one pod whether a TCP port of another pod (or of an IP address) accepts connections.
+    a:
+      - "to-pod|k8sname|Destination pod"
+      - "to-namespace|label|Namespace of the destination pod (default: the namespace of the test pod)"
+      - "to-ip|host|Destination IP address or host name (instead of --to-pod)"
+      - "port+|port|Destination TCP port"
+      - *frompod
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      default to-namespace = ${NS}
+      if !to-pod and !to-ip
+        fail 2 "Give --to-pod NAME or --to-ip ADDRESS."
+      end
+      if to-pod
+        let to-ip = ktpl '{{.status.podIP}}' get pod ${to-pod} --namespace=${to-namespace}
+        if !to-ip
+          fail 6 "Pod '${to-pod}' in namespace '${to-namespace}' has no IP address yet (it is not running)."
+        end
+      end
+      report "Pod connectivity check"
+      field "From" "pod ${from-pod} in namespace ${NS}"
+      field "To" "${to-ip}:${port}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it first with deploy-curl-test-pod (it removes itself after one hour)." "deploy-curl-test-pod get-pod-status" tpl @pod-ready pod ${from-pod}
+      check "TCP connection to ${to-ip}:${port} opens" ok "" 15 "No connection. Typical reasons: the container does not listen on that port, a NetworkPolicy denies it, or the destination pod is not running." "get-pod-ports check-network-policy get-pod-status" px ${from-pod} nc -z -w 5 ${to-ip} ${port}
+      endreport
+    ex: ["--namespace demo --to-pod grocery-api-7d9f8b6c5-x2x4q --port 8080", "--namespace demo --to-ip 10.244.1.15 --port 5432", "--namespace other --to-pod grocery-api-7d9f8b6c5-x2x4q --to-namespace demo --port 8080"]
+    noauto_ex: true
+    perms: ["get pods", "create pods/exec (in the namespace of the test pod)"]
+    notes: ["Direct pod-to-pod calls bypass the Service. With Istio STRICT mTLS a plain TCP connect may still succeed while requests fail; use verify-mtls for that."]
+    rel: [check-service-connectivity, check-tcp-port, check-network-policy, deploy-curl-test-pod]
+
+  check-dns-resolution:
+    p: Test from inside the cluster that DNS names resolve (all four forms of a Service name, or any host name).
+    a:
+      - "service|k8sname|Test the four DNS forms of this Service"
+      - "service-namespace|label|Namespace of the Service (default: the namespace of the test pod)"
+      - "host|host|Test this host name instead (default: the API server Service)"
+      - *frompod
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      default service-namespace = ${NS}
+      report "DNS resolution check"
+      field "From" "pod ${from-pod} in namespace ${NS}"
+      field "Cluster DNS domain (from the profile)" "${DOMAIN}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it first with deploy-curl-test-pod (it removes itself after one hour)." "deploy-curl-test-pod get-pod-status" tpl @pod-ready pod ${from-pod}
+      if service
+        if service-namespace == ${NS}
+          check "${service}  (short name, same namespace only)" ok "" 15 "The short name did not resolve." "get-services check-core-dns" px ${from-pod} sh -c 'getent hosts $0 || nslookup $0' ${service}
+        else
+          skip "${service}  (short name)" "short names only work inside the Service's own namespace"
+        end
+        check "${service}.${service-namespace}" ok "" 15 "The name did not resolve." "get-services check-core-dns" px ${from-pod} sh -c 'getent hosts $0 || nslookup $0' ${service}.${service-namespace}
+        check "${service}.${service-namespace}.svc" ok "" 15 "The name did not resolve." "get-services check-core-dns" px ${from-pod} sh -c 'getent hosts $0 || nslookup $0' ${service}.${service-namespace}.svc
+        check "${service}.${service-namespace}.svc.${DOMAIN}" ok "" 15 "The fully qualified name did not resolve. If the other forms work, CLUSTER_DNS_DOMAIN in your profile is probably not the domain this cluster uses." "get-cluster-dns-status display-config" px ${from-pod} sh -c 'getent hosts $0 || nslookup $0' ${service}.${service-namespace}.svc.${DOMAIN}
+      else
+        default host = kubernetes.default.svc.${DOMAIN}
+        check "${host}" ok "" 15 "The name did not resolve from inside the cluster." "check-core-dns get-cluster-dns-status" px ${from-pod} sh -c 'getent hosts $0 || nslookup $0' ${host}
+      end
+      evidence "Resolver settings of the test pod (/etc/resolv.conf)" px ${from-pod} cat /etc/resolv.conf
+      endreport
+    ex: ["--namespace demo --service grocery-api", "--namespace demo --service keycloak --service-namespace keycloak", "--namespace demo --host keycloak.demo.local"]
+    noauto_ex: true
+    perms: ["get pods", "create pods/exec (in the namespace of the test pod)"]
+    x: "DNS is the cluster's phone book. A Service can be looked up under four spellings, from a short nickname to the full official name: service, service.namespace, service.namespace.svc and service.namespace.svc.cluster.local. This script tries each spelling from inside the cluster and shows which ones the phone book knows."
+    notes:
+      - "The search line in /etc/resolv.conf shows the real cluster DNS domain. Not every cluster uses cluster.local; set CLUSTER_DNS_DOMAIN in your profile to match."
+      - "External host names (for example keycloak.demo.local) resolve inside the cluster only when cluster DNS knows them."
+    rel: [get-service-dns, check-core-dns, get-cluster-dns-status, diagnose-dns]
+
+  check-http-endpoint:
+    p: Request an HTTP or HTTPS URL, from this computer or from a test pod, and compare the status code with what you expect.
+    a:
+      - url+
+      - "expect-status=^[23]|regex|Regular expression the status code must match"
+      - "method=GET|enum:GET,POST,PUT,DELETE,OPTIONS|HTTP method"
+      - "header-file|file|File with extra request headers, one per line (keeps tokens off the command line)"
+      - "resolve|str|Pretend DNS: HOST:PORT:ADDRESS, for example app.demo.local:443:127.0.0.1"
+      - "from-pod|k8sname|Run the request inside this test pod instead of on this computer"
+      - cacert
+      - insecure
+      - *maxtime
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "HTTP endpoint check"
+      field "URL" "${url}"
+      field "Expected status (regular expression)" "${expect-status}"
+      if insecure
+        warned "Certificate verification is switched off (--insecure)" 12 "The server was not authenticated. Use this only for a quick test, never as a setting." "check-https-endpoint validate-tls-endpoint"
+      end
+      if from-pod
+        field "Requested from" "pod ${from-pod} in namespace ${NS}"
+        if header-file or cacert
+          fail 2 "--header-file and --cacert are files on this computer; they cannot be used together with --from-pod."
+        end
+        check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it first with deploy-curl-test-pod (it removes itself after one hour)." "deploy-curl-test-pod get-pod-status" tpl @pod-ready pod ${from-pod}
+        check "The endpoint answers with the expected status" match "${expect-status}" 15 "Either no HTTP answer came back (see the curl message) or the status code is not the expected one." "diagnose-401 diagnose-403 diagnose-404 diagnose-503 check-service-connectivity" px ${from-pod} curl -sS -o /dev/null -m ${max-time} -X ${method} ?insecure:--insecure ?resolve:--resolve ?resolve:${resolve} -w '%{http_code}' ${url}
+      else
+        field "Requested from" "this computer"
+        check "The endpoint answers with the expected status" match "${expect-status}" 15 "Either no HTTP answer came back (see the curl message) or the status code is not the expected one." "diagnose-401 diagnose-403 diagnose-404 diagnose-503 check-gateway-routes" x curl -sS -o ${DEVNULL} -m ${max-time} -X ${method} ?insecure:--insecure ?cacert:--cacert ?cacert:${cacert} ?header-file:-H@${header-file} ?resolve:--resolve ?resolve:${resolve} -w '%{http_code}' ${url}
+      end
+      endreport
+    ex:
+      - "--url https://api.demo.local/api/hello --expect-status 401"
+      - "--url https://app.demo.local/ --resolve app.demo.local:443:127.0.0.1 --cacert ./certificates/ca.crt"
+      - "--namespace demo --from-pod tk-curl-test --url http://grocery-api.demo.svc.cluster.local:8080/actuator/health --expect-status 200"
+      - "--url https://api.demo.local/api/admin --header-file ./secrets/auth-header.txt --expect-status 200"
+    noauto_ex: true
+    deps: [curl]
+    notes:
+      - "Put secrets such as 'Authorization: Bearer ...' in a file and pass it with --header-file; never type a token on the command line."
+      - "By default the status must start with 2 or 3. For protected endpoints use --expect-status 401 or 403 to prove that protection works."
+      - "The response body is discarded and never printed."
+    rel: [check-https-endpoint, check-service-connectivity, test-java-api, test-gateway-route, validate-tls-endpoint]
+
+  check-https-endpoint:
+    p: Check that an HTTPS URL completes a TLS handshake with a trusted certificate and answers.
+    a:
+      - url+
+      - cacert
+      - "resolve|str|Pretend DNS: HOST:PORT:ADDRESS, for example app.demo.local:443:127.0.0.1"
+      - *maxtime
+    concept: certificate
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "HTTPS endpoint check"
+      field "URL" "${url}"
+      if cacert
+        field "Trusted CA file" "${cacert}"
+      else
+        field "Trusted CA file" "(the system trust store)"
+      end
+      check "TLS handshake succeeds and the certificate is trusted for this host name" ok "" 12 "The secure connection could not be set up. curl exit 60 means the certificate is not trusted (pass the CA with --cacert); exit 35 means a handshake problem; exit 51 means the certificate is for another name; exit 6 or 7 means the host was not reached at all." "validate-tls-endpoint check-certificate-chain check-certificate-expiration diagnose-certificate" x curl -sS -o ${DEVNULL} -m ${max-time} ?cacert:--cacert ?cacert:${cacert} ?resolve:--resolve ?resolve:${resolve} -w 'HTTP %{http_code}, HTTP version %{http_version}, verify result %{ssl_verify_result} (0 = trusted)' ${url}
+      endreport
+    ex: ["--url https://keycloak.demo.local/realms/demorealm/.well-known/openid-configuration --cacert ./certificates/ca.crt", "--url https://app.demo.local/ --resolve app.demo.local:443:127.0.0.1 --cacert ./certificates/ca.crt --output json"]
+    noauto_ex: true
+    deps: [curl]
+    nokubectl: true
+    notes: ["Certificate verification is always on in this script; there is no --insecure option on purpose.", "Any HTTP status (even 401 or 404) counts as success here: this script checks the TLS layer, not the application."]
+    rel: [check-http-endpoint, validate-tls-endpoint, check-certificate-chain, check-keycloak-certificate]
+
+  check-tcp-port:
+    p: Check whether a TCP port accepts connections, from this computer or from a test pod.
+    a:
+      - "host+|host|Host name or IP address"
+      - port+
+      - "from-pod|k8sname|Run the test inside this test pod instead of on this computer"
+      - "max-time=5|posint|Seconds to wait for the connection"
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "TCP port check"
+      field "Target" "${host}:${port}"
+      if from-pod
+        field "Tested from" "pod ${from-pod} in namespace ${NS}"
+        check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it first with deploy-curl-test-pod (it removes itself after one hour)." "deploy-curl-test-pod get-pod-status" tpl @pod-ready pod ${from-pod}
+        check "TCP port ${port} on ${host} accepts connections" ok "" 15 "No connection within the time limit: nothing listens there, or a firewall or NetworkPolicy drops the traffic." "check-network-policy get-service-endpoints check-dns-resolution" px ${from-pod} nc -z -w ${max-time} ${host} ${port}
+      else
+        field "Tested from" "this computer"
+        check "TCP port ${port} on ${host} accepts connections" ok "" 15 "No connection within the time limit: nothing listens there, the name does not resolve, or a firewall drops the traffic." "check-internet-connectivity check-cluster-connectivity" fn tk_tcp_check ${host} ${port} ${max-time}
+      end
+      endreport
+    ex: ["--host keycloak.demo.local --port 443", "--namespace demo --from-pod tk-curl-test --host postgresql.database.svc.cluster.local --port 5432"]
+    noauto_ex: true
+    nokubectl: true
+    notes: ["An open port only proves that something accepts connections. It does not prove the right application is behind it."]
+    rel: [check-service-connectivity, check-pod-connectivity, check-http-endpoint, check-postgresql-connectivity]
+
+  check-service-routing:
+    p: Follow the chain Service -> selector -> endpoints -> pod ports and show where it breaks.
+    a: ["service+|k8sname|Service name"]
+    concept: service
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Service routing check"
+      field "Namespace" "${NS}"
+      field "Service" "${service}"
+      check "1. The Service exists" ok "" 6 "No Service with this name in the namespace." "get-services" kn get service ${service} -o name
+      evidence "Service ports" tpl @svc-port-lines service ${service}
+      let? sel = tpl @svc-selector-of service ${service}
+      if sel
+        field "Selector" "${sel}"
+        check "2. The selector matches pods" nonempty "" 15 "No pod has these labels. Fix the Service selector or the pod labels." "get-service-selectors get-pods" tpl @names pods --selector=${sel}
+        evidence "Ports declared by the selected pods" tpl @container-port-lines pods --selector=${sel}
+        check "3. At least one endpoint is ready" nonempty "" 15 "Pods match but none is Ready, so the Service sends traffic nowhere." "get-unhealthy-pods check-deployment-readiness diagnose-probe-failure" tpl @ready-addresses endpointslices --selector=kubernetes.io/service-name=${service}
+        infoline "4. Compare 'pod port' above with the ports the containers declare. A Service pointing at a port nobody listens on gives 'connection refused'."
+      else
+        skip "2-4. Selector, pods and endpoints" "the Service has no selector"
+      end
+      endreport
+    notes: ["Container port declarations are informational in Kubernetes: a container may listen on a port it does not declare. When in doubt test with check-service-connectivity."]
+    rel: [get-service-status, check-service-connectivity, get-service-endpoints, diagnose-service]
+
+  check-loadbalancer-status:
+    p: Check that LoadBalancer Services received an external address and show related events.
+    traits: [allns]
+    concept: service
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Load balancer status"
+      field "Scope" "${NS}"
+      stat "LoadBalancer Services" loadbalancer_services count grep ^LoadBalancer tpl @svc-types services
+      evidence "Services with an external address" tpl @lb-ready services
+      wcheck "No LoadBalancer Service is waiting for an address" empty "" 15 "The platform has not provided an address. On Kind this needs cloud-provider-kind, on bare metal MetalLB or similar; on AKS check quota, the subnet and the events below." "get-service-external-ip get-aks-loadbalancers get-ingress-gateway-status" tpl @lb-pending services
+      evidence "Recent warning events of Services" last 10 tpl @lb-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["--all-namespaces", "--namespace istio-ingress", "--all-namespaces --output json"]
+    noauto_ex: true
+    notes: ["On Docker Desktop a LoadBalancer Service is published on localhost.", "A pending address is the usual reason why the ingress gateway cannot be reached from outside."]
+    rel: [get-service-external-ip, get-ingress-gateway-status, get-aks-loadbalancers]
+
+  # ---------------------------------------------------------------- test pods
+  deploy-java-test-client:
+    p: Start the Java service client as a temporary test pod that calls an API from inside the cluster.
+    a:
+      - "name=tk-java-test-client|k8sname|Pod name"
+      - "image=@CFG:REGISTRY_HOST|image|Image repository of java-service-client (default: REGISTRY_HOST/java-service-client)"
+      - "tag=1.0.0|str|Image tag"
+      - "api-url=http://java-api-server:8080|url|Base URL of the API the client calls"
+      - env
+      - "image-pull-secret|k8sname|Name of a registry Secret"
+      - "ttl=3600|posint|Seconds after which the pod stops by itself"
+      - no-wait
+    concept: java
+    b: |
+      if !image
+        fail 2 "Give --image REPOSITORY, or set REGISTRY_HOST in your profile."
+      end
+      if image == ${CFG.REGISTRY_HOST}
+        set image = ${CFG.REGISTRY_HOST}/java-service-client
+      end
+      apply @java-test-manifest
+      if !no-wait and !dry-run
+        wait --for=condition=Ready pod/${name}
+        note "Read what the client did with: get-pod-logs --pod ${name}"
+      end
+    ex: ["--namespace demo --image registry.example.com/java-service-client --tag 1.0.0 --dry-run", "--namespace demo --image registry.example.com/java-service-client --tag 1.0.0 --api-url http://java-api-server.demo.svc.cluster.local:8080"]
+    noauto_ex: true
+    notes: ["Build and push the image first (build-java-docker-image, push-java-docker-image) or load it into Kind (load-image-into-kind).", "The pod stops after --ttl seconds; remove it with delete-test-pod."]
+    rel: [delete-test-pod, deploy-java-service-client, test-java-api, get-pod-logs]
+
+  delete-test-pod:
+    p: Delete the toolkit's diagnostic test pods (one by name, or all of them in the namespace).
+    a: ["name|k8sname|Only this test pod (default: every toolkit test pod in the namespace)"]
+    b: |
+      if name
+        let? mark = tpl '{{with .metadata.labels}}{{index . "tk.toolkit/test-pod"}}{{end}}' pod ${name}
+        if mark != true
+          fail 16 "Pod '${name}' is not a toolkit test pod (label tk.toolkit/test-pod=true is missing), so this script will not delete it. Use delete-pod for other pods."
+        end
+        destroy "Delete test pod ${name}" delete pod ${name} --wait=false
+      else
+        destroy "Delete every toolkit test pod (label tk.toolkit/test-pod=true)" delete pods --selector=tk.toolkit/test-pod=true --wait=false
+      end
+    ex: ["--namespace demo --dry-run", "--namespace demo --yes", "--namespace demo --name tk-curl-test --yes"]
+    noauto_ex: true
+    notes: ["Only pods that carry the label tk.toolkit/test-pod=true are deleted. Your application pods are never touched."]
+    rel: [deploy-curl-test-pod, deploy-network-test-pod, cleanup-demo]
+
+families:
+  - rows:
+      - {kind: curl, name: tk-curl-test, cfg: TEST_IMAGE_CURL, ver: curl, uid: 100, inject: "", what: "curl, nc and nslookup", use: "HTTP, TCP and DNS checks; the connectivity check scripts use this pod by default", extra_note: "The image is curlimages/curl (pinned in config/versions.yaml)."}
+      - {kind: dns, name: tk-dns-test, cfg: TEST_IMAGE_BUSYBOX, ver: busybox, uid: 65534, inject: "", what: "nslookup, wget and nc (BusyBox)", use: "DNS questions when the curl image is not available", extra_note: "The image is BusyBox (pinned in config/versions.yaml)."}
+      - {kind: network, name: tk-network-test, cfg: TEST_IMAGE_NETSHOOT, ver: netshoot, uid: 65534, inject: "", what: "dig, curl, nc, traceroute, openssl and many more (netshoot)", use: "deeper network investigation; open a shell in it with exec-pod", extra_note: "The pod runs as a non-root user, so tools that need raw sockets (tcpdump, ping on some clusters) do not work. That is deliberate."}
+      - {kind: mesh, name: tk-mesh-test, cfg: TEST_IMAGE_CURL, ver: curl, uid: 100, inject: "true", what: "curl plus an Istio sidecar", use: "testing calls as a workload INSIDE the service mesh (mTLS is used automatically)", extra_note: "The pod asks for sidecar injection with the label sidecar.istio.io/inject=true. Istio must be installed; in ambient mode label the namespace instead."}
+      - {kind: nonmesh, name: tk-nonmesh-test, cfg: TEST_IMAGE_CURL, ver: curl, uid: 100, inject: "false", what: "curl WITHOUT an Istio sidecar", use: "proving that STRICT mTLS rejects plain-text callers from OUTSIDE the mesh", extra_note: "The pod opts out of sidecar injection with the label sidecar.istio.io/inject=false, even in an injected namespace."}
+    tasks:
+      "deploy-<<kind>>-test-pod":
+        p: "Start a small temporary pod with <<what>> to test from inside the cluster."
+        a:
+          - "name=<<name>>|k8sname|Pod name"
+          - "image|image|Image to use (default: the pinned image, or <<cfg>> from the profile)"
+          - "image-pull-secret|k8sname|Name of a registry Secret"
+          - "ttl=3600|posint|Seconds after which the pod stops by itself"
+          - no-wait
+        concept: testing
+        b: |
+          default image = ${CFG.<<cfg>>}
+          default image = ${VER.images.<<ver>>}
+          set inject = "<<inject>>"
+          set run-as-user = <<uid>>
+          apply @testpod-manifest
+          if !no-wait and !dry-run
+            wait --for=condition=Ready pod/${name}
+            note "Test pod ${name} is ready in namespace ${NS}. It stops by itself after ${ttl} seconds; remove it with delete-test-pod."
+          end
+        w: ["You need to test <<use>>.", "Before running the in-cluster connectivity checks."]
+        x: "To find out whether a phone line inside the store works, you pick up a phone inside the store. This pod is that phone: a tiny helper with <<what>> that lives in the namespace you choose, so tests see the network exactly as your applications do."
+        ex: ["--namespace demo", "--namespace demo --dry-run", "--namespace demo --ttl 600 --image registry.internal:5000/tools/<<ver>>:mirror"]
+        noauto_ex: true
+        notes:
+          - "The pod runs 'sleep' and nothing else, as a non-root user with all capabilities dropped and no service-account token."
+          - "It stops after --ttl seconds (default one hour). Remove it earlier with delete-test-pod."
+          - "<<extra_note>>"
+          - "Air-gapped clusters: mirror the image and set <<cfg>> in your profile, or pass --image."
+        rel: [delete-test-pod, check-service-connectivity, check-dns-resolution, exec-pod]

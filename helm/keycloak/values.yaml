@@ -1,0 +1,158 @@
+# =============================================================================
+# keycloak - default values.
+# Keycloak runs from the official image with "start" (production mode) behind
+# the Istio ingress gateway: TLS ends at the gateway, traffic inside the mesh
+# is protected by Istio mTLS, and Keycloak itself listens on plain HTTP 8080.
+# No password is ever written here: everything secret comes from Secrets.
+# =============================================================================
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: quay.io/keycloak/keycloak
+  # -- Pinned in config/versions.yaml. Never "latest".
+  tag: "26.8.4"
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# -- production: "start" (hostname and TLS rules enforced; use this).
+#    development: "start-dev" (relaxed checks; ONLY for an isolated local demo).
+mode: production
+
+# -- Optional HTTPS listener on port 8443 inside the pod, for end-to-end TLS
+#    (gateway in PASSTHROUGH mode, or https://localhost:8443 through a
+#    port-forward). The Secret must hold tls.crt and tls.key.
+https:
+  enabled: false
+  existingSecret: ""
+  port: 8443
+
+# -- Number of Keycloak pods. More than one needs the default cache settings
+#    (cache.mode: ispn) so that the pods find each other through the database.
+replicaCount: 1
+
+hostname:
+  # -- PUBLIC address of Keycloak, exactly as browsers and tokens see it.
+  #    Tokens carry this as their issuer: https://HOST/realms/REALM
+  url: "https://keycloak.demo.local"
+  # -- Optional separate address for the administration console. Leave empty
+  #    to keep the console off the public host (reach it with port-forward).
+  adminUrl: ""
+  # -- Let pods inside the cluster use the Service address for token, JWKS and
+  #    user-info calls while tokens keep the public issuer.
+  backchannelDynamic: true
+
+# -- Headers set by the Istio gateway that Keycloak may trust.
+proxyHeaders: xforwarded
+
+database:
+  vendor: postgres
+  # -- PostgreSQL Service or server name.
+  host: postgresql.database.svc.cluster.local
+  port: 5432
+  name: keycloak
+  # -- Extra JDBC parameters, for example "sslmode=verify-full".
+  parameters: ""
+  # -- Existing Secret with the database user name and password.
+  existingSecret: keycloak-db
+  usernameKey: username
+  passwordKey: password
+
+admin:
+  # -- Existing Secret with the administrator name and password. Keycloak
+  #    creates this account on its very first start; the toolkit's Keycloak
+  #    scripts use the same Secret to sign in (inside the pod only).
+  existingSecret: keycloak-admin
+  usernameKey: username
+  passwordKey: password
+
+cache:
+  # -- ispn (clustered, default) or local (single pod only, faster start).
+  mode: ispn
+
+# -- Keycloak log level.
+logLevel: info
+# -- Comma-separated Keycloak features to enable, for example "token-exchange".
+features: ""
+health:
+  enabled: true
+metrics:
+  enabled: true
+  # -- Add the standard prometheus.io/* pod annotations (management port,
+  #    /metrics). In an Istio mesh the sidecar serves them merged on port 15020.
+  scrapeAnnotations: true
+  # -- Direct scraping; only for a pod WITHOUT a sidecar.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+# -- Extra non-secret environment variables: {NAME: value}.
+extraEnv: {}
+
+service:
+  type: ClusterIP
+  httpPort: 8080
+  httpsPort: 8443
+  managementPort: 9000
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 768Mi
+  limits:
+    memory: 1536Mi
+
+probes:
+  startup:
+    periodSeconds: 5
+    failureThreshold: 60     # the first start builds the server: allow 5 minutes
+  readiness:
+    periodSeconds: 10
+    failureThreshold: 3
+  liveness:
+    periodSeconds: 15
+    failureThreshold: 4
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 0
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  # "start" prepares the server inside its own folder on first run, so the
+  # root file system must be writable. An image built with "kc.sh build" and
+  # started with "--optimized" can run read-only.
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop: ["ALL"]
+
+terminationGracePeriodSeconds: 60
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAntiAffinity:
+  enabled: true
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# -- Only the listed namespaces may reach port 8080 (browsers come through the
+#    gateway namespace; applications call the token endpoint directly).
+networkPolicy:
+  enabled: false
+  allowFromNamespaces: [istio-ingress, demo, istio-system]
+  monitoringNamespace: monitoring

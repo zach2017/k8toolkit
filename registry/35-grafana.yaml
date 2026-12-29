@@ -1,0 +1,238 @@
+category: 35-grafana
+title: Grafana dashboards
+concept: grafana
+doc: docs/28-Grafana-Dashboards.md
+nskey: MONITORING_NAMESPACE
+about: |
+  Work with Grafana: its administrator secret, data sources, dashboards and a
+  safe way to open it.
+
+  Grafana normally arrives with the monitoring stack (install-prometheus).
+  install-grafana is only for clusters that have Prometheus from somewhere
+  else and no Grafana.
+
+  Dashboards and data sources are loaded from ConfigMaps: a small helper
+  container inside the Grafana pod watches for ConfigMaps with the label
+  grafana_dashboard or grafana_datasource and hands them to Grafana. Nothing
+  is clicked together by hand, so everything can be repeated and reviewed.
+
+  Grafana is never exposed outside the cluster by these scripts. Open it with
+  port-forward-grafana; publish it only behind your gateway with sign-in.
+docs:
+  - https://grafana.com/docs/grafana/latest/administration/provisioning/
+  - https://github.com/grafana-community/helm-charts/tree/main/charts/grafana
+  - https://grafana.com/docs/grafana/latest/dashboards/
+
+x-args:
+  n:
+    own: &own "Objects created by this script carry the label app.kubernetes.io/managed-by=k8s-platform-toolkit."
+    sidecar: &sidecar "Needs the Grafana sidecars for dashboards and data sources. The toolkit's values switch them on (config/values/prometheus.yaml and config/values/grafana.yaml)."
+
+tpl:
+  datasource: |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: grafana-datasource-%{name}
+      labels:
+        grafana_datasource: "1"
+        app.kubernetes.io/managed-by: k8s-platform-toolkit
+    data:
+      datasource-%{name}.yaml: |
+        apiVersion: 1
+        datasources:
+          - name: %{title|q}
+            type: %{type}
+            uid: %{name}
+            access: proxy
+            url: %{url|q}
+            isDefault: true #?default
+            isDefault: false #?!default
+            editable: false
+  not-ready: '{{if not .items}}no Grafana Deployment found{{"\n"}}{{end}}{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}'
+
+tasks:
+  create-grafana-admin-secret:
+    p: Create the Secret with Grafana's administrator (user name and a generated or given password).
+    a: ["name=grafana-admin|k8sname|Secret name", "username=admin|name|Administrator user name", "value-file|file|File that holds the password (default: generate one)", "generate=28|posint|Length of the generated password", "keep-newline!|Store the file byte for byte (by default trailing line breaks are removed)", "force!|Replace the password of an existing Secret"]
+    op: change
+    concept: secret
+    b: |
+      set nsmissing = ""
+      if !ok k get namespace ${NS} -o name
+        set nsmissing = true
+      end
+      censure "Namespace ${NS}" namespace ${NS}
+      set exists = ""
+      if ok kn get secret ${name} -o name
+        set exists = true
+      end
+      if dry-run and nsmissing
+        note "PREVIEW ONLY: namespace ${NS} does not exist yet, so the API server cannot check the Secret that would be created in it. Nothing was changed."
+      elif exists and !force
+        note "Secret ${name} already exists in namespace ${NS}. Nothing was changed: passwords are never replaced by accident."
+        note "Grafana reads the password only when its database is first created. To change it later, sign in and change it in Grafana, then store the new value here with --force."
+      else
+        if value-file
+          set generate = ""
+        end
+        ensure "Create or update secret/${name} (user name only; the password follows)" secret generic ${name} --from-literal=admin-user=${username}
+        if dry-run and !exists
+          note "PREVIEW: the password would then be stored in the new Secret (value hidden)."
+        else
+          secret-patch-file ${TMP}/admin-password.json admin-password
+          mutate "Store the password in secret/${name} (value hidden)" patch secret ${name} --type=merge --patch-file=${TMP}/admin-password.json
+        end
+        if !dry-run
+          note "Stored. Nobody has seen the password. To sign in read it yourself, on purpose:"
+          note "  kubectl get secret ${name} --namespace ${NS} -o jsonpath={.data.admin-password} | base64 --decode"
+        end
+      end
+    ex: ["--dry-run", "", "--value-file ./secrets/grafana-admin-password.txt"]
+    noauto_ex: true
+    notes: ["The password is generated on this computer and goes into the Secret through a private temporary file - never onto a command line and never onto the screen.", "A Kubernetes Secret is base64-encoded, not encrypted. Limit who may read Secrets in the monitoring namespace.", "Keys: admin-user and admin-password, the names the Grafana chart expects."]
+    rel: [install-prometheus, install-grafana, get-grafana-status, port-forward-grafana]
+
+  install-grafana:
+    p: Install a standalone Grafana (only for clusters that do not already have the one from the monitoring stack).
+    op: change
+    traits: [kube, nons, change, timeout]
+    b: |
+      let? have = k get deployments --namespace=${CFG.MONITORING_NAMESPACE} --selector=app.kubernetes.io/name=grafana -o name
+      let? rel = h status ${VER.grafana.release} --namespace=${CFG.MONITORING_NAMESPACE} --output=json
+      if have and !rel
+        fail 17 "Grafana already runs in namespace ${CFG.MONITORING_NAMESPACE} (${have}), installed by something else - usually the monitoring stack of install-prometheus. A second Grafana is not needed."
+      end
+      censure "Namespace ${CFG.MONITORING_NAMESPACE}" namespace ${CFG.MONITORING_NAMESPACE}
+      if !ok k get secret grafana-admin --namespace=${CFG.MONITORING_NAMESPACE} -o name
+        if !dry-run
+          fail 6 "Secret grafana-admin is missing in namespace ${CFG.MONITORING_NAMESPACE}. Run create-grafana-admin-secret first."
+        end
+        note "PREVIEW: the Secret grafana-admin does not exist yet. A real installation stops here until create-grafana-admin-secret has run."
+      end
+      helm-component grafana
+      if !dry-run
+        note "Next: configure-grafana-datasource (point it at your Prometheus), then import-grafana-dashboard or install-monitoring-config."
+      end
+    ex: ["--dry-run", ""]
+    noauto_ex: true
+    notes: ["install-prometheus already includes Grafana. Use this script only when Prometheus comes from elsewhere (for example the Azure managed service).", "Settings: config/values/grafana.yaml - ClusterIP Service, password from the Secret grafana-admin, dashboards and data sources from labelled ConfigMaps.", "Without persistent storage, changes made in the Grafana user interface are lost when the pod restarts. Dashboards from ConfigMaps come back by themselves."]
+    rel: [create-grafana-admin-secret, configure-grafana-datasource, get-grafana-status, uninstall-grafana, install-prometheus]
+
+  uninstall-grafana:
+    p: Remove the standalone Grafana (dashboards and data sources kept in ConfigMaps stay).
+    op: destroy
+    traits: [kube, nons, confirm]
+    b: |
+      if !ok h status ${VER.grafana.release} --namespace=${CFG.MONITORING_NAMESPACE}
+        fail 6 "No standalone Grafana release '${VER.grafana.release}' in namespace ${CFG.MONITORING_NAMESPACE}. The Grafana of the monitoring stack is removed with uninstall-prometheus."
+      end
+      helm-uninstall ${VER.grafana.release} ${CFG.MONITORING_NAMESPACE}
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "All dashboards are unavailable. Dashboards that were only saved inside Grafana (not in ConfigMaps) are lost."
+    rel: [install-grafana, list-grafana-dashboards, uninstall-prometheus]
+
+  get-grafana-status:
+    p: Show the state of Grafana - pods, Service, administrator secret, data sources and dashboards.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      let? svc = kn get services --selector=app.kubernetes.io/name=grafana -o name
+      report "Grafana status"
+      field "Namespace" "${NS}"
+      check "Grafana is installed and every replica is ready" empty "" 15 "Grafana is missing or not ready." "install-prometheus get-grafana-logs describe-pod" tpl @not-ready deployments --selector=app.kubernetes.io/name=grafana
+      show "Image" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{.image}} {{end}}{{end}}' deployments --selector=app.kubernetes.io/name=grafana
+      show "Service (name type ports)" tpl '{{range .items}}{{.metadata.name}} {{.spec.type}} {{range .spec.ports}}{{.port}} {{end}}{{end}}' services --selector=app.kubernetes.io/name=grafana
+      if svc
+        check "Grafana is not exposed outside the cluster by its Service" empty "" 8 "The Grafana Service is of type NodePort or LoadBalancer: its sign-in page is reachable from outside the cluster." "get-service-status" tpl '{{range .items}}{{if ne .spec.type "ClusterIP"}}{{.metadata.name}} ({{.spec.type}}){{"\n"}}{{end}}{{end}}' services --selector=app.kubernetes.io/name=grafana
+      else
+        skip "Grafana is not exposed outside the cluster by its Service" "No Grafana Service was found (label app.kubernetes.io/name=grafana), so there is nothing to judge."
+      end
+      check "The administrator Secret exists" ok "" 6 "Secret grafana-admin is missing." "create-grafana-admin-secret" kn get secret grafana-admin -o name
+      stat "Dashboard ConfigMaps (all namespaces)" dashboards count k get configmaps --all-namespaces --selector=grafana_dashboard -o name
+      stat "Data source ConfigMaps (all namespaces)" datasources count k get configmaps --all-namespaces --selector=grafana_datasource -o name
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["The administrator password is never read or shown by this script; only the existence of the Secret is checked."]
+    rel: [list-grafana-dashboards, get-grafana-datasources, get-grafana-logs, port-forward-grafana, create-grafana-admin-secret]
+
+  configure-grafana-datasource:
+    p: Add or update a Grafana data source (Prometheus, Jaeger, Loki or Tempo) through a labelled ConfigMap.
+    a: ["name+|k8sname|Short name, also used as the data source's unique id", "type+|enum:prometheus,jaeger,loki,tempo|Kind of data source", "url+|url|Address of the data source inside the cluster", "title|str|Name shown in Grafana (default: the short name)", "default!|Make it Grafana's default data source"]
+    op: change
+    b: |
+      default title = ${name}
+      apply @datasource
+      if !dry-run
+        note "Grafana loads it within a minute. If it does not appear, look at get-grafana-logs (container grafana-sc-datasources)."
+      end
+    ex:
+      - "--name jaeger --type jaeger --url http://jaeger.monitoring.svc.cluster.local:16686 --dry-run"
+      - "--name jaeger --type jaeger --url http://jaeger.monitoring.svc.cluster.local:16686"
+      - "--name prometheus-main --type prometheus --url http://prometheus-operated.monitoring.svc.cluster.local:9090 --default"
+    noauto_ex: true
+    notes: ["The monitoring stack already provides a default data source named Prometheus; add --default only on a standalone Grafana.", "The data source is marked not editable in the user interface: change it by running this script again, so the change can be repeated.", "No user names or passwords are written. For a data source that needs credentials, put them in a Secret and reference them with Grafana's secureJsonData and environment variables; never put them in a ConfigMap.", *sidecar, *own]
+    rel: [get-grafana-datasources, get-grafana-status, install-jaeger, get-grafana-logs]
+
+  get-grafana-datasources:
+    p: List the ConfigMaps that provide Grafana data sources.
+    clist: configmaps
+    sel: "--all-namespaces --selector=grafana_datasource"
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, FILES: '={{range $k, $v := .data}}{{$k}} {{end}}', CREATED: .metadata.creationTimestamp}
+    selector: false
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["Data sources added by hand in the Grafana user interface are not listed here; they live in Grafana's own database."]
+    rel: [configure-grafana-datasource, get-grafana-status, list-grafana-dashboards]
+
+  import-grafana-dashboard:
+    p: Load a dashboard (a JSON file exported from Grafana) into Grafana through a labelled ConfigMap.
+    a: ["name+|k8sname|Short name for the dashboard", "file+|file|Dashboard JSON file", "folder=Imported|str|Grafana folder to put it in"]
+    op: change
+    b: |
+      ensure "Create or update configmap/grafana-dashboard-${name} from ${file}" configmap grafana-dashboard-${name} --from-file=${name}.json=${file}
+      mutate "Label configmap/grafana-dashboard-${name} so that Grafana loads it" label configmap grafana-dashboard-${name} grafana_dashboard=1 app.kubernetes.io/managed-by=k8s-platform-toolkit --overwrite
+      mutate "Put it into the Grafana folder '${folder}'" annotate configmap grafana-dashboard-${name} grafana_folder=${folder} --overwrite
+      if !dry-run
+        note "Grafana loads it within a minute: list-grafana-dashboards, then port-forward-grafana."
+      end
+    ex: ["--name java-applications --file ./helm/monitoring/dashboards/java-applications.json --folder Toolkit --dry-run", "--name my-board --file ./my-board.json"]
+    noauto_ex: true
+    notes: ["Export a dashboard in Grafana with Share > Export > 'Export for sharing externally', so the data source is a variable and not a fixed id.", "A ConfigMap holds at most about 1 MiB; very large dashboards do not fit.", "Invalid JSON is not refused here - Grafana reports it in its log (get-grafana-logs, container grafana-sc-dashboard).", "The toolkit's own five dashboards are installed by install-monitoring-config; you do not need to import them one by one.", *sidecar]
+    rel: [list-grafana-dashboards, install-monitoring-config, get-grafana-logs, port-forward-grafana]
+
+  list-grafana-dashboards:
+    p: List the dashboards that are provided to Grafana through ConfigMaps, with their folder.
+    clist: configmaps
+    sel: "--all-namespaces --selector=grafana_dashboard"
+    cols: {NAMESPACE: .metadata.namespace, NAME: .metadata.name, FOLDER: '={{with .metadata.annotations}}{{with index . "grafana_folder"}}{{.}}{{end}}{{end}}', FILES: '={{range $k, $v := .data}}{{$k}} {{end}}', CREATED: .metadata.creationTimestamp}
+    selector: false
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: ["The monitoring stack brings about 25 dashboards of its own (Kubernetes resources, nodes, pods). The toolkit adds: Kubernetes overview, Java applications, Istio mesh, KEDA scaling and Keycloak.", "Dashboards created by hand in the Grafana user interface are not listed here."]
+    rel: [import-grafana-dashboard, install-monitoring-config, get-grafana-status, port-forward-grafana]
+
+  port-forward-grafana:
+    p: Forward a local port to Grafana (for your eyes only) and say how to sign in.
+    a: ["local-port=3000|port|Port on this computer", "address=127.0.0.1|str|Local address to listen on"]
+    op: local
+    stream: true
+    fmt: text
+    b: |
+      let? svc = first 1 kn get services --selector=app.kubernetes.io/name=grafana -o name
+      if !svc
+        fail 6 "No Grafana Service (label app.kubernetes.io/name=grafana) in namespace ${NS}. Is Grafana installed? See get-grafana-status."
+      end
+      let port = first 1 tpl '{{range .items}}{{range .spec.ports}}{{.port}}{{"\n"}}{{end}}{{end}}' services --selector=app.kubernetes.io/name=grafana
+      if address == 0.0.0.0
+        warn "Listening on 0.0.0.0 opens Grafana's sign-in page to every computer on your network, without TLS."
+      end
+      note "Forwarding http://localhost:${local-port} to ${svc} in namespace ${NS}. Stop with Ctrl+C."
+      note "Sign in as the user in Secret grafana-admin (key admin-user). Read the password yourself, on purpose:"
+      note "  kubectl get secret grafana-admin --namespace ${NS} -o jsonpath={.data.admin-password} | base64 --decode"
+      kstream port-forward --namespace=${NS} --address=${address} ${svc} ${local-port}:${port}
+    ex: ["", "--local-port 13000"]
+    noauto_ex: true
+    notes: ["The forward is plain HTTP on your own computer. Do not use it over a network.", "To publish Grafana for a team, route it through the Istio gateway with TLS and sign-in (docs/28-Grafana-Dashboards.md); never with a public LoadBalancer."]
+    rel: [get-grafana-status, port-forward-prometheus, port-forward-kiali, port-forward-service]

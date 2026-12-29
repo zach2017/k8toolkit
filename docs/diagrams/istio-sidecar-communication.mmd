@@ -1,0 +1,10 @@
+flowchart LR
+  subgraph PA["Pod A"]
+    A["Application A"] --> SA["Sidecar proxy"]
+  end
+  subgraph PB["Pod B"]
+    SB["Sidecar proxy"] --> B["Application B"]
+  end
+  SA ==>|"mutual TLS"| SB
+  I["istiod"] -. "certificates and rules" .-> SA
+  I -. "certificates and rules" .-> SB

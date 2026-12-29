@@ -1,0 +1,17 @@
+# tool	need	minimum	used for	install (winget)	install (brew)	install (apt)
+kubectl	required	1.34.0	every cluster operation	Kubernetes.kubectl	kubectl	kubectl
+helm	required	3.14.0	installing components and applications	Helm.Helm	helm	helm
+curl	required	7.76.0	HTTP checks, Keycloak and Prometheus APIs	cURL.cURL	curl	curl
+openssl	required	1.1.1	certificates and mTLS demonstrations	ShiningLight.OpenSSL.Light	openssl	openssl
+jq	bash-only	1.6	JSON parsing in the Bash scripts (PowerShell does not need it)	jqlang.jq	jq	jq
+git	optional	2.30.0	cloning and CI	Git.Git	git	git
+docker	optional	24.0.0	building and loading container images	Docker.DockerDesktop	--cask docker	docker.io
+kind	optional	0.30.0	local Kind clusters	Kubernetes.kind	kind	-
+az	optional	2.75.0	Azure AKS scripts	Microsoft.AzureCLI	azure-cli	azure-cli
+kubelogin	optional	0.2.0	AKS sign-in with Microsoft Entra ID	Microsoft.Azure.Kubelogin	Azure/kubelogin/kubelogin	-
+istioctl	optional	1.30.0	Istio proxy inspection and analysis	-	istioctl	-
+java	optional	25	building and running the Java applications	EclipseAdoptium.Temurin.25.JDK	--cask temurin@25	-
+keytool	optional	25	Java keystores and truststores (ships with the JDK)	EclipseAdoptium.Temurin.25.JDK	--cask temurin@25	-
+mvn	optional	3.6.3	Java builds (each application also ships the mvnw wrapper)	Apache.Maven	maven	maven
+yq	optional	4.30.0	editing YAML in the air-gap scripts	MikeFarah.yq	yq	-
+python3	optional	3.8	regenerating scripts from the registry (tools/generate.py)	Python.Python.3.12	python	python3

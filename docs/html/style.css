@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; --ink: #1f2933; --soft: #52606d; --line: #cbd2d9; --bg: #ffffff; --panel: #f3f5f7; --accent: #1f4e79; --link: #0b5cab; }
+@media (prefers-color-scheme: dark) { :root { --ink: #e6edf3; --soft: #9aa5b1; --line: #3e4c59; --bg: #0f1419; --panel: #1a2129; --accent: #8cc2f0; --link: #79b8ff; } }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 62rem; padding: 1.5rem 1.25rem 4rem; font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background: var(--bg); }
+nav.top { font-size: 0.9rem; padding-bottom: 0.75rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--line); color: var(--soft); }
+h1, h2, h3, h4 { color: var(--accent); line-height: 1.25; }
+h1 { font-size: 2rem; margin-top: 0.5rem; }
+h2 { font-size: 1.45rem; margin-top: 2.2rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.15rem; margin-top: 1.6rem; }
+a { color: var(--link); }
+a:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+code { font: 0.9em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; background: var(--panel); padding: 0.1em 0.3em; border-radius: 3px; overflow-wrap: anywhere; }
+pre { background: var(--panel); padding: 0.9rem 1rem; border-radius: 6px; overflow-x: auto; border: 1px solid var(--line); }
+pre code { background: none; padding: 0; overflow-wrap: normal; }
+blockquote { margin: 1rem 0; padding: 0.6rem 1rem; border-left: 4px solid var(--accent); background: var(--panel); }
+blockquote p { margin: 0.2rem 0; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; display: block; overflow-x: auto; }
+th, td { border: 1px solid var(--line); padding: 0.45rem 0.6rem; text-align: left; vertical-align: top; }
+th { background: var(--panel); }
+img { max-width: 100%; height: auto; background: #ffffff; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; }
+figure { margin: 1.2rem 0; text-align: center; }
+figcaption { font-size: 0.9rem; color: var(--soft); margin-top: 0.3rem; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 2rem 0; }

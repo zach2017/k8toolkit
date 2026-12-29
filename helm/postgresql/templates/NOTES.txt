@@ -1,0 +1,23 @@
+PostgreSQL {{ .Values.image.tag }} was deployed to namespace {{ .Release.Namespace }}.
+
+Address inside the cluster:
+  {{ include "postgresql.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+Database: {{ .Values.auth.database }}    Owner: {{ .Values.auth.username }}
+Passwords are in the Secret "{{ .Values.auth.existingSecret }}" (never printed).
+
+Check it:
+  scripts/28-postgresql/get-postgresql-status.sh
+  scripts/28-postgresql/check-postgresql-connectivity.sh
+{{- if .Values.persistence.enabled }}
+{{- if .Values.persistence.retainOnUninstall }}
+
+The data volume is KEPT when this release is uninstalled. Remove it yourself
+(delete-persistent-volume-claim) only when you really want the data gone.
+{{- end }}
+{{- else }}
+
+WARNING: persistence is disabled. All data is lost when the pod restarts.
+{{- end }}
+
+Remember: the database keeps the passwords it was first started with. Changing
+the Secret later does not change them inside the database.

@@ -1,0 +1,11 @@
+# Azure AKS with the Istio add-on: the managed external gateway lives in
+# aks-istio-ingress. Install this release into that namespace and replace the
+# demo host names with your real ones.
+selector:
+  istio: aks-istio-ingressgateway-external
+hosts:
+  - home.example.com
+  - app.example.com
+  - api.example.com
+  - admin.example.com
+  - keycloak.example.com

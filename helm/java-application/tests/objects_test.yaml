@@ -1,0 +1,46 @@
+suite: other objects
+values:
+  - values-test.yaml
+tests:
+  - it: names the ports so that Istio knows the protocol
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.ports[0].name
+          value: http
+      - contains:
+          path: spec.ports
+          content:
+            name: http-management
+            port: 8081
+            targetPort: http-management
+            protocol: TCP
+  - it: creates a disruption budget for two replicas
+    template: templates/pdb.yaml
+    asserts:
+      - isKind:
+          of: PodDisruptionBudget
+  - it: creates no disruption budget for one replica
+    template: templates/pdb.yaml
+    set:
+      replicaCount: 1
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: creates no autoscaler by default
+    template: templates/hpa.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: scrapes metrics on the management port
+    template: templates/servicemonitor.yaml
+    asserts:
+      - equal:
+          path: spec.endpoints[0].path
+          value: /actuator/prometheus
+  - it: does not mount an API token
+    template: templates/serviceaccount.yaml
+    asserts:
+      - equal:
+          path: automountServiceAccountToken
+          value: false

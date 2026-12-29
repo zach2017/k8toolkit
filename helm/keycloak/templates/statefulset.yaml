@@ -1,0 +1,221 @@
+{{- $fullname := include "keycloak.fullname" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "keycloak.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  serviceName: {{ $fullname }}-headless
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "keycloak.selectorLabels" . | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        {{- include "keycloak.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/tools: {{ include (print $.Template.BasePath "/configmap-tools.yaml") . | sha256sum }}
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+        {{- if and .Values.metrics.enabled .Values.metrics.scrapeAnnotations }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9000"
+        prometheus.io/path: /metrics
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "keycloak.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: keycloak
+          image: {{ include "keycloak.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          args: [{{ ternary "start-dev" "start" (eq .Values.mode "development") | quote }}]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            {{- if .Values.https.enabled }}
+            - name: https
+              containerPort: {{ .Values.https.port }}
+              protocol: TCP
+            {{- end }}
+            - name: http-management
+              containerPort: 9000
+              protocol: TCP
+            - name: tcp-jgroups
+              containerPort: 7800
+              protocol: TCP
+          env:
+            # --- database ---------------------------------------------------
+            - name: KC_DB
+              value: {{ .Values.database.vendor | quote }}
+            - name: KC_DB_URL
+              value: {{ include "keycloak.dbUrl" . | quote }}
+            - name: KC_DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "database.existingSecret is required" .Values.database.existingSecret }}
+                  key: {{ .Values.database.usernameKey }}
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: {{ .Values.database.passwordKey }}
+            # --- how Keycloak is reached --------------------------------------
+            - name: KC_HOSTNAME
+              value: {{ required "hostname.url is required (the public https address of Keycloak)" .Values.hostname.url | quote }}
+            {{- if .Values.hostname.adminUrl }}
+            - name: KC_HOSTNAME_ADMIN
+              value: {{ .Values.hostname.adminUrl | quote }}
+            {{- end }}
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: {{ .Values.hostname.backchannelDynamic | quote }}
+            - name: KC_PROXY_HEADERS
+              value: {{ .Values.proxyHeaders | quote }}
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HTTP_PORT
+              value: "8080"
+            - name: KC_HTTP_MANAGEMENT_PORT
+              value: "9000"
+            # Health and metrics stay on plain HTTP so that probes need no certificate.
+            - name: KC_HTTP_MANAGEMENT_SCHEME
+              value: "http"
+            {{- if .Values.https.enabled }}
+            - name: KC_HTTPS_PORT
+              value: {{ .Values.https.port | quote }}
+            - name: KC_HTTPS_CERTIFICATE_FILE
+              value: /etc/keycloak-tls/tls.crt
+            - name: KC_HTTPS_CERTIFICATE_KEY_FILE
+              value: /etc/keycloak-tls/tls.key
+            {{- end }}
+            # --- operations ------------------------------------------------------
+            - name: KC_HEALTH_ENABLED
+              value: {{ .Values.health.enabled | quote }}
+            - name: KC_METRICS_ENABLED
+              value: {{ .Values.metrics.enabled | quote }}
+            - name: KC_LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+            - name: KC_CACHE
+              value: {{ .Values.cache.mode | quote }}
+            {{- if .Values.features }}
+            - name: KC_FEATURES
+              value: {{ .Values.features | quote }}
+            {{- end }}
+            # --- first administrator (only used when no administrator exists) ----
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "admin.existingSecret is required" .Values.admin.existingSecret }}
+                  key: {{ .Values.admin.usernameKey }}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.admin.existingSecret }}
+                  key: {{ .Values.admin.passwordKey }}
+            {{- range $name, $value := .Values.extraEnv }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- if .Values.health.enabled }}
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: http-management
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http-management
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http-management
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: tools
+              mountPath: /opt/toolkit/bin
+              readOnly: true
+            - name: admin-credentials
+              mountPath: /etc/keycloak-admin
+              readOnly: true
+            {{- if .Values.https.enabled }}
+            - name: tls
+              mountPath: /etc/keycloak-tls
+              readOnly: true
+            {{- end }}
+      volumes:
+        # Memory-backed: short-lived files with secret values never touch a disk.
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: tools
+          configMap:
+            name: {{ $fullname }}-tools
+            defaultMode: 0555
+        - name: admin-credentials
+          secret:
+            secretName: {{ .Values.admin.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.admin.usernameKey }}
+                path: username
+              - key: {{ .Values.admin.passwordKey }}
+                path: password
+        {{- if .Values.https.enabled }}
+        - name: tls
+          secret:
+            secretName: {{ required "https.existingSecret is required when https.enabled is true" .Values.https.existingSecret }}
+            defaultMode: 0440
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.affinity }}
+      affinity:
+        {{- toYaml .Values.affinity | nindent 8 }}
+      {{- else if .Values.podAntiAffinity.enabled }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "keycloak.selectorLabels" . | nindent 20 }}
+      {{- end }}

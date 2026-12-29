@@ -1,0 +1,18 @@
+# Kiali server (chart "kiali-server" 2.36.1).
+auth:
+  # "token": sign in with a Kubernetes service-account token
+  # (get-kiali-login-token prints how to obtain one). Never "anonymous" on a
+  # shared cluster: Kiali shows the configuration of the whole mesh.
+  strategy: token
+deployment:
+  cluster_wide_access: true
+  service_type: ClusterIP
+  view_only_mode: true
+external_services:
+  prometheus:
+    url: http://prometheus-operated.monitoring.svc.cluster.local:9090
+  grafana:
+    enabled: true
+    internal_url: http://monitoring-grafana.monitoring.svc.cluster.local:80
+  tracing:
+    enabled: false

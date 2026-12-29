@@ -1,0 +1,10 @@
+# Local Kind cluster: images are loaded into the nodes (or come from the local
+# registry localhost:5001), one replica, small resources.
+image:
+  pullPolicy: IfNotPresent
+replicaCount: 1
+resources:
+  requests: {cpu: 50m, memory: 192Mi}
+  limits: {memory: 384Mi}
+podAntiAffinity:
+  enabled: false

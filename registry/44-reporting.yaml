@@ -1,0 +1,371 @@
+category: 44-reporting
+title: Reports
+concept: report
+doc: docs/10-Script-Reference.md
+fmt: markdown,html,text,json,yaml,csv
+about: |
+  One-page reports about a cluster, a namespace or a part of the platform -
+  for a hand-over, a review, or the record before and after a change.
+
+  Every report can be written as Markdown (the default here), a standalone
+  HTML page that works offline, plain text, JSON, YAML or CSV. Add
+  --output-file to save it; progress messages go to the error stream, so the
+  file holds the report only.
+
+  Reports are read-only and never contain Secret values, tokens or raw log
+  lines. "(unavailable ...)" in a report means the information could not be
+  read (no permission, component not installed) - that is different from
+  zero, and the reports keep the two apart.
+docs:
+  - https://kubernetes.io/docs/reference/kubectl/quick-reference/
+  - https://prometheus.io/docs/prometheus/latest/querying/basics/
+
+x-args:
+  n:
+    file: &file "Save it: --output html --output-file ./reports/NAME.html (the folder must exist)."
+    nosecret: &nosecret "The report names objects (workloads, hosts, images) but holds no Secret values. Treat it as internal all the same."
+
+tpl:
+  deploy-rows: '{{range .items}}{{.metadata.name}}  ready {{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}  {{range .spec.template.spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}'
+  sts-rows: '{{range .items}}{{.metadata.name}}  ready {{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}{{"\n"}}{{end}}'
+  svc-rows: '{{range .items}}{{.metadata.name}}  {{.spec.type}}  {{range .spec.ports}}{{.name}}:{{.port}} {{end}}{{"\n"}}{{end}}'
+  deploy-not-ready: '{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}'
+  pvc-rows: '{{range .items}}{{.metadata.name}}  {{.status.phase}}  {{.spec.resources.requests.storage}}  class {{with .spec.storageClassName}}{{.}}{{else}}(default){{end}}  {{range .spec.accessModes}}{{.}} {{end}}{{"\n"}}{{end}}'
+  pvc-unbound: '{{range .items}}{{if ne .status.phase "Bound"}}{{.metadata.name}}: {{.status.phase}}{{"\n"}}{{end}}{{end}}'
+  restarts: '{{range .items}}{{$n := .metadata.name}}{{range .status.containerStatuses}}{{if gt .restartCount 3}}{{$n}}/{{.name}}: {{.restartCount}} restarts{{"\n"}}{{end}}{{end}}{{end}}'
+  no-sidecar: '{{range .items}}{{if eq .status.phase "Running"}}{{$n := .metadata.name}}{{$has := false}}{{range .spec.containers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{range .spec.initContainers}}{{if eq .name "istio-proxy"}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}'
+  index: |
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Platform report</title>
+    <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 2rem auto; max-width: 46rem; padding: 0 1rem; line-height: 1.5; color: #1b1f24; }
+    h1 { font-size: 1.5rem; }
+    li { margin: 0.35rem 0; }
+    a { color: #0a5db8; }
+    .meta { color: #57606a; }
+    @media (prefers-color-scheme: dark) { body { background: #0d1117; color: #e6edf3; } a { color: #6cb6ff; } .meta { color: #9aa4af; } }
+    </style>
+    </head>
+    <body>
+    <h1>Platform report</h1>
+    <p class="meta">Generated %{now} &middot; application namespace <code>%{ns}</code></p>
+    <p>Each page below is one report, written at the same moment. A page that shows an error message instead of a report means that part of the platform is not installed or could not be read.</p>
+    <ul>
+    <li><a href="cluster-health.html">Cluster health</a></li>
+    <li><a href="namespace.html">Namespace <code>%{ns}</code></a></li>
+    <li><a href="errors.html">Errors in the namespace</a></li>
+    <li><a href="network.html">Network</a></li>
+    <li><a href="storage.html">Storage</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="istio.html">Istio service mesh</a></li>
+    <li><a href="mtls.html">Mutual TLS</a></li>
+    <li><a href="keycloak.html">Keycloak</a></li>
+    <li><a href="keda.html">KEDA autoscaling</a></li>
+    </ul>
+    <p class="meta">Made with the Kubernetes Platform Toolkit. These pages work offline and contain no Secret values.</p>
+    </body>
+    </html>
+
+tasks:
+  generate-cluster-health-report:
+    p: Write a health report of the whole cluster - nodes, system components, workloads and warnings.
+    traits: [kube, nons]
+    b: |
+      lreport "Cluster health report"
+      field "Context" "${CTX}"
+      field "API server" "${SERVER}"
+      field "Generated" "${NOW}"
+      show "Kubernetes version" fn tk_k8s_server_version
+      stat "Nodes" nodes count k get nodes -o name
+      stat "Namespaces" namespaces count k get namespaces -o name
+      stat "Pods (all namespaces)" pods count k get pods --all-namespaces -o name
+      stat "Running pods" runningPods count k get pods --all-namespaces --field-selector=status.phase=Running -o name
+      stat "Pending pods" pendingPods count k get pods --all-namespaces --field-selector=status.phase=Pending -o name
+      stat "Failed pods" failedPods count k get pods --all-namespaces --field-selector=status.phase=Failed -o name
+      evidence "Nodes (name, ready, version, cpu, memory)" ctpl '{{range .items}}{{.metadata.name}}  {{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}  {{.status.nodeInfo.kubeletVersion}}  {{.status.allocatable.cpu}}  {{.status.allocatable.memory}}{{"\n"}}{{end}}' nodes
+      check "The API server reports ready" ok "" 4 "The API server did not answer /readyz." "diagnose-cluster" k get --raw=/readyz
+      check "Every node is Ready" empty "" 15 "Nodes that are not Ready." "diagnose-node" ctpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' nodes
+      check "Every pod in kube-system is ready" empty "" 15 "System components that are not ready." "diagnose-cluster" ctpl @not-ready-pods pods --namespace=kube-system
+      check "Every registered API is available" empty "" 15 "Aggregated APIs that do not answer." "check-metrics-api" ctpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Available") (ne .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' apiservices
+      wcheck "Every Deployment in the cluster has its replicas" empty "" 20 "Deployments with fewer ready replicas than wanted (namespace/name ready/wanted)." "diagnose-deployment" ctpl '{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.namespace}}/{{.metadata.name}} {{or .status.readyReplicas 0}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' deployments --all-namespaces
+      show "Istio" fn tk_component_state istio
+      show "KEDA" fn tk_component_state keda
+      show "Keycloak" fn tk_component_state keycloak
+      show "Monitoring" fn tk_component_state monitoring
+      show "cert-manager" fn tk_component_state cert-manager
+      endreport
+    ex: ["--output-file ./reports/cluster-health.md", "--output html --output-file ./reports/cluster-health.html", "--output json"]
+    noauto_ex: true
+    notes: [*file, *nosecret, "Numbers are counts at one moment. 'Pending pods 0' is a measurement; '(unavailable ...)' means the count could not be taken."]
+    rel: [generate-cluster-report, diagnose-cluster, get-cluster-health, generate-full-platform-report]
+
+  generate-namespace-report:
+    p: Write a report of one namespace - workloads, Services, storage, autoscaling, configuration objects and current problems.
+    b: |
+      report "Namespace report"
+      field "Namespace" "${NS}"
+      field "Generated" "${NOW}"
+      show "Labels" ctpl '{{range $k, $v := .metadata.labels}}{{$k}}={{$v}} {{end}}' namespace ${NS}
+      stat "Deployments" deployments count kn get deployments -o name
+      stat "StatefulSets" statefulSets count kn get statefulsets -o name
+      stat "Pods" pods count kn get pods -o name
+      stat "Services" services count kn get services -o name
+      stat "ConfigMaps" configMaps count kn get configmaps -o name
+      stat "Secrets (names only are counted)" secrets count kn get secrets -o name
+      stat "PersistentVolumeClaims" claims count kn get persistentvolumeclaims -o name
+      stat "HorizontalPodAutoscalers" hpas count kn get horizontalpodautoscalers -o name
+      stat "NetworkPolicies" networkPolicies count kn get networkpolicies -o name
+      evidence "Deployments (name, ready, images)" tpl @deploy-rows deployments
+      evidence "StatefulSets (name, ready)" tpl @sts-rows statefulsets
+      evidence "Services (name, type, ports)" tpl @svc-rows services
+      evidence "Helm releases" h list --namespace=${NS} --no-headers
+      check "Every Deployment has its replicas ready" empty "" 15 "Deployments that are not ready." "diagnose-deployment" tpl @deploy-not-ready deployments
+      check "Every pod is ready" empty "" 15 "Pods that are not ready." "diagnose-namespace diagnose-pod" tpl @not-ready-pods pods
+      check "Every volume claim is Bound" empty "" 15 "Unbound claims." "diagnose-storage" tpl @pvc-unbound persistentvolumeclaims
+      wcheck "No container restarted often" empty "" 20 "Containers with more than three restarts." "diagnose-crashloop" tpl @restarts pods
+      wcheck "No recent warning events" empty "" 20 "The latest warnings." "get-namespace-events" last 10 tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo --output-file ./reports/namespace-demo.md", "--namespace demo --output html --output-file ./reports/namespace-demo.html"]
+    noauto_ex: true
+    notes: [*file, *nosecret]
+    rel: [get-namespace-status, diagnose-namespace, generate-deployment-report, generate-full-platform-report]
+
+  generate-deployment-report:
+    p: Write a report of one Deployment - specification summary, rollout, pods, Service, autoscaler and events.
+    a: ["deployment+|k8sname|Deployment to describe"]
+    b: |
+      let? sel = tpl @selector-of deployment ${deployment}
+      if !sel
+        fail 6 "Deployment ${deployment} was not found in namespace ${NS} (or it has no label selector)."
+      end
+      report "Deployment report"
+      field "Namespace" "${NS}"
+      field "Deployment" "${deployment}"
+      field "Generated" "${NOW}"
+      show "Replicas (ready / wanted)" tpl @ready-of deployment ${deployment}
+      show "Strategy" tpl '{{.spec.strategy.type}}{{with .spec.strategy.rollingUpdate}} (max unavailable {{.maxUnavailable}}, max surge {{.maxSurge}}){{end}}' deployment ${deployment}
+      show "Revision" tpl '{{with .metadata.annotations}}{{index . "deployment.kubernetes.io/revision"}}{{end}}' deployment ${deployment}
+      show "Service account" tpl '{{or .spec.template.spec.serviceAccountName "default"}}' deployment ${deployment}
+      evidence "Images" tpl @images-of deployment ${deployment}
+      evidence "Resources (container: cpu request/limit, memory request/limit)" tpl '{{range .spec.template.spec.containers}}{{.name}}: cpu {{with .resources.requests}}{{with .cpu}}{{.}}{{end}}{{end}}/{{with .resources.limits}}{{with .cpu}}{{.}}{{end}}{{end}}, memory {{with .resources.requests}}{{with .memory}}{{.}}{{end}}{{end}}/{{with .resources.limits}}{{with .memory}}{{.}}{{end}}{{end}}{{"\n"}}{{end}}' deployment ${deployment}
+      evidence "Ports" tpl '{{range .spec.template.spec.containers}}{{$c := .name}}{{range .ports}}{{$c}}: {{.name}} {{.containerPort}}{{"\n"}}{{end}}{{end}}' deployment ${deployment}
+      evidence "Conditions" tpl @conditions deployment ${deployment}
+      evidence "Pods" tpl @pod-states pods --selector=${sel}
+      evidence "Autoscalers that target it" tpl '{{range .items}}{{if eq .spec.scaleTargetRef.name "${deployment}"}}{{.metadata.name}}: {{.spec.minReplicas}}-{{.spec.maxReplicas}}, now {{.status.currentReplicas}}{{"\n"}}{{end}}{{end}}' horizontalpodautoscalers
+      check "All wanted replicas are ready" empty "" 15 "Fewer replicas are ready than wanted." "diagnose-deployment" tpl '{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}ready {{or .status.readyReplicas 0}} of {{.spec.replicas}}{{end}}' deployment ${deployment}
+      wcheck "Every container has resource requests" empty "" 20 "Containers without CPU or memory requests: the scheduler and the autoscaler work blind." "check-deployment-resources" tpl '{{range .spec.template.spec.containers}}{{$c := .name}}{{$has := false}}{{with .resources.requests}}{{if and .cpu .memory}}{{$has = true}}{{end}}{{end}}{{if not $has}}{{$c}}{{"\n"}}{{end}}{{end}}' deployment ${deployment}
+      wcheck "Every container has a readiness probe" empty "" 20 "Containers without a readiness probe." "check-deployment-readiness" tpl '{{range .spec.template.spec.containers}}{{if not .readinessProbe}}{{.name}}{{"\n"}}{{end}}{{end}}' deployment ${deployment}
+      endreport
+    ex: ["--namespace demo --deployment java-api-server --output-file ./reports/java-api-server.md", "--namespace demo --deployment java-api-server --output json"]
+    noauto_ex: true
+    notes: [*file, "Environment variables are not listed: they can hold credentials. Read them on purpose with get-deployment-yaml."]
+    rel: [get-deployment-status, diagnose-deployment, describe-deployment, generate-pod-report, generate-namespace-report]
+
+  generate-pod-report:
+    p: Write a report of one pod - containers, images, state, restarts, resources, conditions and events.
+    a: ["pod+|k8sname|Pod to describe"]
+    b: |
+      report "Pod report"
+      field "Namespace" "${NS}"
+      field "Pod" "${pod}"
+      field "Generated" "${NOW}"
+      check "The pod exists" ok "" 6 "No such pod." "get-pods" kn get pod ${pod} -o name
+      show "Phase" kn get pod ${pod} -o jsonpath={.status.phase}
+      show "Node" kn get pod ${pod} -o jsonpath={.spec.nodeName}
+      show "Pod IP" kn get pod ${pod} -o jsonpath={.status.podIP}
+      show "Started" kn get pod ${pod} -o jsonpath={.status.startTime}
+      show "Service account" kn get pod ${pod} -o jsonpath={.spec.serviceAccountName}
+      show "Quality of service" kn get pod ${pod} -o jsonpath={.status.qosClass}
+      show "Owner" tpl '{{range .metadata.ownerReferences}}{{.kind}}/{{.name}} {{end}}' pod ${pod}
+      evidence "Containers (name: image, ready, restarts, state)" tpl '{{range .status.initContainerStatuses}}{{.name}} (init): {{.image}}, ready={{.ready}}, restarts={{.restartCount}}{{with .state.waiting}}, waiting: {{.reason}}{{end}}{{with .state.terminated}}, terminated: {{.reason}} ({{.exitCode}}){{end}}{{with .state.running}}, running{{end}}{{"\n"}}{{end}}{{range .status.containerStatuses}}{{.name}}: {{.image}}, ready={{.ready}}, restarts={{.restartCount}}{{with .state.waiting}}, waiting: {{.reason}}{{end}}{{with .state.terminated}}, terminated: {{.reason}} ({{.exitCode}}){{end}}{{with .state.running}}, running since {{.startedAt}}{{end}}{{"\n"}}{{end}}' pod ${pod}
+      evidence "Resources (container: cpu request/limit, memory request/limit)" tpl '{{range .spec.containers}}{{.name}}: cpu {{with .resources.requests}}{{with .cpu}}{{.}}{{end}}{{end}}/{{with .resources.limits}}{{with .cpu}}{{.}}{{end}}{{end}}, memory {{with .resources.requests}}{{with .memory}}{{.}}{{end}}{{end}}/{{with .resources.limits}}{{with .memory}}{{.}}{{end}}{{end}}{{"\n"}}{{end}}' pod ${pod}
+      evidence "Volumes (name: source)" tpl '{{range .spec.volumes}}{{.name}}: {{if .configMap}}ConfigMap {{.configMap.name}}{{else if .secret}}Secret {{.secret.secretName}}{{else if .persistentVolumeClaim}}claim {{.persistentVolumeClaim.claimName}}{{else if .emptyDir}}emptyDir{{else if .projected}}projected{{else}}other{{end}}{{"\n"}}{{end}}' pod ${pod}
+      evidence "Conditions" tpl @conditions pod ${pod}
+      evidence "Last terminations" tpl '{{range .status.containerStatuses}}{{$c := .name}}{{with .lastState.terminated}}{{$c}}: {{.reason}}, exit code {{.exitCode}}, at {{.finishedAt}}{{"\n"}}{{end}}{{end}}' pod ${pod}
+      wcheck "No warning events for the pod" empty "" 20 "What Kubernetes reported about this pod." "get-pod-events diagnose-pod" last 10 tpl @warn-events events --field-selector=involvedObject.name=${pod},type=Warning
+      endreport
+    ex: ["--namespace demo --pod java-api-server-7d9c8b6f5d-abcde --output-file ./reports/pod.md"]
+    noauto_ex: true
+    notes: [*file, "Environment variables and mounted Secret contents are not shown - only the NAMES of the Secrets a pod mounts."]
+    rel: [get-pod-status, diagnose-pod, describe-pod, generate-deployment-report]
+
+  generate-network-report:
+    p: Write a report of a namespace's network set-up - Services, endpoints, policies, mesh routes and gateways.
+    b: |
+      report "Network report"
+      field "Namespace" "${NS}"
+      field "Generated" "${NOW}"
+      stat "Services" services count kn get services -o name
+      stat "EndpointSlices" endpointSlices count kn get endpointslices -o name
+      stat "NetworkPolicies" networkPolicies count kn get networkpolicies -o name
+      stat "Ingresses" ingresses count kn get ingresses -o name
+      evidence "Services (name, type, ports)" tpl @svc-rows services
+      evidence "Services and their selectors" tpl '{{range .items}}{{.metadata.name}}: {{range $k, $v := .spec.selector}}{{$k}}={{$v}} {{end}}{{"\n"}}{{end}}' services
+      check "Every Service with a selector has a ready endpoint" empty "" 15 "Services nobody answers behind (service: ready addresses)." "diagnose-service" tpl '{{range .items}}{{$svc := index .metadata.labels "kubernetes.io/service-name"}}{{$ready := 0}}{{range .endpoints}}{{if .conditions.ready}}{{$ready = 1}}{{end}}{{end}}{{if eq $ready 0}}{{$svc}}{{"\n"}}{{end}}{{end}}' endpointslices
+      evidence "NetworkPolicies (name: pods selected, policy types)" tpl '{{range .items}}{{.metadata.name}}: {{with .spec.podSelector.matchLabels}}{{range $k, $v := .}}{{$k}}={{$v}} {{end}}{{else}}all pods {{end}}| {{range .spec.policyTypes}}{{.}} {{end}}{{"\n"}}{{end}}' networkpolicies
+      show "Mutual TLS mode" fn tk_mtls_effective ${NS}
+      if ok k get customresourcedefinition virtualservices.networking.istio.io -o name
+        evidence "Mesh routes (VirtualService: hosts | gateways)" tpl '{{range .items}}{{.metadata.name}}: {{range .spec.hosts}}{{.}} {{end}}| {{range .spec.gateways}}{{.}} {{end}}{{"\n"}}{{end}}' virtualservices.networking.istio.io
+        evidence "DestinationRules (name: host, subsets)" tpl '{{range .items}}{{.metadata.name}}: {{.spec.host}}{{range .spec.subsets}} {{.name}}{{end}}{{"\n"}}{{end}}' destinationrules.networking.istio.io
+        evidence "Gateways in the cluster (namespace/name: hosts)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .spec.servers}}{{range .hosts}}{{.}} {{end}}{{end}}{{"\n"}}{{end}}' gateways.networking.istio.io --all-namespaces
+        wcheck "Every running pod has a sidecar" empty "" 20 "Pods outside the mesh." "verify-sidecars" tpl @no-sidecar pods
+      else
+        skip "Mesh routes" "Istio is not installed in this cluster."
+      end
+      endreport
+    ex: ["--namespace demo --output-file ./reports/network-demo.md", "--namespace demo --output html --output-file ./reports/network-demo.html"]
+    noauto_ex: true
+    notes: [*file, "A namespace without any NetworkPolicy allows every connection in and out (Istio policies may still restrict HTTP)."]
+    rel: [diagnose-network, diagnose-service, get-network-policies, get-virtual-services, generate-istio-report]
+
+  generate-storage-report:
+    p: Write a report of a namespace's storage - claims, volumes, classes and which pods use them.
+    b: |
+      report "Storage report"
+      field "Namespace" "${NS}"
+      field "Generated" "${NOW}"
+      stat "PersistentVolumeClaims" claims count kn get persistentvolumeclaims -o name
+      evidence "Claims (name, phase, size, class, access)" tpl @pvc-rows persistentvolumeclaims
+      evidence "StorageClasses (name: provisioner, reclaim policy, binding, expandable)" ctpl '{{range .items}}{{.metadata.name}}: {{.provisioner}}, {{.reclaimPolicy}}, {{.volumeBindingMode}}, expand={{or .allowVolumeExpansion false}}{{"\n"}}{{end}}' storageclasses
+      evidence "Pods and the claims they mount (pod: claims)" tpl '{{range .items}}{{$n := .metadata.name}}{{$c := ""}}{{range .spec.volumes}}{{with .persistentVolumeClaim}}{{$c = printf "%s%s " $c .claimName}}{{end}}{{end}}{{if $c}}{{$n}}: {{$c}}{{"\n"}}{{end}}{{end}}' pods
+      check "Every claim is Bound" empty "" 15 "Claims without a volume." "diagnose-storage" tpl @pvc-unbound persistentvolumeclaims
+      wcheck "Volume snapshots are available in this cluster" ok "" 20 "No VolumeSnapshot CRD: volumes cannot be snapshotted. Use application-level backups (backup-postgresql)." "backup-persistent-data" k get customresourcedefinition volumesnapshots.snapshot.storage.k8s.io -o name
+      endreport
+    ex: ["--namespace database --output-file ./reports/storage-database.md"]
+    noauto_ex: true
+    notes: [*file, "Used space inside a volume is not visible to the Kubernetes API. With the monitoring stack use the query kubelet_volume_stats_used_bytes (docs/prometheus/Prometheus-Queries-and-Troubleshooting.md).", "Reclaim policy Delete means: deleting the claim deletes the data."]
+    rel: [diagnose-storage, get-persistent-volume-claims, get-storage-classes, backup-persistent-data]
+
+  generate-istio-report:
+    p: Write a report of the service mesh - control plane, gateways, injected namespaces, routes and security policies.
+    traits: [kube, nons]
+    b: |
+      lreport "Istio report"
+      field "Generated" "${NOW}"
+      show "Installation" fn tk_component_state istio
+      evidence "Control plane (namespace/name, ready, images)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}  ready {{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}  {{range .spec.template.spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}' deployments --all-namespaces --selector=app=istiod
+      evidence "Namespaces with sidecar injection" ctpl '{{range .items}}{{$n := .metadata.name}}{{with .metadata.labels}}{{if or (eq (or (index . "istio-injection") "") "enabled") (index . "istio.io/rev")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' namespaces
+      stat "Gateways" gateways count k get gateways.networking.istio.io --all-namespaces -o name
+      stat "VirtualServices" virtualServices count k get virtualservices.networking.istio.io --all-namespaces -o name
+      stat "DestinationRules" destinationRules count k get destinationrules.networking.istio.io --all-namespaces -o name
+      stat "PeerAuthentications" peerAuthentications count k get peerauthentications.security.istio.io --all-namespaces -o name
+      stat "RequestAuthentications" requestAuthentications count k get requestauthentications.security.istio.io --all-namespaces -o name
+      stat "AuthorizationPolicies" authorizationPolicies count k get authorizationpolicies.security.istio.io --all-namespaces -o name
+      evidence "Gateways (namespace/name: hosts, ports)" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.servers}}{{$n}}: {{range .hosts}}{{.}} {{end}}port {{.port.number}} {{.port.protocol}}{{"\n"}}{{end}}{{end}}' gateways.networking.istio.io --all-namespaces
+      evidence "Routes (namespace/name: hosts)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{range .spec.hosts}}{{.}} {{end}}{{"\n"}}{{end}}' virtualservices.networking.istio.io --all-namespaces
+      evidence "Mutual TLS rules (namespace/name: mode)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{with .spec.mtls}}{{.mode}}{{else}}(inherits){{end}}{{"\n"}}{{end}}' peerauthentications.security.istio.io --all-namespaces
+      evidence "Authorization policies (namespace/name: action)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{or .spec.action "ALLOW"}}{{if not .spec.rules}} (no rules){{end}}{{"\n"}}{{end}}' authorizationpolicies.security.istio.io --all-namespaces
+      check "istiod has ready replicas" match '^[1-9]' 15 "No istiod replica is ready." "diagnose-istio" ctpl '{{range .items}}{{or .status.readyReplicas 0}}{{"\n"}}{{end}}' deployments --all-namespaces --selector=app=istiod
+      check "No host is claimed by two routes" empty "" 17 "Route conflicts." "check-route-conflicts" fn tk_route_conflicts
+      check "Every route is attached to a Gateway that serves its host" empty "" 8 "Ignored routes." "check-gateway-routes" fn tk_route_gateway_problems
+      check "Every route points at a Service with ready endpoints" empty "" 15 "Routes without a healthy backend." "check-gateway-backends" fn tk_route_backend_problems
+      endreport
+    ex: ["--output-file ./reports/istio.md", "--output html --output-file ./reports/istio.html"]
+    noauto_ex: true
+    notes: [*file, *nosecret]
+    rel: [get-istio-status, diagnose-istio, generate-mtls-report, generate-authorization-report, generate-network-report]
+
+  generate-keycloak-report:
+    p: Write a report of Keycloak - installation, database, public address, realm objects and client secrets (names only).
+    a: ["realm=@CFG:KEYCLOAK_REALM|str|Realm to describe"]
+    nskey: KEYCLOAK_NAMESPACE
+    b: |
+      report "Keycloak report"
+      field "Namespace" "${NS}"
+      field "Realm" "${realm}"
+      field "Public address" "https://${CFG.KEYCLOAK_HOST}"
+      field "Generated" "${NOW}"
+      evidence "Keycloak (name, ready, image)" tpl '{{range .items}}{{.metadata.name}}  ready {{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}  {{range .spec.template.spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      evidence "Database (namespace/name, ready)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}  ready {{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}{{"\n"}}{{end}}' statefulsets --namespace=${CFG.POSTGRES_NAMESPACE} --selector=app.kubernetes.io/name=postgresql
+      check "Keycloak is ready" empty "" 15 "Keycloak is missing or not ready." "diagnose-keycloak" tpl '{{if not .items}}not installed{{"\n"}}{{end}}{{range .items}}{{if ne (or .status.readyReplicas 0) (or .spec.replicas 0)}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=keycloak
+      check "The realm announces the public issuer" eq https://${CFG.KEYCLOAK_HOST}/realms/${realm} 8 "The issuer differs from the public address, or the realm does not exist." "check-keycloak-issuer" fn tk_kc ${NS} oidc ${realm} issuer
+      evidence "Signing keys (key ids)" fn tk_kc ${NS} jwks ${realm}
+      evidence "Clients (client id, enabled, public, standard flow, direct grants, service accounts)" fn tk_kc_table ${NS} clientId,enabled,publicClient,standardFlowEnabled,directAccessGrantsEnabled,serviceAccountsEnabled clients -r ${realm}
+      evidence "Realm roles" fn tk_kc_table ${NS} name roles -r ${realm}
+      evidence "Groups" fn tk_kc_table ${NS} name groups -r ${realm}
+      stat "Users" users fn tk_kc ${NS} get users/count -r ${realm}
+      wcheck "No client allows the password grant" nomatch '\ttrue\t(true|false)$' 20 "Clients with 'direct access grants' accept user passwords from applications. The toolkit keeps that off." "update-keycloak-client" fn tk_kc_table ${NS} clientId,directAccessGrantsEnabled,serviceAccountsEnabled clients -r ${realm}
+      evidence "Kubernetes Secrets in the namespace (names only)" tpl @names secrets
+      endreport
+    ex: ["--output-file ./reports/keycloak.md", "--realm demorealm --output html --output-file ./reports/keycloak.html"]
+    noauto_ex: true
+    notes: [*file, "Client secrets, passwords and tokens are never read for this report. User names are not listed either - only their number.", "Realm data comes from Keycloak's admin interface inside its pod; those lines show '(unavailable ...)' when Keycloak does not run or the administrator Secret is missing."]
+    rel: [get-keycloak-status, diagnose-keycloak, list-keycloak-clients, validate-keycloak-realm, generate-sso-report]
+
+  generate-keda-report:
+    p: Write a report of KEDA - installation, every ScaledObject with its triggers and state, and current problems.
+    traits: [kube, nons]
+    b: |
+      lreport "KEDA report"
+      field "Generated" "${NOW}"
+      show "Installation" fn tk_component_state keda
+      evidence "KEDA components (namespace/name, ready, image)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}  ready {{or .status.readyReplicas 0}}/{{or .spec.replicas 0}}  {{range .spec.template.spec.containers}}{{.image}} {{end}}{{"\n"}}{{end}}' deployments --all-namespaces '--selector=app in (keda-operator,keda-operator-metrics-apiserver,keda-admission-webhooks)'
+      stat "ScaledObjects" scaledObjects count k get scaledobjects.keda.sh --all-namespaces -o name
+      stat "ScaledJobs" scaledJobs count k get scaledjobs.keda.sh --all-namespaces -o name
+      stat "TriggerAuthentications" triggerAuthentications count k get triggerauthentications.keda.sh --all-namespaces -o name
+      evidence "ScaledObjects (namespace/name: target, min-max, triggers, ready, active, fallback)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{.spec.scaleTargetRef.name}}, {{or .spec.minReplicaCount 0}}-{{.spec.maxReplicaCount}}, {{range .spec.triggers}}{{.type}} {{end}}{{range .status.conditions}}{{if eq .type "Ready"}}, ready={{.status}}{{end}}{{if eq .type "Active"}}, active={{.status}}{{end}}{{if eq .type "Fallback"}}, fallback={{.status}}{{end}}{{end}}{{"\n"}}{{end}}' scaledobjects.keda.sh --all-namespaces
+      evidence "Autoscalers made by KEDA (namespace/name: current/desired, min-max)" ctpl '{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}: {{.status.currentReplicas}}/{{.status.desiredReplicas}}, {{.spec.minReplicas}}-{{.spec.maxReplicas}}{{"\n"}}{{end}}' horizontalpodautoscalers --all-namespaces --selector=scaledobject.keda.sh/name
+      check "The KEDA operator is ready" match '^[1-9]' 15 "No operator replica is ready." "diagnose-keda" ctpl '{{range .items}}{{or .status.readyReplicas 0}}{{"\n"}}{{end}}' deployments --all-namespaces --selector=app=keda-operator
+      check "The external metrics API is available" eq True 15 "KEDA's metrics server does not answer." "get-keda-metrics-server" ctpl '{{range .status.conditions}}{{if eq .type "Available"}}{{.status}}{{end}}{{end}}' apiservice v1beta1.external.metrics.k8s.io
+      check "Every ScaledObject is Ready" empty "" 15 "ScaledObjects that KEDA cannot use." "check-keda-scaler" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Ready") (ne .status "True")}}{{$n}}: {{.reason}}{{"\n"}}{{end}}{{end}}{{end}}' scaledobjects.keda.sh --all-namespaces
+      check "No ScaledObject is on its fallback" empty "" 15 "Triggers that cannot be read: the load is unknown." "check-keda-scaler" ctpl '{{range .items}}{{$n := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.conditions}}{{if and (eq .type "Fallback") (eq .status "True")}}{{$n}}{{"\n"}}{{end}}{{end}}{{end}}' scaledobjects.keda.sh --all-namespaces
+      endreport
+    ex: ["--output-file ./reports/keda.md", "--output html --output-file ./reports/keda.html"]
+    noauto_ex: true
+    notes: [*file, "Trigger settings are summarised by type only; connection strings and credentials live in Secrets and are not read."]
+    rel: [get-keda-status, diagnose-keda, generate-scaling-report, get-scaled-objects]
+
+  generate-troubleshooting-report:
+    p: Write a troubleshooting report of a namespace - every current problem with its evidence, in one document.
+    b: |
+      report "Troubleshooting report"
+      field "Namespace" "${NS}"
+      field "Generated" "${NOW}"
+      check "Every Deployment has its replicas ready" empty "" 15 "Deployments that are not ready." "diagnose-deployment" tpl @deploy-not-ready deployments
+      check "Every pod is ready" empty "" 15 "Pods that are not ready." "diagnose-pod" tpl @not-ready-pods pods
+      check "No container is waiting or failed" empty "" 15 "Containers that cannot run (reason and message)." "diagnose-pod diagnose-image-pull diagnose-crashloop" tpl @bad-containers pods
+      wcheck "No container restarted often" empty "" 20 "Containers with more than three restarts." "diagnose-crashloop diagnose-oom" tpl @restarts pods
+      check "Every volume claim is Bound" empty "" 15 "Unbound claims." "diagnose-storage" tpl @pvc-unbound persistentvolumeclaims
+      check "Every Service with a selector has a ready endpoint" empty "" 15 "Services nobody answers behind." "diagnose-service diagnose-503" tpl '{{range .items}}{{$svc := index .metadata.labels "kubernetes.io/service-name"}}{{$ready := 0}}{{range .endpoints}}{{if .conditions.ready}}{{$ready = 1}}{{end}}{{end}}{{if eq $ready 0}}{{$svc}}{{"\n"}}{{end}}{{end}}' endpointslices
+      wcheck "Every autoscaler can read its metrics" empty "" 20 "HPAs whose ScalingActive condition is False." "diagnose-hpa diagnose-keda" tpl '{{range .items}}{{$n := .metadata.name}}{{range .status.conditions}}{{if and (eq .type "ScalingActive") (eq .status "False")}}{{$n}}: {{.reason}}{{"\n"}}{{end}}{{end}}{{end}}' horizontalpodautoscalers
+      wcheck "Every Job finished without failures" empty "" 20 "Jobs with failed pods." "get-failed-jobs get-job-logs" tpl '{{range .items}}{{if .status.failed}}{{.metadata.name}}: failed {{.status.failed}} time(s){{"\n"}}{{end}}{{end}}' jobs
+      evidence "Warning events (latest 20)" last 20 tpl @warn-events events --field-selector=type=Warning --sort-by=.lastTimestamp
+      endreport
+    ex: ["--namespace demo --output-file ./reports/troubleshooting-demo.md", "--namespace demo --output html --output-file ./reports/troubleshooting-demo.html"]
+    noauto_ex: true
+    notes: [*file, "This is the overview. For the reasoning behind one problem run the matching diagnose-* script, named under each finding.", "No log lines are included; add them with export-logs, which masks passwords and tokens."]
+    rel: [generate-error-report, diagnose-namespace, collect-support-bundle, generate-full-platform-report]
+
+  generate-full-platform-report:
+    p: Write the complete set of reports as HTML pages with an index - cluster, namespace, network, storage, security, Istio, mutual TLS, Keycloak and KEDA.
+    a: ["output-dir=./reports|path|Folder in which the report folder is created"]
+    fmt: text
+    b: |
+      set dir = ${output-dir}/platform-report-${STAMP}
+      if ok fn tk_path_exists ${dir}
+        fail 17 "The folder ${dir} already exists."
+      end
+      run mkdir -p ${dir}
+      note "Writing reports into ${dir} (read-only; this can take a minute) ..."
+      trycall generate-cluster-health-report --output html --output-file ${dir}/cluster-health.html [--context=${CTX}]
+      trycall generate-namespace-report --namespace ${NS} --output html --output-file ${dir}/namespace.html [--context=${CTX}]
+      trycall generate-error-report --namespace ${NS} --output html --output-file ${dir}/errors.html [--context=${CTX}]
+      trycall generate-network-report --namespace ${NS} --output html --output-file ${dir}/network.html [--context=${CTX}]
+      trycall generate-storage-report --namespace ${NS} --output html --output-file ${dir}/storage.html [--context=${CTX}]
+      trycall generate-security-report --output html --output-file ${dir}/security.html [--context=${CTX}]
+      trycall generate-istio-report --output html --output-file ${dir}/istio.html [--context=${CTX}]
+      trycall generate-mtls-report --namespace ${NS} --output html --output-file ${dir}/mtls.html [--context=${CTX}]
+      trycall generate-keycloak-report --output html --output-file ${dir}/keycloak.html [--context=${CTX}]
+      trycall generate-keda-report --output html --output-file ${dir}/keda.html [--context=${CTX}]
+      set now = ${NOW}
+      set ns = ${NS}
+      render-to ${dir}/index.html @index
+      note "Done. Open ${dir}/index.html in a browser (it works offline)."
+    ex: ["--namespace demo", "--namespace demo --output-dir /tmp/reports"]
+    noauto_ex: true
+    notes: ["Each page is a standalone HTML file without scripts or links to the internet.", "A report whose component is not installed still gets a page - it shows that fact instead of results.", *nosecret, "Nothing in the cluster is changed."]
+    rel: [generate-cluster-health-report, generate-namespace-report, generate-istio-report, generate-keycloak-report, generate-keda-report, collect-support-bundle]

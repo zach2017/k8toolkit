@@ -1,0 +1,444 @@
+category: 28-postgresql
+title: PostgreSQL (database for Keycloak)
+concept: postgresql
+doc: docs/19-Keycloak-Installation.md
+nskey: POSTGRES_NAMESPACE
+about: |
+  Install and operate the PostgreSQL database that holds Keycloak's data, with
+  the toolkit's Helm chart (helm/postgresql: the official postgres image, one
+  StatefulSet, a PersistentVolumeClaim, a dedicated database and user for
+  Keycloak, non-root, read-only root file system).
+
+  It is ONE database pod for a demonstration - no replication, no automatic
+  fail-over, backups only when you run them. For anything real use a managed
+  service (Azure Database for PostgreSQL) or an operator, and point Keycloak
+  at it: an external database needs none of these scripts except
+  create-postgresql-secret (for the credentials Keycloak uses).
+
+  The namespace is NOT part of the service mesh on purpose: the PostgreSQL
+  wire protocol starts in plain text before it switches to TLS, which a
+  sidecar cannot upgrade to mutual TLS. Access is limited with a
+  NetworkPolicy instead (networkPolicy.enabled in the chart).
+
+  Administration scripts run psql INSIDE the database pod through its local
+  socket, so no database password ever travels to or from your computer.
+docs:
+  - https://www.postgresql.org/docs/18/index.html
+  - https://hub.docker.com/_/postgres
+  - https://www.keycloak.org/server/db
+
+x-args:
+  db: &db "database=@CFG:POSTGRES_DATABASE|name|Database name"
+  n:
+    exec: &exec "Runs psql inside the database pod (kubectl exec) through the local socket. Needs the pods/exec permission in the database namespace."
+    preview: &preview "psql has no dry run: --dry-run prints the statement that WOULD run and changes nothing."
+    data: &data "The data lives on a PersistentVolume. Removing the Helm release keeps the PersistentVolumeClaim; the data is only deleted when you delete the claim on purpose."
+
+tasks:
+  create-postgresql-secret:
+    p: Generate the database passwords and store them as Kubernetes Secrets - for PostgreSQL and (the same application password) for Keycloak.
+    a: ["username=keycloak|name|Application database user", "database=keycloak|name|Application database", "keycloak-namespace=@CFG:KEYCLOAK_NAMESPACE|label|Namespace where Keycloak reads its copy (Secret keycloak-db)", "generate=32|posint|Length of each generated password", "force!|Replace the passwords of existing Secrets"]
+    op: change
+    concept: secret
+    b: |
+      set value-file = ""
+      set keep-newline = ""
+      if !ok k get namespace ${keycloak-namespace} -o name
+        fail 6 "Namespace ${keycloak-namespace} does not exist. Create it first (create-namespace --name ${keycloak-namespace}): Keycloak's copy of the password goes there."
+      end
+      set exists = ""
+      if ok kn get secret postgresql-auth -o name
+        set exists = true
+      end
+      if exists and !force
+        note "Secret postgresql-auth already exists in namespace ${NS}; its passwords are kept."
+        note "If Keycloak's copy (keycloak-db) is missing or differs, run rotate-postgresql-password: it writes one new password to both places and to the database."
+      else
+        if dry-run and !exists
+          note "PREVIEW: would create secret/postgresql-auth in ${NS} (keys postgres-password, username, password, database) and secret/keycloak-db in ${keycloak-namespace} (keys username, password) with generated passwords."
+        else
+          ensure "Create or update secret/postgresql-auth (names only; passwords follow)" secret generic postgresql-auth --from-literal=username=${username} --from-literal=database=${database}
+          secret-patch-file ${TMP}/superuser.json postgres-password
+          mutate "Store the superuser password in secret/postgresql-auth (value hidden)" patch secret postgresql-auth --type=merge --patch-file=${TMP}/superuser.json
+          write-to ${TMP}/app-password.txt fn tk_random_string ${generate}
+          set value-file = ${TMP}/app-password.txt
+          set generate = ""
+          secret-patch-file ${TMP}/app.json password
+          mutate "Store the application password in secret/postgresql-auth (value hidden)" patch secret postgresql-auth --type=merge --patch-file=${TMP}/app.json
+          censure "Create or update secret/keycloak-db in namespace ${keycloak-namespace} (user name only; the password follows)" secret generic keycloak-db --namespace=${keycloak-namespace} --from-literal=username=${username}
+          cmutate "Store the SAME application password in secret/keycloak-db (value hidden)" patch secret keycloak-db --namespace=${keycloak-namespace} --type=merge --patch-file=${TMP}/app.json
+        end
+      end
+      if !dry-run
+        note "Next: install-postgresql, then create-keycloak-admin-secret and install-keycloak."
+      end
+    ex: ["--dry-run", "", "--username keycloak --database keycloak"]
+    noauto_ex: true
+    x: "The database and Keycloak must share one secret: the password of the database user. This script rolls it once and puts a copy into each one's safe, plus a separate master password for the database administrator."
+    notes:
+      - "Two different random passwords are generated: one for the PostgreSQL superuser 'postgres', one for the application user. Nobody sees either."
+      - "PostgreSQL reads the Secret only when it initialises an EMPTY data folder. Changing the Secret later does not change a password in the database: use rotate-postgresql-password."
+      - "External database: skip install-postgresql; create only keycloak-db yourself with the user name and password your database administrator gives you (create-secret-from-file)."
+    rel: [install-postgresql, rotate-postgresql-password, create-keycloak-admin-secret, install-keycloak]
+
+  rotate-postgresql-password:
+    p: Give the application database user a new random password - in both Kubernetes Secrets and in PostgreSQL itself.
+    a: ["username=keycloak|name|Application database user", "keycloak-namespace=@CFG:KEYCLOAK_NAMESPACE|label|Namespace of Keycloak's copy (Secret keycloak-db)", "generate=32|posint|Length of the new password"]
+    op: change
+    b: |
+      set keep-newline = ""
+      if !ok kn get secret postgresql-auth -o name
+        fail 6 "Secret postgresql-auth was not found in namespace ${NS}. Run create-postgresql-secret."
+      end
+      confirm "Changing the password of database user ${username}: Keycloak must be restarted afterwards and cannot reach the database until then."
+      if dry-run
+        note "PREVIEW: would generate a new password, store it in secret/postgresql-auth (${NS}) and secret/keycloak-db (${keycloak-namespace}), and run ALTER ROLE ${username} in PostgreSQL."
+      else
+        write-to ${TMP}/app-password.txt fn tk_random_string ${generate}
+        set value-file = ${TMP}/app-password.txt
+        set generate = ""
+        secret-patch-file ${TMP}/app.json password
+        mutate "Store the new application password in secret/postgresql-auth (value hidden)" patch secret postgresql-auth --type=merge --patch-file=${TMP}/app.json
+        cmutate "Store the same password in secret/keycloak-db (value hidden)" patch secret keycloak-db --namespace=${keycloak-namespace} --type=merge --patch-file=${TMP}/app.json
+        pg-password ${NS} ${username} "" ${NS}/postgresql-auth password
+        note "Rotated. Restart Keycloak so that it reads the new password: restart-keycloak"
+      end
+    traits: [kube, ns, change, confirm]
+    ex: ["--dry-run", "--yes"]
+    noauto_ex: true
+    downtime: "Keycloak's open database connections keep working, but new ones fail until Keycloak has been restarted with the new password."
+    notes: [*exec, "The new password goes to PostgreSQL on standard input (ALTER ROLE), never on a command line.", "If a step fails halfway, run the script again: the Kubernetes Secret is the source of truth and the database is set from it."]
+    rel: [create-postgresql-secret, restart-keycloak, check-keycloak-database, check-postgresql-connectivity]
+
+  install-postgresql:
+    p: Install PostgreSQL with the toolkit's Helm chart (or upgrade it when it is already installed).
+    a: ["storage-class|k8sname|StorageClass for the data volume (default: the cluster's default class)", "storage-size|quantity|Size of the data volume (default: the chart's value)"]
+    op: change
+    b: |
+      censure "Namespace ${NS}" namespace ${NS}
+      if !ok kn get secret postgresql-auth -o name
+        if !dry-run
+          fail 6 "Secret postgresql-auth is missing in namespace ${NS}. Run create-postgresql-secret first: the passwords come from there."
+        end
+        warn "Secret postgresql-auth does not exist yet; a real installation would stop here (create-postgresql-secret)."
+      end
+      let? inj = ctpl '{{if eq (index .metadata.labels "istio-injection") "enabled"}}enabled{{end}}{{with index .metadata.labels "istio.io/rev"}}{{.}}{{end}}' namespace ${NS}
+      if inj
+        warn "Namespace ${NS} is labelled for sidecar injection. The chart opts the PostgreSQL pod out (sidecar.istio.io/inject=false): a database should not sit behind a sidecar."
+      end
+      set pv = ${ROOT}/helm/postgresql/values-${CFG.PLATFORM}.yaml
+      if !ok fn tk_path_exists ${pv}
+        set pv = ""
+      end
+      helm-component postgresql [--values=${pv}] [--set=persistence.storageClass=${storage-class}] [--set=persistence.size=${storage-size}]
+      if !dry-run
+        note "Next: check-postgresql-readiness, then install-keycloak."
+      end
+    ex: ["--dry-run", "", "--profile aks --storage-class managed-csi --storage-size 8Gi"]
+    noauto_ex: true
+    x: "PostgreSQL is the filing cabinet of the ID office. Pods come and go, so the cabinet's drawers are not kept in the pod: they live on a PersistentVolume, a disk that survives restarts."
+    notes:
+      - *data
+      - "The chart creates the database and user for Keycloak on the FIRST start (empty data folder) from the Secret postgresql-auth."
+      - "On AKS the data volume is an Azure managed disk, which is charged while it exists."
+      - "Not installed into the mesh on purpose; limit access with networkPolicy.enabled=true (only the Keycloak namespace may connect)."
+    rel: [create-postgresql-secret, check-postgresql-readiness, get-postgresql-status, install-keycloak, uninstall-postgresql]
+
+  upgrade-postgresql:
+    p: Upgrade the PostgreSQL release to the pinned chart version, keeping the settings in use.
+    op: change
+    b: |
+      if !ok h status ${VER.postgresql.release} --namespace=${NS}
+        fail 6 "PostgreSQL is not installed in namespace ${NS}. Use install-postgresql."
+      end
+      warn "A new MAJOR PostgreSQL version cannot read the old data folder. Minor upgrades (18.6 to 18.7) are safe; for a major upgrade use backup-postgresql, a fresh installation and restore-postgresql."
+      set pv = ${ROOT}/helm/postgresql/values-${CFG.PLATFORM}.yaml
+      if !ok fn tk_path_exists ${pv}
+        set pv = ""
+      end
+      helm-component postgresql [--values=${pv}] --reuse-values
+    ex: ["--dry-run", "--timeout 10m"]
+    noauto_ex: true
+    downtime: "The database pod restarts: Keycloak loses its database for up to a minute and recovers by itself."
+    notes: ["Take a backup first: backup-postgresql.", *data]
+    rel: [backup-postgresql, get-postgresql-status, check-postgresql-readiness]
+
+  get-postgresql-status:
+    p: Show a one-page status of PostgreSQL - workload, pod, storage, version and whether it accepts connections.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "PostgreSQL status"
+      field "Namespace" "${NS}"
+      check "The PostgreSQL StatefulSet exists" nonempty "" 6 "No StatefulSet with the label app.kubernetes.io/name=postgresql. With an external database that is expected." "install-postgresql" kn get statefulsets --selector=app.kubernetes.io/name=postgresql -o name
+      check "Every replica is ready" empty "" 15 "The database pod is not ready." "get-postgresql-pods get-postgresql-logs" tpl '{{range .items}}{{if ne .status.readyReplicas .spec.replicas}}{{.metadata.name}} {{.status.readyReplicas}}/{{.spec.replicas}}{{"\n"}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=postgresql
+      show "Image" tpl '{{range .items}}{{range .spec.template.spec.containers}}{{if eq .name "postgresql"}}{{.image}}{{end}}{{end}}{{end}}' statefulsets --selector=app.kubernetes.io/name=postgresql
+      show "Pods" tpl @pod-states pods --selector=app.kubernetes.io/name=postgresql
+      check "The data volume claim is Bound" empty "" 15 "A PersistentVolumeClaim is not Bound: the pod cannot start without its disk." "get-postgresql-storage diagnose-pvc" tpl '{{range .items}}{{if ne .status.phase "Bound"}}{{.metadata.name}}: {{.status.phase}}{{"\n"}}{{end}}{{end}}' persistentvolumeclaims --selector=app.kubernetes.io/name=postgresql
+      check "PostgreSQL answers a query" eq 1 15 "The server does not answer SQL. It may still be starting, or recovering after a crash." "check-postgresql-readiness get-postgresql-logs" fn tk_pg ${NS} postgres 'SELECT 1'
+      show "Server version" fn tk_pg ${NS} postgres 'SELECT version()'
+      wcheck "No warning events" empty "" 20 "There are warning events in the namespace." "get-namespace-events" tpl @warn-events events
+      endreport
+    notes: [*exec]
+    rel: [get-postgresql-pods, check-postgresql-readiness, get-postgresql-storage, get-postgresql-errors]
+
+  get-postgresql-pods:
+    p: List the PostgreSQL pods with phase, readiness, restarts, node and age.
+    list: pods
+    sel: "--selector=app.kubernetes.io/name=postgresql"
+    cols: {POD: .metadata.name, PHASE: .status.phase, READY: '={{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}', RESTARTS: '={{range .status.containerStatuses}}{{if eq .name "postgresql"}}{{.restartCount}}{{end}}{{end}}', NODE: .spec.nodeName, IP: .status.podIP, STARTED: .status.startTime}
+    selector: false
+    ex: ["", "--output json"]
+    noauto_ex: true
+    rel: [get-postgresql-status, get-postgresql-logs, describe-pod]
+
+  get-postgresql-service:
+    p: Show the PostgreSQL Service - address, port and the pod behind it.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "PostgreSQL Service"
+      field "Namespace" "${NS}"
+      show "Services (name, type, ports)" tpl '{{range .items}}{{.metadata.name}} type={{.spec.type}} cluster-ip={{.spec.clusterIP}} ports={{range .spec.ports}}{{.name}}:{{.port}} {{end}}{{"\n"}}{{end}}' services --selector=app.kubernetes.io/name=postgresql
+      show "Ready pod addresses" tpl '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}} {{end}}{{end}}{{end}}{{end}}' endpointslices.discovery.k8s.io --selector=kubernetes.io/service-name=postgresql
+      field "Address for applications" "postgresql.${NS}.svc.${DOMAIN}:5432"
+      field "JDBC address for Keycloak" "jdbc:postgresql://postgresql.${NS}.svc.${DOMAIN}:5432/${CFG.POSTGRES_DATABASE}"
+      endreport
+    notes: ["The Service is ClusterIP: reachable only inside the cluster. Never expose a database with a LoadBalancer or NodePort Service.", "The port is named 'tcp-postgresql' so that Istio treats it as plain TCP when a caller has a sidecar."]
+    rel: [get-postgresql-status, check-postgresql-connectivity, port-forward-postgresql]
+
+  get-postgresql-logs:
+    p: Show the PostgreSQL server log, with the usual filters and with credentials masked.
+    op: read
+    fmt: text,json
+    b: |
+      logs selector app.kubernetes.io/name=postgresql
+    ex: ["--tail 100", "--since 15m --search FATAL", "--follow --timeout 120"]
+    noauto_ex: true
+    notes: ["Typical lines: 'database system is ready to accept connections' (started), 'password authentication failed for user' (wrong password in a Secret), 'remaining connection slots are reserved' (too many connections), 'No space left on device' (volume full)."]
+    rel: [get-postgresql-errors, get-postgresql-status, check-keycloak-database]
+
+  get-postgresql-errors:
+    p: Collect signs of trouble in PostgreSQL - unready pod, restarts, storage problems and error lines in the log.
+    a: ["since=30m|duration|How far back to look"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "PostgreSQL errors"
+      field "Namespace" "${NS}"
+      field "Period" "last ${since}"
+      check "The database pod is ready" empty "" 15 "The pod is not ready." "get-postgresql-pods describe-pod" tpl @not-ready-pods pods --selector=app.kubernetes.io/name=postgresql
+      wcheck "No container restarts" empty "" 20 "The database container has restarted. After a crash PostgreSQL replays its log; check the previous log for the reason." "get-previous-logs get-pod-restarts" tpl '{{range .items}}{{$p := .metadata.name}}{{range .status.containerStatuses}}{{if gt .restartCount 0}}{{$p}}/{{.name}}: {{.restartCount}} restart(s){{"\n"}}{{end}}{{end}}{{end}}' pods --selector=app.kubernetes.io/name=postgresql
+      check "The data volume claim is Bound" empty "" 15 "A PersistentVolumeClaim is not Bound." "get-postgresql-storage diagnose-pvc" tpl '{{range .items}}{{if ne .status.phase "Bound"}}{{.metadata.name}}: {{.status.phase}}{{"\n"}}{{end}}{{end}}' persistentvolumeclaims --selector=app.kubernetes.io/name=postgresql
+      wcheck "No warning events" empty "" 20 "Warning events found." "get-namespace-events" tpl @warn-events events
+      wcheck "No FATAL or PANIC lines in the log" empty "" 20 "PostgreSQL logged serious errors." "get-postgresql-logs" last 15 grep '(FATAL|PANIC):' kn logs --selector=app.kubernetes.io/name=postgresql --container=postgresql --since=${since} --tail=3000 --prefix
+      section "Known problems in the log"
+      catalog kn logs --selector=app.kubernetes.io/name=postgresql --container=postgresql --since=${since} --tail=3000
+      endreport
+    rel: [get-postgresql-logs, get-postgresql-status, get-postgresql-storage, check-keycloak-database]
+
+  check-postgresql-readiness:
+    p: Check that PostgreSQL is up and answers SQL, and that the Keycloak database and user exist.
+    a: [*db, "username=keycloak|name|Application database user that should exist"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "PostgreSQL readiness"
+      field "Namespace" "${NS}"
+      check "The database pod is ready" empty "" 15 "The pod is not ready (the readiness probe runs pg_isready)." "get-postgresql-pods get-postgresql-logs" tpl @not-ready-pods pods --selector=app.kubernetes.io/name=postgresql
+      check "The server answers a query" eq 1 15 "No answer to SELECT 1." "get-postgresql-logs" fn tk_pg ${NS} postgres 'SELECT 1'
+      check "Database ${database} exists" eq 1 6 "The database is missing. The chart creates it only on the first start of an EMPTY data folder." "create-postgresql-database" fn tk_pg ${NS} postgres "SELECT 1 FROM pg_database WHERE datname = :'db'" db=${database}
+      check "User ${username} exists and may log in" eq 1 6 "The database user is missing or cannot log in." "create-postgresql-user" fn tk_pg ${NS} postgres "SELECT 1 FROM pg_roles WHERE rolname = :'role' AND rolcanlogin" role=${username}
+      endreport
+    ex: ["", "--database keycloak --username keycloak --output json"]
+    noauto_ex: true
+    notes: [*exec, "These checks run as the superuser through the local socket. Whether Keycloak's PASSWORD is right is tested from Keycloak's side: check-keycloak-database."]
+    rel: [get-postgresql-status, check-postgresql-connectivity, create-postgresql-database, check-keycloak-database]
+
+  check-postgresql-connectivity:
+    p: Check from another namespace that the PostgreSQL Service resolves and its port accepts connections.
+    a: ["from-namespace=@CFG:KEYCLOAK_NAMESPACE|label|Namespace to test from (where the client runs)", "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod in that namespace (deploy-curl-test-pod)"]
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set host = postgresql.${NS}.svc.${DOMAIN}
+      report "PostgreSQL connectivity"
+      field "From" "pod ${from-pod} in namespace ${from-namespace}"
+      field "To" "${host}:5432"
+      check "The Service has a ready endpoint" nonempty "" 15 "No ready pod behind the Service." "get-postgresql-status" tpl '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}} {{end}}{{end}}{{end}}{{end}}' endpointslices.discovery.k8s.io --selector=kubernetes.io/service-name=postgresql
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it: deploy-curl-test-pod --namespace ${from-namespace}" "deploy-curl-test-pod" ktpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' get pod ${from-pod} --namespace=${from-namespace}
+      check "The name resolves from that namespace" ok "" 11 "The Service name does not resolve." "check-dns-resolution check-core-dns" k exec ${from-pod} --namespace=${from-namespace} -- nslookup ${host}
+      check "Port 5432 accepts a TCP connection" ok "" 11 "The port does not answer. A NetworkPolicy may only admit certain namespaces (the chart admits the Keycloak namespace), or the pod is down." "get-network-policies check-network-policy get-postgresql-status" k exec ${from-pod} --namespace=${from-namespace} -- nc -z -w 5 ${host} 5432
+      endreport
+    ex: ["", "--from-namespace identity --from-pod tk-curl-test"]
+    noauto_ex: true
+    notes: ["Tests the NETWORK path only: name, route and port. It does not sign in.", "A test from a namespace the NetworkPolicy does not admit is EXPECTED to fail at the last step - that is the policy working."]
+    rel: [check-postgresql-readiness, check-keycloak-database, deploy-curl-test-pod, get-network-policies]
+
+  list-postgresql-databases:
+    p: List the databases with owner and size.
+    fmt: table,json,csv,yaml,markdown,html,text
+    b: |
+      table "DATABASE,OWNER,SIZE" fn tk_pg ${NS} postgres 'SELECT d.datname, pg_catalog.pg_get_userbyid(d.datdba), pg_catalog.pg_size_pretty(pg_catalog.pg_database_size(d.datname)) FROM pg_catalog.pg_database d WHERE NOT d.datistemplate ORDER BY 1'
+    ex: ["", "--output json"]
+    noauto_ex: true
+    notes: [*exec]
+    rel: [create-postgresql-database, get-postgresql-storage, get-postgresql-connections]
+
+  create-postgresql-database:
+    p: Create a database owned by an existing user.
+    a: ["database+|name|Name of the new database", "owner+|name|Existing database user who will own it"]
+    op: change
+    b: |
+      let? have = fn tk_pg ${NS} postgres "SELECT 1 FROM pg_database WHERE datname = :'db'" db=${database}
+      if have
+        note "Database ${database} already exists. Nothing was changed."
+      else
+        pg-run ${NS} postgres 'CREATE DATABASE :"db" OWNER :"owner"' db=${database} owner=${owner}
+        if !dry-run
+          note "Database ${database} was created, owned by ${owner}."
+        end
+      end
+    ex: ["--database shop --owner shop --dry-run", "--database shop --owner shop"]
+    noauto_ex: true
+    notes: [*exec, *preview, "Names are passed to psql as variables and quoted by psql itself, so unusual characters cannot break out of the statement.", "Create the owner first: create-postgresql-user."]
+    rel: [create-postgresql-user, grant-postgresql-permissions, list-postgresql-databases]
+
+  create-postgresql-user:
+    p: Create a database user that can log in, with a password from a file, a Kubernetes Secret or a hidden prompt.
+    a: ["username+|name|Name of the new database user", "password-file|file|File that holds the password (first line)", "from-secret|k8sname|Take the password from this Kubernetes Secret in the database namespace", "secret-key=password|str|Key inside that Secret"]
+    op: change
+    b: |
+      set ref = ""
+      if from-secret
+        set ref = ${NS}/${from-secret}
+      end
+      let? have = fn tk_pg ${NS} postgres "SELECT 1 FROM pg_roles WHERE rolname = :'role'" role=${username}
+      if have
+        note "User ${username} already exists. Nothing was changed; the password was NOT reset (use rotate-postgresql-password)."
+      else
+        pg-run ${NS} postgres 'CREATE ROLE :"role" LOGIN' role=${username}
+        pg-password ${NS} ${username} "${password-file}" "${ref}" ${secret-key}
+        if !dry-run
+          note "User ${username} was created."
+        end
+      end
+    ex: ["--username shop --password-file ./secrets/shop-db-password.txt --dry-run", "--username shop --from-secret shop-db --secret-key password"]
+    noauto_ex: true
+    notes: [*exec, *preview, "The password reaches psql on standard input, inside an ALTER ROLE statement; PostgreSQL stores only a salted hash (SCRAM-SHA-256).", "The new user has no rights on any database yet: grant-postgresql-permissions."]
+    rel: [create-postgresql-database, grant-postgresql-permissions, rotate-postgresql-password]
+
+  grant-postgresql-permissions:
+    p: Give a user full rights on one database (connect, create objects in the public schema).
+    a: ["database+|name|Database", "username+|name|Database user who receives the rights"]
+    op: change
+    b: |
+      pg-run ${NS} postgres 'GRANT ALL PRIVILEGES ON DATABASE :"db" TO :"role"' db=${database} role=${username}
+      pg-run ${NS} ${database} 'GRANT ALL ON SCHEMA public TO :"role"' role=${username}
+      if !dry-run
+        note "User ${username} has full rights on database ${database}."
+      end
+    ex: ["--database shop --username shop --dry-run", "--database shop --username shop"]
+    noauto_ex: true
+    notes: [*exec, *preview, "Since PostgreSQL 15 ordinary users may no longer create tables in the 'public' schema by default; the second statement allows it for this user.", "The rights cover ONE database. The user gets no access to other databases and no administrator rights."]
+    rel: [create-postgresql-user, create-postgresql-database, list-postgresql-databases]
+
+  get-postgresql-connections:
+    p: List the open client connections and compare their number with the server's limit.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "PostgreSQL connections"
+      field "Namespace" "${NS}"
+      show "Connection limit (max_connections)" fn tk_pg ${NS} postgres 'SHOW max_connections'
+      stat "Open client connections" connections count fn tk_pg ${NS} postgres "SELECT pid FROM pg_stat_activity WHERE backend_type = 'client backend'"
+      evidence "Connections (database, user, client address, state, since)" fn tk_pg ${NS} postgres "SELECT datname, usename, client_addr, state, backend_start FROM pg_stat_activity WHERE backend_type = 'client backend' ORDER BY backend_start"
+      endreport
+    ex: ["", "--output json"]
+    noauto_ex: true
+    x: "Every Keycloak pod keeps a handful of phone lines to the database open. The database has a fixed number of lines; when all are taken, the next caller gets 'too many connections'."
+    notes: [*exec, "Keycloak's pool size times the number of Keycloak replicas must stay below max_connections, with a few lines left for administration.", "'idle' connections are normal: a pool keeps them ready."]
+    rel: [get-postgresql-status, scale-keycloak, get-keycloak-metrics]
+
+  get-postgresql-storage:
+    p: Show the storage of PostgreSQL - volume claims, their size and state, and how large each database is.
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "PostgreSQL storage"
+      field "Namespace" "${NS}"
+      show "Volume claims (name, state, size, class, volume)" tpl '{{range .items}}{{.metadata.name}} {{.status.phase}} {{.status.capacity.storage}} class={{.spec.storageClassName}} volume={{.spec.volumeName}}{{"\n"}}{{end}}' persistentvolumeclaims --selector=app.kubernetes.io/name=postgresql
+      check "Every volume claim is Bound" empty "" 15 "A claim is not Bound." "diagnose-pvc get-storage-classes" tpl '{{range .items}}{{if ne .status.phase "Bound"}}{{.metadata.name}}: {{.status.phase}}{{"\n"}}{{end}}{{end}}' persistentvolumeclaims --selector=app.kubernetes.io/name=postgresql
+      evidence "Databases (name, owner, size)" fn tk_pg ${NS} postgres 'SELECT d.datname, pg_catalog.pg_get_userbyid(d.datdba), pg_catalog.pg_size_pretty(pg_catalog.pg_database_size(d.datname)) FROM pg_catalog.pg_database d WHERE NOT d.datistemplate ORDER BY 1'
+      endreport
+    notes: [*data, "A full volume stops the database ('No space left on device'). Growing a claim needs a StorageClass with allowVolumeExpansion (expand-pvc)."]
+    rel: [get-persistent-volume-claims, get-storage-classes, backup-postgresql, get-postgresql-status]
+
+  backup-postgresql:
+    p: Back up one database into a local file with pg_dump.
+    a: [*db, "output-dir=./backups/postgresql|path|Folder for the backup file", force, dry-run]
+    op: read
+    fmt: text
+    b: |
+      pg-dump ${NS} ${database} ${output-dir}/${database}-${STAMP}.dump
+    traits: [kube, ns]
+    ex: ["--dry-run", "", "--database keycloak --output-dir ./backups/before-upgrade"]
+    noauto_ex: true
+    x: "A backup is a photocopy of the whole filing cabinet, taken while the office keeps working. It is only worth something if you have tried, at least once, to rebuild a cabinet from it (restore-postgresql into a test database)."
+    notes:
+      - *exec
+      - "The file is a pg_dump archive in custom format, named DATABASE-TIMESTAMP.dump, created with owner-only permissions. It is a consistent snapshot; the database stays in use while it runs."
+      - "The dump contains EVERYTHING in the database - for Keycloak that includes password hashes, client secrets and personal data. Store it encrypted, restrict access, and delete old copies."
+      - "The archive travels as text through kubectl and through memory: fine for demonstration databases of some megabytes. For large databases use a scheduled backup inside the cluster or a managed database service."
+      - "The cluster is not changed: the script only reads the database and writes one local file. With --dry-run nothing is read or written."
+    rel: [restore-postgresql, backup-keycloak, get-postgresql-storage, list-postgresql-databases]
+
+  restore-postgresql:
+    p: Restore one database from a backup file made by backup-postgresql (existing content is replaced).
+    a: [*db, "backup-file+|file|Backup file to restore (.dump)"]
+    op: destroy
+    b: |
+      confirm-name ${database} "Restoring REPLACES everything in database ${database} with the content of ${backup-file}."
+      set yes = true
+      pg-restore ${NS} ${database} ${backup-file}
+    traits: [kube, ns, change, confirm]
+    ex: ["--backup-file ./backups/postgresql/keycloak-20261228T101500Z.dump --dry-run", "--backup-file ./backups/postgresql/keycloak-20261228T101500Z.dump --yes"]
+    noauto_ex: true
+    downtime: "Applications that use the database see errors or stale data during the restore. Stop Keycloak first (scale-keycloak --replicas 0) and start it afterwards."
+    notes:
+      - *exec
+      - "The restore runs in ONE transaction: the database ends up fully restored, or (on any error) exactly as it was."
+      - "You are asked to type the database name (or pass --yes in automation)."
+      - "Restore into the same PostgreSQL major version, and for Keycloak into the same Keycloak version, that the backup came from."
+    rel: [backup-postgresql, restore-keycloak, scale-keycloak, check-postgresql-readiness]
+
+  port-forward-postgresql:
+    p: Forward a local port to PostgreSQL for a database tool on this computer (debugging only).
+    a: ["local-port=5432|port|Port on this computer", "address=127.0.0.1|str|Local address to listen on"]
+    op: local
+    stream: true
+    fmt: text
+    b: |
+      if address == 0.0.0.0
+        warn "Listening on 0.0.0.0 opens the database to every computer on your network."
+      end
+      note "Forwarding localhost:${local-port} to service/postgresql:5432 in namespace ${NS}. Stop with Ctrl+C."
+      note "Connect with a client and the application user; you need the password from the Secret postgresql-auth (read it yourself, on purpose)."
+      kstream port-forward --namespace=${NS} --address=${address} service/postgresql ${local-port}:5432
+    ex: ["", "--local-port 15432"]
+    noauto_ex: true
+    notes: ["A port-forward goes through the API server and bypasses NetworkPolicies: anyone who may port-forward in this namespace can reach the database. Restrict that permission.", "The connection from your tool to localhost is not encrypted by PostgreSQL unless the server has TLS configured; the tunnel to the cluster is."]
+    rel: [get-postgresql-service, check-postgresql-readiness, port-forward-service]
+
+  uninstall-postgresql:
+    p: Remove the PostgreSQL release. The data volume is kept unless --delete-data is given.
+    a: ["delete-data!|Also delete the PersistentVolumeClaim: every database, including all Keycloak realms and users, is gone for good"]
+    op: destroy
+    b: |
+      helm-uninstall ${VER.postgresql.release} ${NS}
+      if delete-data
+        confirm-name postgresql "Deleting the data volume destroys EVERY database of this PostgreSQL, including all Keycloak realms, users and sessions. There is no undo."
+        set yes = true
+        destroy "Delete the PersistentVolumeClaims of PostgreSQL (all data)" delete persistentvolumeclaims --selector=app.kubernetes.io/name=postgresql
+      else
+        note "The data volume claim was kept. A new install-postgresql finds the old data again."
+        note "To delete the data too, run this script again with --delete-data (it asks you to type 'postgresql')."
+      end
+    ex: ["--dry-run", "--yes", "--delete-data --dry-run"]
+    noauto_ex: true
+    downtime: "Keycloak loses its database at once and stops working until a database is available again."
+    notes: [*data, "Take a backup first: backup-postgresql.", "The Secrets postgresql-auth and keycloak-db are kept. With --delete-data and a later fresh installation, the passwords in the Secrets are used to initialise the new, empty database."]
+    rel: [backup-postgresql, install-postgresql, uninstall-keycloak, get-postgresql-storage]

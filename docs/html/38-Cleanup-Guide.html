@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Cleanup Guide - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="cleanup-guide">Cleanup Guide</h1>
+<blockquote>
+<p>Remove what a demonstration created - and only that - with a preview
+and a clear yes.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Cleaning up means removing what you no longer need. The danger is
+removing too much. So the toolkit keeps a list of what each
+demonstration created, and cleanup works from that list.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>A forgotten load balancer costs money. A forgotten test pod with
+broad rights is a risk. But a cleanup that also deletes a colleague's
+namespace is much worse than both.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Every installation by a demonstration is written into an
+<strong>inventory</strong> (<code>get-deployment-inventory</code>):
+which demonstration, which release, which namespace. Objects created
+directly carry a label with the demonstration's name.</p>
+<p><code>cleanup-demo</code> removes the entries of one demonstration in
+the demonstration namespace. Shared platform parts (Istio, KEDA,
+Keycloak, monitoring) are kept unless you add
+<code>--include-platform</code>. The namespace is kept unless you add
+<code>--delete-namespace</code>, and even then only if the toolkit
+created it.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A demonstration is like a guided tour of the school for new students:
+the same steps, in order, with someone explaining.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Namespace organization</strong></p>
+<figure><img src="img/namespace-organization.png" alt="Diagram: Namespace organization"><figcaption>Namespace organization</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> and <code>helm</code> with the right to delete
+in the namespace.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Look at what exists: <code>get-deployment-inventory</code>.</li>
+<li>Preview: <code>cleanup-demo</code> with
+<code>--demo NAME --dry-run</code>.</li>
+<li>Do it: the same command with <code>--yes</code>.</li>
+<li>Small leftovers: <code>cleanup-test-pods</code>,
+<code>cleanup-load-tests</code>, <code>cleanup-demo-hosts</code>.</li>
+<li>Everything of the complete demonstration:
+<code>cleanup-complete-demo</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PROTECTED_NAMESPACES</code></td>
+<td><code>default,kube-system,kube-public,kube-node-lease,istio-system,aks-istio-system,gatekeeper-system,calico-system,tigera-operator</code></td>
+<td>Namespaces that are never deleted or cleaned.</td>
+</tr>
+<tr class="even">
+<td><code>PROTECTED_CONTEXTS</code></td>
+<td><code>*prod*,*production*</code></td>
+<td>Contexts in which destructive scripts refuse to run.</td>
+</tr>
+<tr class="odd">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Namespace of the demonstration.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Show what this toolkit has installed in the current cluster, and for
+which demonstration</td>
+<td><code>./scripts/45-cleanup/get-deployment-inventory.sh</code></td>
+<td><code>scripts\45-cleanup\get-deployment-inventory.bat</code></td>
+</tr>
+<tr class="even">
+<td>Remove what one demonstration created - its Helm releases, the
+objects the toolkit made in its namespace, test pods and load tests</td>
+<td><code>./scripts/45-cleanup/cleanup-demo.sh --namespace demo --demo complete --dry-run</code></td>
+<td><code>scripts\45-cleanup\cleanup-demo.bat --namespace demo --demo complete --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Remove what the complete demonstration installed - by default only
+in the demonstration namespace</td>
+<td><code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\46-demos\cleanup-complete-demo.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Delete the test pods that the toolkit's network, mesh and token
+tests created</td>
+<td><code>./scripts/45-cleanup/cleanup-test-pods.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\45-cleanup\cleanup-test-pods.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Delete every load test Job that start-load-test created in a
+namespace</td>
+<td><code>./scripts/45-cleanup/cleanup-load-tests.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\45-cleanup\cleanup-load-tests.bat --namespace demo --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Show the hosts-file lines of the demonstration, so that you can
+remove them yourself (nothing is changed)</td>
+<td><code>./scripts/45-cleanup/cleanup-demo-hosts.sh</code></td>
+<td><code>scripts\45-cleanup\cleanup-demo-hosts.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Remove a release and the objects it installed, after
+confirmation</td>
+<td><code>./scripts/16-helm/uninstall-helm-release.sh --namespace demo --release demo-release --dry-run</code></td>
+<td><code>scripts\16-helm\uninstall-helm-release.bat --namespace demo --release demo-release --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Delete a namespace and everything in it, after an explicit
+confirmation</td>
+<td><code>./scripts/04-namespaces/delete-namespace.sh --namespace demo --dry-run</code></td>
+<td><code>scripts\04-namespaces\delete-namespace.bat --namespace demo --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3
+id="get-deployment-inventory"><code>get-deployment-inventory</code></h3>
+<p>Show what this toolkit has installed in the current cluster, and for
+which demonstration.</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script reads the
+current demonstration steps and shows them, so you can see what exists
+and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/45-cleanup/get-deployment-inventory.sh --demo complete</code></li>
+</ul>
+<h3 id="cleanup-demo"><code>cleanup-demo</code></h3>
+<p>Remove what one demonstration created - its Helm releases, the
+objects the toolkit made in its namespace, test pods and load tests.</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script removes
+only what a demonstration created.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: stop-load-test --namespace &lt;ns&gt; [--context=&lt;ctx&gt;] [--dry-run]</code></li>
+<li><code>toolkit script: cleanup-load-tests --namespace &lt;ns&gt; --yes [--context=&lt;ctx&gt;] [--dry-run]</code></li>
+<li><code>toolkit script: cleanup-test-pods --namespace &lt;ns&gt; --yes [--context=&lt;ctx&gt;] [--dry-run]</code></li>
+<li><code>helm status &lt;_v&gt; --namespace=&lt;_k&gt;</code></li>
+<li><code>helm uninstall &lt;_v&gt; --namespace &lt;_k&gt; --wait</code></li>
+<li><code>kubectl delete deployments,statefulsets,jobs,cronjobs,services,configmaps,serviceaccounts,roles,rolebindings,horizontalpodautoscalers,poddisruptionbudgets,networkpolicies --selector=app.kubernetes.io/managed-by=k8s-platform-toolkit --ignore-not-found --wait=false (adds --dry-run=server with --dry-run)</code></li>
+<li>... and 6 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/45-cleanup/cleanup-demo.sh --namespace demo --demo keda</code></li>
+</ul>
+<h3 id="cleanup-complete-demo"><code>cleanup-complete-demo</code></h3>
+<p>Remove what the complete demonstration installed - by default only in
+the demonstration namespace.</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script removes
+only what a demonstration created.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: cleanup-demo --namespace &lt;ns&gt; --demo complete [--include-platform] [--delete-namespace] [--yes] [--dry-run]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo</code></li>
+</ul>
+<h3 id="cleanup-test-pods"><code>cleanup-test-pods</code></h3>
+<p>Delete the test pods that the toolkit's network, mesh and token tests
+created.</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script removes
+only what a demonstration created.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods --selector=tk.toolkit/test-pod=true -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl delete pods --selector=tk.toolkit/test-pod=true --wait=false (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/45-cleanup/cleanup-test-pods.sh --namespace demo --yes</code></li>
+</ul>
+<h3 id="cleanup-load-tests"><code>cleanup-load-tests</code></h3>
+<p>Delete every load test Job that start-load-test created in a
+namespace.</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script removes
+only what a demonstration created.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get jobs --selector=tk.toolkit/load-test=true -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl delete jobs --selector=tk.toolkit/load-test=true --cascade=foreground --wait=false (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/45-cleanup/cleanup-load-tests.sh --namespace demo --yes</code></li>
+</ul>
+<h3 id="cleanup-demo-hosts"><code>cleanup-demo-hosts</code></h3>
+<p>Show the hosts-file lines of the demonstration, so that you can
+remove them yourself (nothing is changed).</p>
+<p>A demonstration is like a guided tour of the store for new employees:
+the same steps, in order, with someone explaining. This script removes
+only what a demonstration created.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+</ul>
+<h3 id="uninstall-helm-release"><code>uninstall-helm-release</code></h3>
+<p>Remove a release and the objects it installed, after
+confirmation.</p>
+<p>Helm is like a store setup package: one box that contains the
+shelves, the signs and the instructions, installed in one go. This
+script removes the Helm releases from the cluster after asking for
+confirmation.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm uninstall &lt;release&gt; --namespace=&lt;ns&gt; --keep-history --dry-run</code></li>
+<li><code>helm uninstall &lt;release&gt; --namespace=&lt;ns&gt; --keep-history --wait --timeout=&lt;timeout&gt;s</code></li>
+<li><code>helm uninstall &lt;release&gt; --namespace &lt;ns&gt; --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/16-helm/uninstall-helm-release.sh --namespace demo --release demo-release --yes</code></li>
+</ul>
+<h3 id="delete-namespace"><code>delete-namespace</code></h3>
+<p>Delete a namespace and everything in it, after an explicit
+confirmation.</p>
+<p>A namespace is like one department of the store. Deleting it closes
+the whole department: every employee, shelf, phone number and record in
+it is removed. This cannot be undone, so the script counts what is
+inside, refuses protected system namespaces and makes you type the name
+before it continues.</p>
+<ul>
+<li><strong>Kind of operation:</strong> deletes something (asks for
+<code>--yes</code>; preview with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;namespace&gt; -o name</code></li>
+<li><code>kubectl get pods --namespace=&lt;namespace&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get persistentvolumeclaims --namespace=&lt;namespace&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secrets --namespace=&lt;namespace&gt; --field-selector=type=helm.sh/release.v1 -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl delete namespace &lt;namespace&gt; [--wait=false] (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/04-namespaces/delete-namespace.sh --namespace demo --yes</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-deployment-inventory</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>cleanup-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>cleanup-complete-demo</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>cleanup-test-pods</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>cleanup-load-tests</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>cleanup-demo-hosts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>uninstall-helm-release</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>delete-namespace</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/45-cleanup/get-deployment-inventory.sh</code> - Show
+what this toolkit has installed in the current cluster, and for which
+demonstration.</li>
+<li><code>./scripts/16-helm/list-helm-releases.sh --namespace demo</code>
+- List Helm releases with status, chart and app version, including
+failed and pending ones.</li>
+<li><code>./scripts/04-namespaces/get-namespace-resources.sh --namespace demo</code>
+- List the workloads, services, configuration and storage objects in a
+namespace.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Deleting the namespace as a shortcut.</td>
+<td>It also deletes what others put there, and volumes with data. Use
+<code>cleanup-demo</code>.</td>
+</tr>
+<tr class="even">
+<td>Cleaning up in the wrong context.</td>
+<td>The script prints the context first and refuses protected contexts.
+Read that line.</td>
+</tr>
+<tr class="odd">
+<td>Expecting cleanup to delete data volumes.</td>
+<td>Volumes and databases are kept. Deleting them is a separate,
+confirmed step.</td>
+</tr>
+<tr class="even">
+<td>Removing Istio while applications still use it.</td>
+<td>Remove the applications and their routes first, then the mesh.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A namespace hangs in Terminating.</td>
+<td><code>diagnose-namespace</code></td>
+</tr>
+<tr class="even">
+<td>A release cannot be uninstalled.</td>
+<td><code>diagnose-helm</code></td>
+</tr>
+<tr class="odd">
+<td>A volume is left behind.</td>
+<td><code>get-persistent-volume-claims</code></td>
+</tr>
+<tr class="even">
+<td>You are not sure what is left.</td>
+<td><code>get-deployment-inventory</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Cleanup removes only what the selected demonstration owns, unless
+you explicitly ask for more.</li>
+<li>System namespaces and the namespaces in PROTECTED_NAMESPACES are
+never deleted.</li>
+<li>Deleting a namespace, a volume, a database, a realm or a Secret
+always needs <code>--yes</code>.</li>
+<li>A dry run that cannot be done by the server is shown as "PREVIEW
+ONLY", never claimed as a real dry run.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/45-cleanup/cleanup-demo.sh --namespace demo --demo complete --dry-run</code>
+- Remove what one demonstration created - its Helm releases, the objects
+the toolkit made in its namespace, test pods and load tests.</li>
+<li><code>./scripts/46-demos/cleanup-complete-demo.sh --namespace demo --dry-run</code>
+- Remove what the complete demonstration installed - by default only in
+the demonstration namespace.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://helm.sh/docs/helm/helm_uninstall/">https://helm.sh/docs/helm/helm_uninstall/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/architecture/garbage-collection/">https://kubernetes.io/docs/concepts/architecture/garbage-collection/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/">https://kubernetes.io/docs/concepts/overview/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/getting-started/">https://istio.io/latest/docs/setup/getting-started/</a></li>
+<li><a
+href="https://www.keycloak.org/getting-started/getting-started-kube">https://www.keycloak.org/getting-started/getting-started-kube</a></li>
+<li><a href="https://helm.sh/docs/">https://helm.sh/docs/</a></li>
+<li><a
+href="https://helm.sh/docs/topics/charts/">https://helm.sh/docs/topics/charts/</a></li>
+<li><a
+href="https://helm.sh/docs/chart_best_practices/">https://helm.sh/docs/chart_best_practices/</a></li>
+<li><a
+href="https://helm.sh/docs/faq/troubleshooting/">https://helm.sh/docs/faq/troubleshooting/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/">https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="39-Architecture-Diagrams.html">Architecture
+Diagrams</a> - Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

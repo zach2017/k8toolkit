@@ -1,0 +1,14 @@
+flowchart TB
+  CA["Demonstration CA"] -. "signs" .-> S1["Secret java-mtls-client-tls"]
+  CA -. "signs" .-> S2["Secret java-mtls-server-tls"]
+  S1 -.-> CL
+  S2 -.-> SV
+  subgraph CL["java-mtls-client"]
+    CK["client key and certificate"]
+    CT["trusted CA"]
+  end
+  subgraph SV["java-mtls-server (port 8443)"]
+    SK["server key and certificate"]
+    ST["trusted CA and allowed client names"]
+  end
+  CL ==>|"HTTPS with client certificate"| SV

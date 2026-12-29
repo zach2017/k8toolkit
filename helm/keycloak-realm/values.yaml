@@ -1,0 +1,161 @@
+# =============================================================================
+# keycloak-realm - default values: the "demorealm" demonstration realm.
+#
+# A Job configures the realm through the Keycloak admin CLI. It can be run as
+# often as you like: it creates what is missing and leaves the rest alone.
+#   * existing users keep their passwords
+#   * client secrets are taken from Kubernetes Secrets, never invented here
+#   * nothing is ever deleted (not even when the release is uninstalled)
+# No password or client secret is written in this file.
+# =============================================================================
+nameOverride: ""
+fullnameOverride: ""
+
+keycloak:
+  # -- Address of Keycloak as seen from the Job pod (the Service, not the public host).
+  url: http://keycloak.identity.svc.cluster.local:8080
+  # -- Secret with the credentials the Job signs in with (keys: username, password).
+  #    Default: the bootstrap administrator. For least privilege create a
+  #    dedicated account that only has the realm-admin role of this realm (plus
+  #    create-realm for the first run) and point this value at its Secret.
+  credentialsSecret: keycloak-admin
+  # -- Realm the credentials belong to.
+  loginRealm: master
+  image:
+    repository: quay.io/keycloak/keycloak
+    tag: "26.8.4"
+    pullPolicy: IfNotPresent
+
+realm:
+  name: demorealm
+  enabled: true
+  displayName: Kubernetes Security Demo
+  # -- Realm settings (Keycloak realm representation fields).
+  settings:
+    sslRequired: external            # HTTPS required for every non-local address
+    registrationAllowed: false
+    resetPasswordAllowed: false
+    rememberMe: false
+    loginWithEmailAllowed: true
+    duplicateEmailsAllowed: false
+    bruteForceProtected: true        # lock accounts after repeated wrong passwords
+    failureFactor: 5
+    accessTokenLifespan: 300         # access tokens live 5 minutes
+    ssoSessionIdleTimeout: 1800      # a login session ends after 30 idle minutes
+    ssoSessionMaxLifespan: 36000     # ... and after 10 hours at the latest
+    revokeRefreshToken: true         # a refresh token can be used only once
+    refreshTokenMaxReuse: 0
+    eventsEnabled: true              # keep login events (get-keycloak-events)
+    eventsExpiration: 604800
+    adminEventsEnabled: true
+    adminEventsDetailsEnabled: false
+
+manage:
+  # -- Overwrite the realm settings above on every run (false = only at creation).
+  updateRealmSettings: false
+  # -- Keep redirect URIs, web origins and flow switches of the listed clients
+  #    in step with this file on every run.
+  updateClients: true
+  # -- Make each confidential client's secret in Keycloak equal to its
+  #    Kubernetes Secret on every run. The value only changes when the
+  #    Kubernetes Secret changes (rotate-keycloak-client-secret).
+  syncClientSecrets: true
+
+# -- Realm roles.
+roles:
+  - {name: admin, description: "Full access to the demonstration applications"}
+  - {name: developer, description: "May use developer features"}
+  - {name: user, description: "Ordinary signed-in user"}
+  - {name: viewer, description: "Read-only access"}
+  - {name: service-reader, description: "Machine client that may read"}
+  - {name: service-writer, description: "Machine client that may write"}
+
+# -- Roles that belong to one client (the API's own permissions).
+clientRoles:
+  java-api-server:
+    - {name: orders-read, description: "May read orders"}
+    - {name: orders-write, description: "May create orders"}
+
+# -- Groups and the realm roles every member receives.
+groups:
+  - {name: administrators, roles: [admin, developer, user]}
+  - {name: developers, roles: [developer, user]}
+  - {name: users, roles: [user]}
+  - {name: viewers, roles: [viewer]}
+
+# -- Clients (applications that use Keycloak).
+#    type: confidential (has a secret), public (no secret) or bearer-only-api
+#          (a resource server: it only checks tokens and never logs anyone in).
+clients:
+  - clientId: java-web-client
+    name: Java Web Client
+    type: confidential
+    flow: authorization-code          # Authorization Code with PKCE
+    secretName: java-web-client-oidc  # Kubernetes Secret, key "client-secret"
+    rootUrl: https://app.demo.local
+    redirectUris: ["https://app.demo.local/login/oauth2/code/keycloak"]
+    postLogoutRedirectUris: ["https://app.demo.local/"]
+    webOrigins: ["https://app.demo.local"]
+    audiences: [java-api-server]
+  - clientId: java-api-server
+    name: Java API Server
+    type: bearer-only-api
+  - clientId: java-service-client
+    name: Java Service Client
+    type: confidential
+    flow: client-credentials
+    secretName: java-service-client-oidc
+    audiences: [java-api-server]
+    serviceAccountRoles:
+      realm: [service-reader]
+      client:
+        java-api-server: [orders-read]
+  - clientId: java-admin
+    name: Java Administration Application
+    type: confidential
+    flow: authorization-code
+    secretName: java-admin-oidc
+    rootUrl: https://admin.demo.local
+    redirectUris: ["https://admin.demo.local/login/oauth2/code/keycloak"]
+    postLogoutRedirectUris: ["https://admin.demo.local/"]
+    webOrigins: ["https://admin.demo.local"]
+    audiences: [java-api-server]
+
+# -- Claims added to the tokens of every login client.
+claims:
+  # -- "groups": the names of the user's groups.
+  groups: true
+  # -- "roles": the realm roles as a flat list (they are also in realm_access.roles).
+  roles: true
+
+# -- Demonstration users. Their passwords come from the Secret below (one key
+#    per user name). A password is set ONLY when the user is created.
+users:
+  - {username: admin, firstName: Ada, lastName: Admin, email: admin@demo.local, groups: [administrators]}
+  - {username: developer, firstName: Dev, lastName: Developer, email: developer@demo.local, groups: [developers]}
+  - {username: user1, firstName: Uma, lastName: User, email: user1@demo.local, groups: [users]}
+  - {username: viewer, firstName: Vic, lastName: Viewer, email: viewer@demo.local, groups: [viewers]}
+usersSecret: keycloak-demo-users
+# -- Ask users to choose a new password at first login.
+temporaryPasswords: false
+
+job:
+  # -- Run as a Helm hook after every install and upgrade. With false the Job
+  #    is an ordinary object named after the release revision.
+  asHook: true
+  backoffLimit: 2
+  # -- The whole Job may take at most this many seconds.
+  activeDeadlineSeconds: 900
+  # -- Sign-in attempts while waiting for Keycloak, and seconds between them.
+  loginAttempts: 60
+  loginInterval: 5
+  # -- The Job talks plain HTTP to the Keycloak Service and must end by itself,
+  #    so by default it runs without an Istio sidecar.
+  podLabels:
+    sidecar.istio.io/inject: "false"
+  podAnnotations: {}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+  nodeSelector: {}
+  tolerations: []

@@ -1,0 +1,151 @@
+# Azure DevOps pipeline for the Kubernetes Platform Toolkit.
+# Point a pipeline at this file (Pipelines > New pipeline > Existing YAML file).
+#
+# No production access and no service connection is needed: every job works on
+# the files of the repository or on stand-ins for kubectl/helm/docker/az.
+# Tests that would need Azure credentials, destructive changes or paid cloud
+# resources are not part of this pipeline.
+trigger:
+  branches:
+    include: [main]
+pr:
+  branches:
+    include: ["*"]
+
+parameters:
+  - name: integration
+    displayName: Also run the demonstration in a Kind cluster (about 30 minutes)
+    type: boolean
+    default: false
+
+stages:
+  - stage: Validate
+    displayName: Structure, scripts, charts
+    jobs:
+      - job: linux
+        displayName: Linux
+        pool:
+          vmImage: ubuntu-latest
+        timeoutInMinutes: 45
+        steps:
+          - checkout: self
+          - script: |
+              sudo apt-get update
+              sudo apt-get install --yes bats shellcheck
+              python3 -m pip install --user pyyaml promql-parser
+              helm plugin install https://github.com/helm-unittest/helm-unittest
+            displayName: Install test tools
+          - script: |
+              python3 tools/generate.py --check
+              python3 tools/check-references.py
+              python3 tools/sync-applications.py --check
+              python3 tools/build-examples.py --check
+              python3 tools/build-docs.py --check
+              python3 tools/build-prometheus-doc.py --check
+              python3 tools/build-version-matrix.py --check
+              python3 tools/check-links.py
+            displayName: "Stage 1-2: structure and script metadata"
+          - script: ci/run-suite.sh scripts/42-testing/run-unit-tests.sh
+            displayName: "Stage 3, 4, 7, 12: unit tests (ShellCheck, PSScriptAnalyzer, Bats, PowerShell tests)"
+          - script: ci/run-suite.sh scripts/42-testing/run-helm-tests.sh
+            displayName: "Stage 8: Helm chart tests"
+          - script: ci/run-suite.sh scripts/42-testing/run-cross-platform-tests.sh
+            displayName: "Stage 5-6: help and parity of Bash and PowerShell"
+          - script: |
+              mkdir -p reports
+              scripts/42-testing/generate-test-report.sh --details --output markdown --output-file reports/test-report.md
+            displayName: "Stage 14: test report"
+            condition: always()
+          - publish: output/test-results
+            artifact: test-results-linux
+            condition: always()
+          - publish: reports
+            artifact: test-report
+            condition: always()
+
+      - job: windows
+        displayName: Windows (PowerShell and .bat)
+        pool:
+          vmImage: windows-latest
+        timeoutInMinutes: 45
+        steps:
+          - checkout: self
+          - script: scripts\42-testing\run-unit-tests.bat
+            displayName: Unit tests with PowerShell 7
+          - script: scripts\42-testing\run-unit-tests.bat
+            displayName: The same tests with Windows PowerShell 5.1
+            env:
+              TK_PSEXE: powershell.exe
+          - script: scripts\42-testing\validate-script-help.bat --category 07-pods
+            displayName: Help through the .bat entry points
+          - publish: output/test-results
+            artifact: test-results-windows
+            condition: always()
+
+  - stage: Java
+    displayName: Java applications
+    dependsOn: []
+    jobs:
+      - job: java
+        pool:
+          vmImage: ubuntu-latest
+        timeoutInMinutes: 60
+        steps:
+          - checkout: self
+          # A JDK 25 must be available on the agent. On Microsoft-hosted agents
+          # set JAVA_HOME to a pre-installed JDK 25, or use a container job with
+          # the image pinned in config/versions.yaml (shown here).
+          - script: |
+              docker run --rm --volume "$(Build.SourcesDirectory)":/work --workdir /work eclipse-temurin:25.0.5.1_2-jdk-noble \
+                bash -c 'for app in java-home java-web-client java-api-server java-service-client java-admin java-mtls-server java-mtls-client; do (cd applications/$app && sh mvnw --batch-mode --no-transfer-progress verify) || exit 1; done'
+            displayName: "Stage 9-10: compile and test with JDK 25"
+          - script: |
+              for app in java-home java-web-client java-api-server java-service-client java-admin java-mtls-server java-mtls-client; do
+                scripts/29-java-build/build-java-docker-image.sh --name "$app" --tag "ci-$(Build.BuildId)" || exit 1
+              done
+            displayName: "Stage 11: build container images (nothing is pushed)"
+          - task: PublishTestResults@2
+            condition: always()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: "applications/*/target/surefire-reports/TEST-*.xml"
+
+  - stage: Integration
+    displayName: Demonstration in a throw-away Kind cluster
+    dependsOn: Validate
+    condition: and(succeeded(), eq('${{ parameters.integration }}', 'true'))
+    jobs:
+      - job: kind
+        pool:
+          vmImage: ubuntu-latest
+        timeoutInMinutes: 90
+        steps:
+          - checkout: self
+          - script: kind create cluster --name demo-cluster --config manifests/kind/kind-cluster.yaml --wait 180s
+            displayName: "Stage 13: create an isolated cluster"
+          - script: |
+              cp config/kind.env.example config/kind.env
+              scripts/46-demos/run-complete-demo.sh --profile kind --namespace demo --with-mtls --yes
+            displayName: Run the complete demonstration
+          - script: scripts/11-networking/deploy-curl-test-pod.sh --profile kind --namespace demo
+            displayName: Create the test pod the suites call from
+          - script: ci/run-suite.sh scripts/42-testing/run-all-tests.sh --profile kind --namespace demo --with-cluster --with-mtls --category 07-pods
+            displayName: Test it
+          - publish: output/test-results
+            artifact: test-results-integration
+            condition: always()
+
+  - stage: Package
+    displayName: Package the toolkit
+    dependsOn: [Validate, Java]
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: zip
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - script: git archive --format=zip --prefix=k8s-platform-toolkit/ --output="$(Build.ArtifactStagingDirectory)/k8s-platform-toolkit.zip" HEAD
+            displayName: "Stage 15: create the archive"
+          - publish: $(Build.ArtifactStagingDirectory)/k8s-platform-toolkit.zip
+            artifact: k8s-platform-toolkit

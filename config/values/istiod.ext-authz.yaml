@@ -1,0 +1,26 @@
+# Extra istiod values for sign-in at the gateway (SSO option B).
+# Applied by configure-external-authorization:  upgrade-istiod --values THIS FILE
+#
+# It registers OAuth2 Proxy as an "external authorizer" in the mesh
+# configuration. Registering it changes nothing by itself: it is only used by
+# an AuthorizationPolicy with action CUSTOM (configure-gateway-authentication).
+#
+# Helm replaces lists as a whole, so this file repeats the tracing provider of
+# istiod.yaml. If you changed the namespaces of Jaeger or Keycloak (where
+# OAuth2 Proxy runs) or the cluster domain, change the two addresses here too.
+meshConfig:
+  extensionProviders:
+    - name: otel-tracing
+      opentelemetry:
+        service: jaeger.monitoring.svc.cluster.local
+        port: 4317
+    - name: oauth2-proxy
+      envoyExtAuthzHttp:
+        service: oauth2-proxy.identity.svc.cluster.local
+        port: 80
+        # What the proxy needs to recognise a signed-in browser.
+        includeRequestHeadersInCheck: ["authorization", "cookie"]
+        # What the application receives about the signed-in user.
+        headersToUpstreamOnAllow: ["authorization", "path", "x-auth-request-user", "x-auth-request-email", "x-auth-request-preferred-username", "x-auth-request-groups"]
+        # Lets the proxy send the browser to the sign-in page and set its cookie.
+        headersToDownstreamOnDeny: ["content-type", "set-cookie"]

@@ -1,0 +1,10 @@
+# Docker Desktop Kubernetes: images built locally are visible to the cluster
+# without loading or pushing, one replica, small resources.
+image:
+  pullPolicy: IfNotPresent
+replicaCount: 1
+resources:
+  requests: {cpu: 50m, memory: 192Mi}
+  limits: {memory: 384Mi}
+podAntiAffinity:
+  enabled: false

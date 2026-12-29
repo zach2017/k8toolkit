@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Profile')}"><title>Profile</title></head>
+<body th:attr="data-session-seconds=${ui.sessionSeconds()}">
+<a class="skip" href="#main">Skip to the content</a>
+<header th:replace="~{fragments :: topbar('profile')}"></header>
+<div th:replace="~{fragments :: sessionwarning}"></div>
+<main class="inner" id="main">
+  <h1>Your profile</h1>
+  <p class="lead">This is what Keycloak told the application about you in the ID token.</p>
+  <dl class="facts">
+    <dt>User name</dt><dd th:text="${ui.username()}">user1</dd>
+    <dt>Name</dt><dd th:text="${fullName} ?: 'not stated'">Uma User</dd>
+    <dt>E-mail</dt><dd th:text="${email} ?: 'not stated'">user1@demo.local</dd>
+    <dt>Roles</dt>
+    <dd>
+      <span class="tag" th:each="role : ${ui.roles()}" th:text="${role}">user</span>
+      <span class="muted" th:if="${#lists.isEmpty(ui.roles())}">none</span>
+    </dd>
+    <dt>Groups</dt>
+    <dd>
+      <span class="tag" th:each="group : ${groups}" th:text="${group}">users</span>
+      <span class="muted" th:if="${#lists.isEmpty(groups)}">none</span>
+    </dd>
+    <dt>Identity provider</dt><dd th:text="${issuer}">https://keycloak.demo.local/realms/demorealm</dd>
+    <dt>Your number there</dt><dd th:text="${subject}">00000000-0000-0000-0000-000000000000</dd>
+  </dl>
+  <h2>What your roles allow in this application</h2>
+  <ul>
+    <li th:if="${ui.canRead()}">Read the products.</li>
+    <li th:if="${ui.canWrite()}">Add products.</li>
+    <li th:if="${ui.canDelete()}">Delete products and open the administration application.</li>
+    <li th:unless="${ui.canRead()}">Nothing yet: you have none of the roles viewer, user, developer or admin.</li>
+  </ul>
+  <p class="muted">Roles come from your groups in Keycloak. An administrator changes them there, not here.</p>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

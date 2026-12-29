@@ -1,0 +1,14 @@
+# example: 12-single-sign-on
+# step: 03-verify
+# title: Verify
+# about: Confirms that the setup of the example "single sign-on for the browser applications" is in place. Reads only.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+check-oidc-discovery
+check-oidc-redirect {NS}
+test-public-home {NS}
+test-protected-page {NS}

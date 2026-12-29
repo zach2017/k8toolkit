@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kubernetes Security Demo</title>
+  <link rel="icon" th:href="@{/favicon.svg}" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" th:href="@{/css/toolkit.css}" href="/css/toolkit.css">
+  <script th:src="@{/js/toolkit.js}" src="/js/toolkit.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="topbar">
+  <div class="inner">
+    <a class="brand" th:href="@{/}" href="/">Kubernetes Security Demo</a>
+    <ul class="nav">
+      <li><a th:href="@{/}" href="/" aria-current="page">Home</a></li>
+      <li><a th:href="${links.webClientUrl()}" href="https://app.demo.local">Web application</a></li>
+      <li><a th:href="${links.adminUrl}" href="https://admin.demo.local">Administration</a></li>
+    </ul>
+    <div class="who">
+      <span th:if="${gatewayUser != null}">Signed in as <strong th:text="${gatewayUser}">user1</strong></span>
+      <a class="btn" th:if="${gatewayUser == null}" th:href="${links.webClientUrl() + '/profile'}" href="https://app.demo.local/profile">Sign in</a>
+      <button type="button" class="btn linklike small" id="theme-toggle">Dark mode</button>
+    </div>
+  </div>
+</header>
+
+<main class="inner" id="main">
+  <h1>Welcome</h1>
+  <p class="lead">This page is public: anybody may read it. The applications below ask you to sign in.
+    You sign in once at Keycloak and are then known in every application. That is single sign-on.</p>
+
+  <p><a class="btn" th:href="${links.webClientUrl() + '/profile'}" href="https://app.demo.local/profile">Sign in</a>
+     <a class="btn secondary" th:href="${links.accountUrl()}" href="https://keycloak.demo.local/realms/demorealm/account">Your Keycloak account</a></p>
+
+  <h2>The applications</h2>
+  <div class="grid">
+    <section class="card">
+      <h3>Web application</h3>
+      <p>Signs you in with Keycloak, shows your profile, your roles and groups, and reads the grocery list from the API.</p>
+      <a class="btn secondary small" th:href="${links.webClientUrl()}" href="https://app.demo.local">Open java-web-client</a>
+    </section>
+    <section class="card">
+      <h3>Grocery store API</h3>
+      <p>Products, prices and stock. It has no pages and no login form: it only accepts requests that carry a valid access token.</p>
+      <a class="btn secondary small" th:href="${links.apiUrl + '/api/hello'}" href="https://api.demo.local/api/hello">Try the public greeting</a>
+    </section>
+    <section class="card">
+      <h3>Administration</h3>
+      <p>Only for users with the role <span class="tag">admin</span>. Everybody else sees an "access denied" page.</p>
+      <a class="btn secondary small" th:href="${links.adminUrl}" href="https://admin.demo.local">Open java-admin</a>
+    </section>
+    <section class="card">
+      <h3>Services without a person</h3>
+      <p>java-service-client signs in as a program (client credentials). java-mtls-client and java-mtls-server
+        show each other certificates. They have no web pages; the toolkit scripts test them.</p>
+    </section>
+  </div>
+
+  <h2>Who may do what</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>User</th><th>Group</th><th>Roles</th><th>May</th></tr></thead>
+      <tbody>
+        <tr><td>admin</td><td>administrators</td><td>admin, developer, user</td><td>everything, including deleting products and the administration pages</td></tr>
+        <tr><td>developer</td><td>developers</td><td>developer, user</td><td>read products and stock, add and change products</td></tr>
+        <tr><td>user1</td><td>users</td><td>user</td><td>read products and stock</td></tr>
+        <tr><td>viewer</td><td>viewers</td><td>viewer</td><td>read products only</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">The passwords of these demonstration users are in the Kubernetes Secret
+    <code>keycloak-demo-users</code>. They are never shown on a web page.</p>
+</main>
+
+<footer class="inner">
+  Kubernetes Platform Toolkit demonstration. All styles and scripts are packaged with the application; nothing is loaded from the internet.
+</footer>
+</body>
+</html>

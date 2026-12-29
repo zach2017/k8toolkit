@@ -1,0 +1,79 @@
+# tests
+
+Tests of the toolkit itself. Start them through the suites in
+`scripts/42-testing` - they record every result in `output/test-results/`.
+
+| Folder | What | Needs | Start |
+|---|---|---|---|
+| `bats/` | Behaviour of the Bash scripts: help, arguments, exit codes, dry run, confirmations, paths with spaces | bats | `run-unit-tests` or `bats tests/bats` |
+| `pester/` | The same cases for the PowerShell scripts, and the `.bat` entry points on Windows | PowerShell; Pester 5 is used when installed, a small built-in runner otherwise | `run-unit-tests` or `pwsh tests/pester/run.ps1 pester` |
+| `mocks/bin/`, `mocks/win/` | Stand-ins for `kubectl`, `helm`, `docker` and `az` that record what a script asked for | nothing | used by the two folders above |
+| `mocks/*.py`, `mocks/*.sh` | Stand-ins for a pod, Keycloak's sign-in pages, Keycloak's admin tool, PostgreSQL and Prometheus | python3 | used by the developers of the toolkit, see below |
+| `parity/` | Bash and PowerShell must print the same help (`help-parity.sh`) and the same results (`smoke.sh`, `compare.sh`) | bash and pwsh | `run-cross-platform-tests`, `validate-script-parity` |
+| `integration/` | A Kubernetes control plane without nodes for quick tests against a real API server | kube-apiserver, etcd | see the comments in `control-plane.sh` |
+| `e2e/` | Browser tests of the complete demonstration | Node.js, Playwright, a running demonstration | see `e2e/README.md` |
+| `results/` | Results recorded before delivery | - | read `TEST-RESULTS.md` in the project root |
+
+## The stand-in tools
+
+Put `tests/mocks/bin` (Windows: `tests\mocks\win`) first in `PATH` and the
+scripts talk to the stand-ins instead of a real cluster, registry or cloud:
+
+```bash
+export TK_MOCK_LOG=/tmp/calls.log
+PATH="$PWD/tests/mocks/bin:$PATH" ./scripts/04-namespaces/delete-namespace.sh --namespace demo
+cat /tmp/calls.log      # what the script would have run - here: no delete, because --yes was missing
+```
+
+`TK_MOCK_MODE` makes the stand-ins answer like a broken world: `refused`,
+`forbidden`, `notfound`, `timeout`, `unauthorized`. That is how the tests prove
+that an unreachable cluster gives exit code 4 and a missing permission exit
+code 5 - without a cluster.
+
+## Comparing the two shells against a test cluster
+
+`parity/smoke.sh CATEGORY` runs the first example of every script of a category
+in Bash and in PowerShell and compares exit codes and output. Scripts that
+change something are only run when their example has `--dry-run`. It needs a
+**test** cluster in `KUBECONFIG`:
+
+```bash
+tests/parity/smoke.sh 07-pods
+tests/parity/compare.sh get-pods --namespace demo --output json
+```
+
+What `smoke.sh` does to keep the result honest:
+
+- It closes the door to outside hosts: every proxy variable points to a local
+  port where nobody listens, so a script that tries to reach the internet fails
+  at once. Scripts that need a chart repository or Maven Central are not started.
+- "Both shells agree" is not "correct". The output of every run is searched for
+  messages that show a mistake in the script itself, such as `unknown flag` or
+  a template error. Such a run is recorded as `TOOLERR` or `TPLERR`.
+- A run that stops at its first check (exit code 2: the example's file is not
+  there; exit code 3: a tool is not installed) is not counted as tested.
+
+After a run:
+
+```bash
+python3 tools/build-script-status.py     # one status per script -> tests/results/script-status.tsv
+python3 tools/generate.py                # copies the status into the script catalog
+python3 tools/build-test-results.py      # writes TEST-RESULTS.md from tests/results/
+```
+
+To start the simulated cluster that these tools expect:
+
+```bash
+tests/integration/control-plane.sh start --dir /tmp/cp      # API server, etcd, controller manager, scheduler
+export KUBECONFIG=/tmp/cp/admin.kubeconfig TK_CP_DIR=/tmp/cp
+tests/integration/fake-kubelet.sh --nodes 2 &               # marks pods as running; no container ever runs
+tests/integration/fixtures.sh apply                         # sample workloads, healthy and broken
+export TK_TEST_PEXEC="$PWD/tests/mocks/pexec.sh"            # answers commands that scripts send into pods
+```
+
+## Rules for new tests
+
+- A test never needs a production cluster, cloud credentials or paid resources.
+- A test that cannot run reports NOT RUN, never PASS.
+- Test both sides: what must work, and what must be refused.
+- Never write a real password, token or private key into a test.

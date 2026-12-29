@@ -1,0 +1,21 @@
+Keycloak {{ .Values.image.tag }} was deployed to namespace {{ .Release.Namespace }}.
+
+Public address (browsers and the "iss" claim of tokens):
+  {{ .Values.hostname.url }}
+Address for pods inside the cluster (token, JWKS and user-info calls):
+  http://{{ include "keycloak.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.httpPort }}
+
+The first start takes a few minutes: Keycloak prepares itself and creates its
+database tables. Follow it with:
+  scripts/24-keycloak/get-keycloak-status.sh
+  scripts/08-logs/get-keycloak-logs.sh --since 10m
+
+The administrator name and password are in the Secret "{{ .Values.admin.existingSecret }}".
+They are never printed. Open the administration console through a port-forward:
+  scripts/24-keycloak/port-forward-keycloak.sh
+{{- if not .Values.hostname.adminUrl }}
+(The console is not offered on the public host name.)
+{{- end }}
+
+Next: configure the demonstration realm with
+  scripts/25-keycloak-realms/install-keycloak-realm.sh

@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Kubectl Command Reference - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="kubectl-command-reference">Kubectl Command Reference</h1>
+<blockquote>
+<p>Which <code>kubectl</code> commands the scripts run for you, and what
+each of them means.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p><code>kubectl</code> is the command-line program for Kubernetes.
+Every script in this toolkit that talks to a cluster does it through
+<code>kubectl</code>. This guide lists those commands, so you can learn
+them or run them yourself.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>A script should never be a black box. If you know which
+<code>kubectl</code> command it runs, you can check it, explain it to a
+colleague, and do the same thing by hand when you have to.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Every script shows its commands in <code>--help</code> under WHAT IT
+RUNS, and prints the exact command lines with <code>--debug</code>.
+Reading scripts ask for exactly the fields they display, so their output
+is stable.</p>
+<p>Changing scripts send manifests with <code>kubectl apply</code> and
+mark them with a field manager name, so that you can see later what the
+toolkit wrote.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A cluster is like the whole school: many buildings and classrooms run
+as one place.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Kubernetes architecture</strong></p>
+<figure><img src="img/kubernetes-architecture.png" alt="Diagram: Kubernetes architecture"><figcaption>Kubernetes architecture</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> within one minor version of your cluster.</li>
+<li>A kubeconfig with at least read permissions.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Install <code>kubectl</code> from the official page (see the tool
+guide).</li>
+<li>Check it: <code>check-kubectl</code>.</li>
+<li>Check who you are and what you may do:
+<code>check-current-user</code> and
+<code>get-effective-permissions</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check that kubectl is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-kubectl.sh</code></td>
+<td><code>scripts\00-prerequisites\check-kubectl.bat</code></td>
+</tr>
+<tr class="even">
+<td>Print the context that toolkit scripts will use right now</td>
+<td><code>./scripts/03-contexts/get-current-context.sh</code></td>
+<td><code>scripts\03-contexts\get-current-context.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List every context in the kubeconfig and mark the current one</td>
+<td><code>./scripts/03-contexts/list-contexts.sh</code></td>
+<td><code>scripts\03-contexts\list-contexts.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show who the cluster thinks you are and what you may do</td>
+<td><code>./scripts/15-rbac/check-current-user.sh --namespace demo</code></td>
+<td><code>scripts\15-rbac\check-current-user.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List everything you (or an impersonated user or service account) may
+do in a namespace</td>
+<td><code>./scripts/15-rbac/get-effective-permissions.sh --namespace demo</code></td>
+<td><code>scripts\15-rbac\get-effective-permissions.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>List every resource type the cluster serves (built-in and
+custom)</td>
+<td><code>./scripts/02-cluster/get-cluster-api-resources.sh</code></td>
+<td><code>scripts\02-cluster\get-cluster-api-resources.bat</code></td>
+</tr>
+<tr class="odd">
+<td>List pods with readiness, status, restarts, node and age</td>
+<td><code>./scripts/07-pods/get-pods.sh --namespace demo</code></td>
+<td><code>scripts\07-pods\get-pods.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Print the full kubectl description of one pod, including recent
+events</td>
+<td><code>./scripts/07-pods/describe-pod.sh --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></td>
+<td><code>scripts\07-pods\describe-pod.bat --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></td>
+</tr>
+<tr class="odd">
+<td>Print the live YAML of one pod</td>
+<td><code>./scripts/07-pods/get-pod-yaml.sh --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></td>
+<td><code>scripts\07-pods\get-pod-yaml.bat --namespace demo --pod grocery-api-7d9f8b6c5-x2x4q</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="every-kubectl-command-the-toolkit-runs">Every kubectl command
+the toolkit runs</h3>
+<p>This list is made from the scripts themselves.
+<code>&lt;name&gt;</code> stands for a value you give,
+<code>[...]</code> for an optional part.</p>
+<h3 id="kubectl-annotate"><code>kubectl annotate</code></h3>
+<p>Adds, changes or removes an annotation.</p>
+<p>Used by 3 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl annotate configmap grafana-dashboard-&lt;name&gt; grafana_folder=&lt;folder&gt; --overwrite (adds --dry-run=server with --dry-run)</code>
+- for example in <code>import-grafana-dashboard</code></li>
+<li><code>kubectl annotate scaledobjects.keda.sh &lt;name&gt; autoscaling.keda.sh/paused- autoscaling.keda.sh/paused-replicas- (adds --dry-run=server with --dry-run)</code>
+- for example in <code>resume-scaled-object</code></li>
+<li><code>kubectl annotate scaledobjects.keda.sh &lt;name&gt; autoscaling.keda.sh/paused-replicas=&lt;replicas&gt; autoscaling.keda.sh/paused- --overwrite (adds --dry-run=server with --dry-run)</code>
+- for example in <code>pause-scaled-object</code></li>
+<li><code>kubectl annotate scaledobjects.keda.sh &lt;name&gt; autoscaling.keda.sh/paused=true autoscaling.keda.sh/paused-replicas- --overwrite (adds --dry-run=server with --dry-run)</code>
+- for example in <code>pause-scaled-object</code></li>
+</ul>
+<h3 id="kubectl-api-resources"><code>kubectl api-resources</code></h3>
+<p>Lists the kinds of objects the cluster knows.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl api-resources [--api-group=&lt;api-group&gt;] [--namespaced=true] --sort-by=name</code>
+- for example in <code>get-cluster-api-resources</code></li>
+</ul>
+<h3 id="kubectl-api-versions"><code>kubectl api-versions</code></h3>
+<p>Lists the API versions the cluster serves.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl api-versions</code> - for example in
+<code>get-cluster-api-versions</code></li>
+</ul>
+<h3 id="kubectl-apply"><code>kubectl apply</code></h3>
+<p>Creates an object or updates it to match a manifest. Running it twice
+is safe. With <code>--dry-run=server</code> the API server only checks
+the manifest.</p>
+<p>Used by 75 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl apply -f &lt;generated manifest: AuthorizationPolicy&gt;</code>
+- for example in <code>allow-http-method</code> and 9 more</li>
+<li><code>kubectl apply -f &lt;generated manifest: VirtualService&gt;</code>
+- for example in <code>configure-gateway-authentication</code> and 8
+more</li>
+<li><code>kubectl apply -f &lt;generated manifest: DestinationRule&gt;</code>
+- for example in <code>configure-circuit-breaker</code> and 6 more</li>
+<li><code>kubectl apply -f &lt;generated manifest: Pod&gt;</code> - for
+example in <code>deploy-curl-test-pod</code> and 5 more</li>
+<li><code>kubectl apply -f &lt;generated manifest: PeerAuthentication&gt;</code>
+- for example in <code>allow-keycloak-jwks</code> and 4 more</li>
+</ul>
+<h3 id="kubectl-auth-can-i"><code>kubectl auth can-i</code></h3>
+<p>Asks the API server what an account may do (<code>can-i</code>,
+<code>whoami</code>).</p>
+<p>Used by 10 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl auth can-i list pods</code> - for example in
+<code>check-aks-connectivity</code> and 3 more</li>
+<li><code>kubectl auth can-i create customresourcedefinitions.apiextensions.k8s.io</code>
+- for example in <code>check-istio-prerequisites</code> and 2 more</li>
+<li><code>kubectl auth can-i create deployments.apps</code> - for
+example in <code>check-current-user</code> and 1 more</li>
+<li><code>kubectl auth can-i create mutatingwebhookconfigurations.admissionregistration.k8s.io</code>
+- for example in <code>check-istio-prerequisites</code> and 1 more</li>
+<li><code>kubectl auth can-i list namespaces</code> - for example in
+<code>check-cluster-access</code> and 1 more</li>
+</ul>
+<h3 id="kubectl-auth-whoami"><code>kubectl auth whoami</code></h3>
+<p>Asks the API server what an account may do (<code>can-i</code>,
+<code>whoami</code>).</p>
+<p>Used by 5 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl auth whoami -o jsonpath={.status.userInfo.username}</code>
+- for example in <code>check-cluster-access</code> and 3 more</li>
+<li><code>kubectl auth whoami -o go-template=&lt;fields&gt;</code> - for
+example in <code>check-current-user</code></li>
+<li><code>kubectl auth whoami -o jsonpath={.status.userInfo.groups}</code>
+- for example in <code>check-cluster-permissions</code></li>
+</ul>
+<h3 id="kubectl-cluster-info"><code>kubectl cluster-info</code></h3>
+<p>Prints the addresses of the control plane.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl cluster-info</code> - for example in
+<code>get-cluster-info</code></li>
+</ul>
+<h3
+id="kubectl-config-get-contexts"><code>kubectl config get-contexts</code></h3>
+<p>Reads or changes the kubeconfig file on this computer. Only the
+context scripts change it.</p>
+<p>Used by 2 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl config get-contexts -o name</code> - for example in
+<code>check-kubeconfig</code></li>
+<li><code>kubectl config get-contexts &lt;name&gt; -o name</code> - for
+example in <code>switch-context</code></li>
+</ul>
+<h3
+id="kubectl-config-set-context"><code>kubectl config set-context</code></h3>
+<p>Reads or changes the kubeconfig file on this computer. Only the
+context scripts change it.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl config set-context &lt;ctx&gt; --namespace=&lt;namespace&gt; [--kubeconfig=&lt;kubeconfig&gt;]</code>
+- for example in <code>switch-namespace</code></li>
+</ul>
+<h3
+id="kubectl-config-use-context"><code>kubectl config use-context</code></h3>
+<p>Reads or changes the kubeconfig file on this computer. Only the
+context scripts change it.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl config use-context &lt;name&gt; [--kubeconfig=&lt;kubeconfig&gt;]</code>
+- for example in <code>switch-context</code></li>
+</ul>
+<h3 id="kubectl-config-view"><code>kubectl config view</code></h3>
+<p>Reads or changes the kubeconfig file on this computer. Only the
+context scripts change it.</p>
+<p>Used by 5 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl config view -o go-template=&lt;fields&gt;</code> - for
+example in <code>list-clusters</code> and 1 more</li>
+<li><code>kubectl config view --context=&lt;name&gt; --minify</code> -
+for example in <code>describe-context</code></li>
+<li><code>kubectl config view --minify -o go-template=&lt;fields&gt;</code>
+- for example in <code>get-current-context</code></li>
+<li><code>kubectl config view -o name</code> - for example in
+<code>check-kubeconfig</code></li>
+</ul>
+<h3 id="kubectl-cordon"><code>kubectl cordon</code></h3>
+<p>Marks a node so that no new pods are placed on it.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl cordon &lt;node&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>cordon-node</code></li>
+</ul>
+<h3 id="kubectl-cp"><code>kubectl cp</code></h3>
+<p>Copies a file to or from a container.</p>
+<p>Used by 2 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl cp &lt;local-path&gt; &lt;ns&gt;/&lt;pod&gt;:&lt;remote-path&gt; [--container=&lt;container&gt;]</code>
+- for example in <code>copy-file-to-pod</code></li>
+<li><code>kubectl cp &lt;ns&gt;/&lt;pod&gt;:&lt;remote-path&gt; &lt;local-path&gt; [--container=&lt;container&gt;]</code>
+- for example in <code>copy-file-from-pod</code></li>
+</ul>
+<h3
+id="kubectl-create-clusterrole"><code>kubectl create clusterrole</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create clusterrole &lt;name&gt; [--verb=&lt;_&gt;] [--resource=&lt;_&gt;] [--resource-name=&lt;_&gt;] [--non-resource-url=&lt;_&gt;] --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-cluster-role</code></li>
+</ul>
+<h3
+id="kubectl-create-clusterrolebinding"><code>kubectl create clusterrolebinding</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create clusterrolebinding &lt;name&gt; --clusterrole=&lt;cluster-role&gt; [--user=&lt;_&gt;] [--group=&lt;_&gt;] [--serviceaccount=&lt;_&gt;] --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-cluster-role-binding</code></li>
+</ul>
+<h3
+id="kubectl-create-configmap"><code>kubectl create configmap</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 3 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create configmap &lt;name&gt; [--from-file=&lt;_&gt;] [--from-env-file=&lt;env-file&gt;] --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-configmap-from-file</code></li>
+<li><code>kubectl create configmap &lt;name&gt; [--from-literal=&lt;_&gt;] --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-configmap</code></li>
+<li><code>kubectl create configmap grafana-dashboard-&lt;name&gt; --from-file=&lt;name&gt;.json=&lt;file&gt; --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>import-grafana-dashboard</code></li>
+</ul>
+<h3 id="kubectl-create-job"><code>kubectl create job</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create job &lt;job-name&gt; --from=cronjob/&lt;name&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>run-cronjob</code></li>
+</ul>
+<h3
+id="kubectl-create-namespace"><code>kubectl create namespace</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 23 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create namespace &lt;namespace&gt; --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>install-argocd</code> and 9 more</li>
+<li><code>kubectl create namespace &lt;monitoring_namespace&gt; --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>install-grafana</code> and 3 more</li>
+<li><code>kubectl create namespace &lt;ns&gt; --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-grafana-admin-secret</code> and 2
+more</li>
+<li><code>kubectl create namespace &lt;cert_manager_namespace&gt; --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>install-cert-manager</code></li>
+<li><code>kubectl create namespace &lt;istio_gateway_namespace&gt; --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>install-istio-gateway</code></li>
+</ul>
+<h3 id="kubectl-create-role"><code>kubectl create role</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create role &lt;name&gt; [--verb=&lt;_&gt;] [--resource=&lt;_&gt;] [--resource-name=&lt;_&gt;] --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-role</code></li>
+</ul>
+<h3
+id="kubectl-create-rolebinding"><code>kubectl create rolebinding</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create rolebinding &lt;name&gt; [--role=&lt;role&gt;] [--clusterrole=&lt;cluster-role&gt;] [--user=&lt;_&gt;] [--group=&lt;_&gt;] [--serviceaccount=&lt;_&gt;] --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-role-binding</code></li>
+</ul>
+<h3 id="kubectl-create-secret"><code>kubectl create secret</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 14 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create secret generic &lt;name&gt; --type=kubernetes.io/tls --from-file=tls.crt=&lt;cert-file&gt; --from-file=tls.key=&lt;key-file&gt; [--from-file=ca.crt=&lt;ca-file&gt;] --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-gateway-tls-secret</code> and 1 more</li>
+<li><code>kubectl create secret generic &lt;name&gt; --from-env-file=&lt;tmp&gt;/secret.env --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-secret-from-env</code></li>
+<li><code>kubectl create secret generic &lt;name&gt; --from-literal=admin-user=&lt;username&gt; --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-grafana-admin-secret</code></li>
+<li><code>kubectl create secret generic &lt;name&gt; --from-literal=client-id=&lt;client&gt; --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-keycloak-client-secret</code></li>
+<li><code>kubectl create secret generic &lt;name&gt; --from-literal=purpose=demonstration-user-passwords --dry-run=client -o yaml \| kubectl apply -f -</code>
+- for example in <code>create-keycloak-demo-users-secret</code></li>
+</ul>
+<h3 id="kubectl-create-token"><code>kubectl create token</code></h3>
+<p>Creates an object. The toolkit mostly uses it with
+<code>--dry-run=client -o yaml</code> to build a manifest that is then
+sent with <code>apply</code>.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl create token &lt;service-account&gt; --duration=&lt;secs&gt;s</code>
+- for example in <code>get-kiali-login-token</code></li>
+</ul>
+<h3 id="kubectl-delete"><code>kubectl delete</code></h3>
+<p>Deletes objects. Every script that uses it asks for
+<code>--yes</code> and refuses protected namespaces.</p>
+<p>Used by 27 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl delete pods --selector=tk.toolkit/test-pod=true --wait=false (adds --dry-run=server with --dry-run)</code>
+- for example in <code>cleanup-test-pods</code> and 1 more</li>
+<li><code>kubectl delete &lt;_&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>uninstall-istio-base</code></li>
+<li><code>kubectl delete authorizationpolicies.security.istio.io &lt;name&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>delete-authorization-policy</code></li>
+<li><code>kubectl delete configmap &lt;configmap&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>delete-configmap</code></li>
+<li><code>kubectl delete deployment &lt;name&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>delete-deployment</code></li>
+</ul>
+<h3 id="kubectl-describe"><code>kubectl describe</code></h3>
+<p>Prints the long, human-readable description of one object, including
+its recent events.</p>
+<p>Used by 11 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl describe certificates.cert-manager.io &lt;name&gt;</code>
+- for example in <code>describe-certificate</code></li>
+<li><code>kubectl describe configmap &lt;configmap&gt;</code> - for
+example in <code>describe-configmap</code></li>
+<li><code>kubectl describe deployment &lt;name&gt;</code> - for example
+in <code>describe-deployment</code></li>
+<li><code>kubectl describe horizontalpodautoscaler &lt;name&gt;</code> -
+for example in <code>describe-hpa</code></li>
+<li><code>kubectl describe ingress &lt;name&gt;</code> - for example in
+<code>describe-ingress</code></li>
+</ul>
+<h3 id="kubectl-drain"><code>kubectl drain</code></h3>
+<p>Moves the pods off a node, respecting PodDisruptionBudgets.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl drain &lt;node&gt; [--ignore-daemonsets] [--delete-emptydir-data] [--force] [--grace-period=&lt;grace-period&gt;] --timeout=&lt;timeout&gt;s (adds --dry-run=server with --dry-run)</code>
+- for example in <code>drain-node</code></li>
+</ul>
+<h3 id="kubectl-exec"><code>kubectl exec</code></h3>
+<p>Runs a command inside a container. The test scripts use it to call
+services from inside the cluster.</p>
+<p>Used by 11 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl exec &lt;from-pod&gt; -- sh -c getent hosts $0 \|\| nslookup $0 &lt;host&gt;</code>
+- for example in <code>check-dns-resolution</code> and 1 more</li>
+<li><code>kubectl exec &lt;from-pod&gt; -- cat /etc/resolv.conf</code> -
+for example in <code>check-dns-resolution</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- curl --silent --max-time 60 &lt;base&gt;/call/all</code>
+- for example in <code>test-java-mtls</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- curl --silent --max-time &lt;max-time&gt; &lt;base&gt;</code>
+- for example in <code>check-java-health</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- curl -sS -o /dev/null -m &lt;max-time&gt; -X &lt;method&gt; [--insecure] [--resolve] [&lt;resolve&gt;] -w %{http_code} &lt;url&gt;</code>
+- for example in <code>check-http-endpoint</code></li>
+</ul>
+<h3 id="kubectl-get"><code>kubectl get</code></h3>
+<p>Reads objects and prints them. It never changes anything. The toolkit
+asks for exactly the fields it shows (<code>-o go-template</code>), so
+the output is the same on every platform.</p>
+<p>Used by 502 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl get pods -o go-template=&lt;fields&gt;</code> - for
+example in <code>check-istio-injection</code> and 36 more</li>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code>
+- for example in <code>check-dns-resolution</code> and 25 more</li>
+<li><code>kubectl get services --namespace=&lt;namespace&gt; -o go-template=&lt;fields&gt;</code>
+- for example in <code>get-argocd-status</code> and 19 more</li>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code>
+- for example in <code>get-crashloop-pods</code> and 14 more</li>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code>
+- for example in <code>check-istio-injection</code> and 13 more</li>
+</ul>
+<h3 id="kubectl-label"><code>kubectl label</code></h3>
+<p>Adds, changes or removes a label.</p>
+<p>Used by 11 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl label --dry-run=server --overwrite namespace &lt;ns&gt; pod-security.kubernetes.io/enforce=&lt;level&gt;</code>
+- for example in <code>check-pod-security-standards</code></li>
+<li><code>kubectl label configmap grafana-dashboard-&lt;name&gt; grafana_dashboard=1 app.kubernetes.io/managed-by=k8s-platform-toolkit --overwrite (adds --dry-run=server with --dry-run)</code>
+- for example in <code>import-grafana-dashboard</code></li>
+<li><code>kubectl label namespace &lt;istio_gateway_namespace&gt; istio-injection=enabled --overwrite (adds --dry-run=server with --dry-run)</code>
+- for example in <code>install-istio-gateway</code></li>
+<li><code>kubectl label namespace &lt;istio_gateway_namespace&gt; istio.io/rev=&lt;revision&gt; istio-injection- --overwrite (adds --dry-run=server with --dry-run)</code>
+- for example in <code>install-istio-gateway</code></li>
+<li><code>kubectl label namespace &lt;namespace&gt; &lt;key&gt;- (adds --dry-run=server with --dry-run)</code>
+- for example in <code>remove-namespace-label</code></li>
+</ul>
+<h3 id="kubectl-logs"><code>kubectl logs</code></h3>
+<p>Prints what a container wrote to its output.</p>
+<p>Used by 47 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl logs --selector=&lt;labels&gt; [--since --tail --previous --timestamps -c &lt;container&gt;]</code>
+- for example in <code>export-logs</code> and 32 more</li>
+<li><code>kubectl logs &lt;pod&gt; [--since --tail --previous --timestamps -c &lt;container&gt;]</code>
+- for example in <code>export-logs</code> and 8 more</li>
+<li><code>kubectl logs &lt;each pod&gt; [--since --tail --previous --timestamps -c &lt;container&gt;]</code>
+- for example in <code>export-logs</code> and 4 more</li>
+<li><code>kubectl logs --namespace=&lt;istio_gateway_namespace&gt; --selector=&lt;istio_gateway_selector&gt; --since=&lt;since&gt; --tail=2000</code>
+- for example in <code>get-istio-errors</code></li>
+<li><code>kubectl logs --namespace=&lt;istio_namespace&gt; --selector=app=istiod --since=&lt;since&gt; --tail=2000 --prefix</code>
+- for example in <code>get-istio-errors</code></li>
+</ul>
+<h3 id="kubectl-patch"><code>kubectl patch</code></h3>
+<p>Changes a few fields of an object.</p>
+<p>Used by 25 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl patch destinationrules.networking.istio.io &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/patch.json (adds --dry-run=server with --dry-run)</code>
+- for example in <code>configure-circuit-breaker</code> and 2 more</li>
+<li><code>kubectl patch certificates.cert-manager.io &lt;name&gt; --subresource=status --type=json --patch-file=&lt;tmp&gt;/renew.json (adds --dry-run=server with --dry-run)</code>
+- for example in <code>renew-certificate</code> and 1 more</li>
+<li><code>kubectl patch certificates.cert-manager.io &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/rotation.json (adds --dry-run=server with --dry-run)</code>
+- for example in <code>renew-certificate</code> and 1 more</li>
+<li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/admin-password.json (adds --dry-run=server with --dry-run)</code>
+- for example in <code>create-grafana-admin-secret</code> and 1
+more</li>
+<li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/client-secret.json (adds --dry-run=server with --dry-run)</code>
+- for example in <code>create-keycloak-client-secret</code> and 1
+more</li>
+</ul>
+<h3 id="kubectl-port-forward"><code>kubectl port-forward</code></h3>
+<p>Opens a local port that leads to a pod or Service. It ends when you
+press Ctrl+C.</p>
+<p>Used by 9 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl port-forward --namespace=&lt;istio_gateway_namespace&gt; --address=&lt;address&gt; service/&lt;svc&gt; &lt;http-port&gt;:80 &lt;https-port&gt;:443</code>
+- for example in <code>port-forward-ingress-gateway</code></li>
+<li><code>kubectl port-forward --namespace=&lt;ns&gt; --address=&lt;address&gt; &lt;dep&gt; &lt;local-port&gt;:16686</code>
+- for example in <code>port-forward-jaeger</code></li>
+<li><code>kubectl port-forward --namespace=&lt;ns&gt; --address=&lt;address&gt; &lt;svc&gt; &lt;local-port&gt;:20001</code>
+- for example in <code>port-forward-kiali</code></li>
+<li><code>kubectl port-forward --namespace=&lt;ns&gt; --address=&lt;address&gt; &lt;svc&gt; &lt;local-port&gt;:&lt;port&gt;</code>
+- for example in <code>port-forward-grafana</code></li>
+<li><code>kubectl port-forward --namespace=&lt;ns&gt; --address=&lt;address&gt; service/keycloak &lt;local-port&gt;:8080</code>
+- for example in <code>port-forward-keycloak</code></li>
+</ul>
+<h3
+id="kubectl-rollout-history"><code>kubectl rollout history</code></h3>
+<p>Controls a rolling update: status, history, restart, undo, pause,
+resume.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl rollout history deployment/&lt;name&gt; [--revision=&lt;revision&gt;]</code>
+- for example in <code>get-deployment-history</code></li>
+</ul>
+<h3 id="kubectl-rollout-pause"><code>kubectl rollout pause</code></h3>
+<p>Controls a rolling update: status, history, restart, undo, pause,
+resume.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl rollout pause deployment/&lt;name&gt;</code> - for
+example in <code>pause-deployment</code></li>
+</ul>
+<h3
+id="kubectl-rollout-restart"><code>kubectl rollout restart</code></h3>
+<p>Controls a rolling update: status, history, restart, undo, pause,
+resume.</p>
+<p>Used by 6 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl rollout restart deployment/&lt;name&gt;</code> - for
+example in <code>restart-deployment</code> and 1 more</li>
+<li><code>kubectl rollout restart daemonset/&lt;name&gt;</code> - for
+example in <code>restart-daemonset</code></li>
+<li><code>kubectl rollout restart deployment</code> - for example in
+<code>restart-injected-deployment</code></li>
+<li><code>kubectl rollout restart deployment/&lt;deployment&gt;</code> -
+for example in <code>restart-injected-deployment</code></li>
+<li><code>kubectl rollout restart statefulset/&lt;name&gt;</code> - for
+example in <code>restart-statefulset</code></li>
+</ul>
+<h3 id="kubectl-rollout-resume"><code>kubectl rollout resume</code></h3>
+<p>Controls a rolling update: status, history, restart, undo, pause,
+resume.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl rollout resume deployment/&lt;name&gt;</code> - for
+example in <code>resume-deployment</code></li>
+</ul>
+<h3 id="kubectl-rollout-status"><code>kubectl rollout status</code></h3>
+<p>Controls a rolling update: status, history, restart, undo, pause,
+resume.</p>
+<p>Used by 13 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl rollout status deployment/&lt;name&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>create-deployment</code> and 7 more</li>
+<li><code>kubectl rollout status daemonset/&lt;name&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>restart-daemonset</code></li>
+<li><code>kubectl rollout status deployment/&lt;deployment&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>restart-injected-deployment</code></li>
+<li><code>kubectl rollout status deployment/rabbitmq --timeout=&lt;timeout&gt;s</code>
+- for example in <code>install-rabbitmq</code></li>
+<li><code>kubectl rollout status statefulset/&lt;name&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>restart-statefulset</code></li>
+</ul>
+<h3 id="kubectl-rollout-undo"><code>kubectl rollout undo</code></h3>
+<p>Controls a rolling update: status, history, restart, undo, pause,
+resume.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl rollout undo deployment/&lt;name&gt; [--to-revision=&lt;to-revision&gt;] (adds --dry-run=server with --dry-run)</code>
+- for example in <code>rollback-deployment</code></li>
+</ul>
+<h3 id="kubectl-scale"><code>kubectl scale</code></h3>
+<p>Sets the number of replicas.</p>
+<p>Used by 2 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl scale deployment/&lt;name&gt; --replicas=&lt;replicas&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>scale-deployment</code></li>
+<li><code>kubectl scale statefulset/&lt;sts&gt; --replicas=&lt;replicas&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>scale-keycloak</code></li>
+</ul>
+<h3 id="kubectl-set"><code>kubectl set</code></h3>
+<p>Changes one field of a workload, for example the image.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl set image deployment/&lt;name&gt; *=&lt;image&gt;:&lt;tag&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>update-deployment-image</code></li>
+<li><code>kubectl set image deployment/&lt;name&gt; &lt;container&gt;=&lt;image&gt;:&lt;tag&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>update-deployment-image</code></li>
+</ul>
+<h3 id="kubectl-taint"><code>kubectl taint</code></h3>
+<p>Adds or removes a taint on a node.</p>
+<p>Used by 2 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl taint node &lt;node&gt; &lt;key&gt;- (adds --dry-run=server with --dry-run)</code>
+- for example in <code>remove-node-taint</code></li>
+<li><code>kubectl taint node &lt;node&gt; &lt;key&gt;:&lt;effect&gt; --overwrite (adds --dry-run=server with --dry-run)</code>
+- for example in <code>taint-node</code></li>
+<li><code>kubectl taint node &lt;node&gt; &lt;key&gt;:&lt;effect&gt;- (adds --dry-run=server with --dry-run)</code>
+- for example in <code>remove-node-taint</code></li>
+<li><code>kubectl taint node &lt;node&gt; &lt;key&gt;=&lt;value&gt;:&lt;effect&gt; --overwrite (adds --dry-run=server with --dry-run)</code>
+- for example in <code>taint-node</code></li>
+</ul>
+<h3 id="kubectl-top-node"><code>kubectl top node</code></h3>
+<p>Shows CPU and memory use. Needs metrics-server.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl top node [&lt;node&gt;]</code> - for example in
+<code>get-node-usage</code></li>
+</ul>
+<h3 id="kubectl-top-nodes"><code>kubectl top nodes</code></h3>
+<p>Shows CPU and memory use. Needs metrics-server.</p>
+<p>Used by 7 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl top nodes</code> - for example in
+<code>check-metrics-api</code> and 4 more</li>
+<li><code>kubectl top nodes --sort-by=cpu</code> - for example in
+<code>get-node-cpu</code></li>
+<li><code>kubectl top nodes --sort-by=memory</code> - for example in
+<code>get-node-memory</code></li>
+</ul>
+<h3 id="kubectl-top-pod"><code>kubectl top pod</code></h3>
+<p>Shows CPU and memory use. Needs metrics-server.</p>
+<p>Used by 3 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl top pod --sort-by=cpu [--selector=&lt;selector&gt;]</code>
+- for example in <code>get-pod-cpu</code></li>
+<li><code>kubectl top pod --sort-by=memory [--selector=&lt;selector&gt;]</code>
+- for example in <code>get-pod-memory</code></li>
+<li><code>kubectl top pod [&lt;pod&gt;] [--containers]</code> - for
+example in <code>get-pod-resource-usage</code></li>
+</ul>
+<h3 id="kubectl-top-pods"><code>kubectl top pods</code></h3>
+<p>Shows CPU and memory use. Needs metrics-server.</p>
+<p>Used by 3 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl top pods</code> - for example in
+<code>check-metrics-api</code></li>
+<li><code>kubectl top pods [--containers]</code> - for example in
+<code>get-namespace-usage</code></li>
+<li><code>kubectl top pods [--containers] [--sort-by=&lt;sort-by&gt;]</code>
+- for example in <code>get-resource-metrics</code></li>
+</ul>
+<h3 id="kubectl-uncordon"><code>kubectl uncordon</code></h3>
+<p>Allows new pods on a node again.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl uncordon &lt;node&gt; (adds --dry-run=server with --dry-run)</code>
+- for example in <code>uncordon-node</code></li>
+</ul>
+<h3 id="kubectl-version"><code>kubectl version</code></h3>
+<p>Prints the version of kubectl and of the cluster.</p>
+<p>Used by 1 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl version --client</code> - for example in
+<code>check-kubectl</code></li>
+</ul>
+<h3 id="kubectl-wait"><code>kubectl wait</code></h3>
+<p>Waits until an object reaches a condition, with a time limit.</p>
+<p>Used by 12 script(s). Typical forms:</p>
+<ul>
+<li><code>kubectl wait --for=condition=Ready pod/&lt;name&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>deploy-curl-test-pod</code> and 5 more</li>
+<li><code>kubectl wait --for=&lt;for&gt; pod/&lt;pod&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>wait-for-pod</code></li>
+<li><code>kubectl wait --for=condition=Available -f &lt;file&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>apply-deployment</code></li>
+<li><code>kubectl wait --for=condition=Ready scaledobject.keda.sh/java-api-server --namespace=&lt;ns&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>run-keda-demo</code></li>
+<li><code>kubectl wait --for=condition=Ready scaledobject.keda.sh/queue-worker --namespace=&lt;ns&gt; --timeout=&lt;timeout&gt;s</code>
+- for example in <code>run-keda-demo</code></li>
+</ul>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-kubectl"><code>check-kubectl</code></h3>
+<p>Check that kubectl is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: kubectl is the Kubernetes command-line
+client; every cluster script uses it. It tells you whether the tool is
+installed, which version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl version --client</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-kubectl.sh --output json</code></li>
+</ul>
+<h3 id="get-current-context"><code>get-current-context</code></h3>
+<p>Print the context that toolkit scripts will use right now.</p>
+<p>A context is like the key ring for one particular store: it says
+which store you are talking to and who you are there. This script reads
+the current contexts and shows them, so you can see what exists and how
+it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl config view --minify -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/03-contexts/get-current-context.sh --output json</code></li>
+</ul>
+<h3 id="list-contexts"><code>list-contexts</code></h3>
+<p>List every context in the kubeconfig and mark the current one.</p>
+<p>A context is like the key ring for one particular store: it says
+which store you are talking to and who you are there. This script lists
+the contexts that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl config view -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/03-contexts/list-contexts.sh --output json</code></li>
+</ul>
+<h3 id="check-current-user"><code>check-current-user</code></h3>
+<p>Show who the cluster thinks you are and what you may do.</p>
+<p>RBAC is like the job descriptions of the store: a cashier may open
+the till, only the manager may open the safe. This script inspects the
+permission rules and tells you PASS or FAIL for each thing it looked at.
+It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl auth whoami -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl auth can-i list pods</code></li>
+<li><code>kubectl auth can-i get pods/log</code></li>
+<li><code>kubectl auth can-i create pods/exec</code></li>
+<li><code>kubectl auth can-i create deployments.apps</code></li>
+<li><code>kubectl auth can-i get secrets</code></li>
+<li>... and 5 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/15-rbac/check-current-user.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="get-effective-permissions"><code>get-effective-permissions</code></h3>
+<p>List everything you (or an impersonated user or service account) may
+do in a namespace.</p>
+<p>RBAC is like the job descriptions of the store: a cashier may open
+the till, only the manager may open the safe. This script reads the
+current permission rules and shows them, so you can see what exists and
+how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl auth can-i --list --as=&lt;as-sa&gt;</code></li>
+<li><code>kubectl auth can-i --list [--as=&lt;user&gt;] [--as-group=&lt;_&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/15-rbac/get-effective-permissions.sh --namespace demo --user jane@example.com</code></li>
+</ul>
+<h3
+id="get-cluster-api-resources"><code>get-cluster-api-resources</code></h3>
+<p>List every resource type the cluster serves (built-in and
+custom).</p>
+<p>A cluster is like the whole grocery store: many departments working
+together under one roof. This script reads the current cluster parts and
+shows them, so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl api-resources [--api-group=&lt;api-group&gt;] [--namespaced=true] --sort-by=name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-api-resources.sh --api-group networking.istio.io</code></li>
+</ul>
+<h3 id="get-pods"><code>get-pods</code></h3>
+<p>List pods with readiness, status, restarts, node and age.</p>
+<p>A pod is like one employee at a workstation: the place where the work
+actually happens. This script reads the current pods and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods [--selector=&lt;selector&gt;] [--field-selector=&lt;field-selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/07-pods/get-pods.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="describe-pod"><code>describe-pod</code></h3>
+<p>Print the full kubectl description of one pod, including recent
+events.</p>
+<p>A pod is like one employee at a workstation: the place where the work
+actually happens. This script prints the full details of one pod,
+including recent events, so you can read its whole story.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl describe pod &lt;pod&gt;</code></li>
+</ul></li>
+</ul>
+<h3 id="get-pod-yaml"><code>get-pod-yaml</code></h3>
+<p>Print the live YAML of one pod.</p>
+<p>A pod is like one employee at a workstation: the place where the work
+actually happens. This script reads the current pods and shows them, so
+you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;pod&gt; -o yaml</code></li>
+</ul></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-kubectl</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-current-context</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>list-contexts</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>check-current-user</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-effective-permissions</code></td>
+<td>The table printed by 'kubectl auth can-i --list': resources,
+non-resource URLs, resource names and verbs.</td>
+</tr>
+<tr class="even">
+<td><code>get-cluster-api-resources</code></td>
+<td>One row per resource type: name, short names, API version,
+namespaced or not, kind.</td>
+</tr>
+<tr class="odd">
+<td><code>get-pods</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, NAME, READY,
+STATUS, RESTARTS, NODE, IP, AGE. With --output json, yaml, csv, markdown
+or html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>describe-pod</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-pod-yaml</code></td>
+<td>The pod manifest as stored by the API server, in YAML.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/00-prerequisites/check-kubectl.sh</code> - Check
+that kubectl is installed and new enough.</li>
+<li><code>./scripts/00-prerequisites/check-cluster-access.sh --namespace demo</code>
+- Check that the cluster answers, who you are signed in as, and that
+basic reads work.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Using <code>kubectl delete</code> to restart something.</td>
+<td>Use <code>restart-deployment</code>: a rolling restart keeps the
+service up.</td>
+</tr>
+<tr class="even">
+<td>Using <code>kubectl edit</code> on objects a chart owns.</td>
+<td>The next Helm upgrade overwrites it. Change the values and
+upgrade.</td>
+</tr>
+<tr class="odd">
+<td>Forgetting <code>-n</code> and working in <code>default</code>.</td>
+<td>Scripts take the namespace from the profile or from
+<code>--namespace</code>.</td>
+</tr>
+<tr class="even">
+<td>Using <code>--force --grace-period=0</code> out of habit.</td>
+<td>It skips clean shutdown and can lose data. The toolkit never does it
+for you.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>"Unable to connect to the server".</td>
+<td><code>check-cluster-connectivity</code></td>
+</tr>
+<tr class="even">
+<td>"Forbidden".</td>
+<td><code>check-user-permission</code></td>
+</tr>
+<tr class="odd">
+<td>"the server doesn't have a resource type".</td>
+<td><code>get-cluster-api-resources</code></td>
+</tr>
+<tr class="even">
+<td>"context was not found".</td>
+<td><code>list-contexts</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li><code>kubectl get secret -o yaml</code> shows secret values (base64
+is not encryption). The toolkit's secret scripts show names and keys
+only.</li>
+<li>Only the context scripts change your kubeconfig, and only when you
+start them.</li>
+<li>Prefer <code>--dry-run=server</code> before any change.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>This guide creates nothing.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/reference/kubectl/quick-reference/">https://kubernetes.io/docs/reference/kubectl/quick-reference/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/kubectl/">https://kubernetes.io/docs/reference/kubectl/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/">https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/access-application-cluster/configure-access-multiple-clusters/">https://kubernetes.io/docs/tasks/access-application-cluster/configure-access-multiple-clusters/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">https://kubernetes.io/docs/reference/access-authn-authz/rbac/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/access-authn-authz/authorization/">https://kubernetes.io/docs/reference/access-authn-authz/authorization/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/security/rbac-good-practices/">https://kubernetes.io/docs/concepts/security/rbac-good-practices/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/components/">https://kubernetes.io/docs/concepts/overview/components/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="12-Helm-Command-Reference.html">Helm Command
+Reference</a> - Back to the <a href="README.html">list of
+guides</a>.</p>
+</body>
+</html>

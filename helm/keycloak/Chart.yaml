@@ -1,0 +1,12 @@
+apiVersion: v2
+name: keycloak
+description: Keycloak identity provider for the Kubernetes Platform Toolkit (official image, external PostgreSQL, no secrets in values)
+type: application
+version: 1.0.0
+appVersion: "26.8.4"
+kubeVersion: ">=1.30.0-0"
+keywords: [keycloak, oidc, sso, identity]
+maintainers:
+  - name: Kubernetes Platform Toolkit
+annotations:
+  toolkit/category: identity

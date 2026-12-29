@@ -1,0 +1,13 @@
+# example: 21-airgap
+# step: 04-test
+# title: Test
+# about: Exercises the example "prepare an air-gapped installation" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+check-internal-repositories
+check-internal-registry
+install-offline-components --bundle-dir ./offline-bundle

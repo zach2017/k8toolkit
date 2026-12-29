@@ -1,0 +1,4 @@
+triggerAuthentications:
+  - name: rabbitmq-auth
+    secretTargetRef:
+      - {parameter: host, name: rabbitmq-connection, key: host}

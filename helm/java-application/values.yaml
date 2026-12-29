@@ -1,0 +1,182 @@
+# =============================================================================
+# java-application - default values.
+# One chart serves all seven demonstration applications; each application has
+# its own small values file in examples/ and in the deploy-java-* scripts.
+# No password or token ever goes into a values file: reference an existing
+# Kubernetes Secret instead (see oidc.existingSecret, extraEnvFromSecrets).
+# =============================================================================
+
+# -- Short name override (default: the release name).
+nameOverride: ""
+fullnameOverride: ""
+
+# -- Number of pods. Ignored while autoscaling.enabled is true or a KEDA
+#    ScaledObject owns the Deployment (set replicaCount: null in that case).
+replicaCount: 1
+
+image:
+  # -- Image repository, for example localhost:5001/java-api-server or
+  #    myregistry.azurecr.io/java-api-server. Required.
+  repository: ""
+  # -- Image tag. Never "latest". Required unless digest is set.
+  tag: ""
+  # -- Image digest (sha256:...). When set it wins over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+# -- Names of registry Secrets, for example [{name: registry-credentials}].
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  # -- Name (default: the full name of the release).
+  name: ""
+  annotations: {}
+  # -- The applications never call the Kubernetes API, so no token is mounted.
+  automountToken: false
+
+# -- Application profile (SPRING_PROFILES_ACTIVE).
+springProfiles: "kubernetes"
+
+service:
+  type: ClusterIP
+  # -- Port of the Service and of the container. Istio reads the protocol from
+  #    the port name, so keep the name "http" for plain HTTP.
+  port: 8080
+  portName: http
+  # -- Management port (health probes and Prometheus metrics).
+  managementPort: 8081
+  annotations: {}
+
+# -- Extra non-secret environment variables: {NAME: value}.
+env: {}
+# -- Whole Secrets to load as environment variables: [secret-name, ...].
+extraEnvFromSecrets: []
+# -- Whole ConfigMaps to load as environment variables: [configmap-name, ...].
+extraEnvFromConfigMaps: []
+
+# -- OpenID Connect settings (Keycloak). Leave enabled: false for apps without login.
+oidc:
+  enabled: false
+  # -- "client" (browser login, authorization code flow), "resource-server"
+  #    (validates bearer tokens) or "service-client" (client credentials).
+  mode: client
+  # -- Issuer exactly as written in the tokens (the PUBLIC Keycloak URL), e.g.
+  #    https://keycloak.demo.local/realms/demorealm
+  issuerUri: ""
+  # -- Base URL the POD uses to reach Keycloak inside the cluster, e.g.
+  #    http://keycloak.identity.svc.cluster.local:8080/realms/demorealm
+  #    Used for the token, JWKS and user-info calls. Empty = use issuerUri.
+  internalIssuerUri: ""
+  clientId: ""
+  # -- Secret holding the client secret (key: client-secret). Not needed for
+  #    resource servers and public clients.
+  existingSecret: ""
+  secretKey: client-secret
+  # -- Audience a resource server requires in the token (aud claim).
+  audience: ""
+  # -- Scopes requested by a client.
+  scopes: "openid,profile,email"
+
+# -- Address of the API the web client and service client call.
+apiBaseUrl: ""
+
+# -- Application-managed mutual TLS (java-mtls-server / java-mtls-client).
+#    Certificates are mounted from an existing Secret with the keys
+#    tls.crt, tls.key and ca.crt. Rotating the Secret reloads the bundle.
+mtls:
+  enabled: false
+  existingSecret: ""
+  # -- server: require a client certificate; client: present one.
+  role: server
+  # -- HTTPS port of an mTLS server. A server has ONLY this application port
+  #    (no plain "http" port); probes and metrics stay on the management port.
+  port: 8443
+  mountPath: /etc/tls
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    # No CPU limit on purpose (avoids throttling); memory is limited.
+    memory: 512Mi
+
+# -- JVM options. MaxRAMPercentage keeps the heap inside the memory limit.
+javaOpts: "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+
+probes:
+  startup:
+    path: /actuator/health/liveness
+    periodSeconds: 5
+    failureThreshold: 36        # up to 3 minutes for a slow first start
+  readiness:
+    path: /actuator/health/readiness
+    periodSeconds: 10
+    failureThreshold: 3
+  liveness:
+    path: /actuator/health/liveness
+    periodSeconds: 10
+    failureThreshold: 3
+
+podAnnotations: {}
+# -- Extra pod labels, e.g. {sidecar.istio.io/inject: "true"}.
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+# -- Seconds the pod keeps serving after it is told to stop.
+terminationGracePeriodSeconds: 30
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+# -- Spread replicas over nodes (soft rule).
+podAntiAffinity:
+  enabled: true
+topologySpreadConstraints: []
+
+podDisruptionBudget:
+  # -- Created only when more than one replica is requested.
+  enabled: true
+  minAvailable: 1
+
+# -- Plain CPU autoscaling. Do NOT enable together with a KEDA ScaledObject
+#    for the same Deployment (helm/keda-scaling): two autoscalers fight.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+# -- Prometheus scraping through a ServiceMonitor (needs the Prometheus
+#    operator CRDs; install-prometheus provides them).
+metrics:
+  # -- Add the standard prometheus.io/* pod annotations (management port,
+  #    /actuator/prometheus). In an Istio mesh the sidecar reads them and
+  #    serves the application's metrics together with its own on port 15020,
+  #    so Prometheus needs no mesh certificate (Istio "metrics merging").
+  scrapeAnnotations: true
+  # -- Direct scraping of the management port. Use it only for pods WITHOUT a
+  #    sidecar; with STRICT mutual TLS a direct scrape is refused.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+# -- NetworkPolicy that only admits the listed namespaces on the app port and
+#    the monitoring namespace on the management port.
+networkPolicy:
+  enabled: false
+  allowFromNamespaces: [istio-ingress]
+  monitoringNamespace: monitoring

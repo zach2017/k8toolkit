@@ -1,0 +1,12 @@
+flowchart LR
+  U["You"] -->|"Linux, macOS"| SH["task.sh"]
+  U -->|"Windows"| BAT["task.bat"]
+  BAT --> PS["task.ps1"]
+  SH --> LB["lib/bash"]
+  PS --> LP["lib/powershell"]
+  LB --> T["kubectl, helm, docker, az"]
+  LP --> T
+  T --> K["Kubernetes cluster"]
+  R["registry/*.yaml"] -->|"tools/generate.py"| SH
+  R -->|"tools/generate.py"| PS
+  R -->|"tools/generate.py"| IDX["SCRIPT-INDEX"]

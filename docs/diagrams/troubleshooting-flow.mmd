@@ -1,0 +1,13 @@
+flowchart TB
+  S["Something does not work"] --> A{"Does the cluster answer?"}
+  A -->|"no"| A1["check-cluster-connectivity"]
+  A -->|"yes"| B{"Are the pods ready?"}
+  B -->|"no"| B1["diagnose-pod, diagnose-deployment"]
+  B -->|"yes"| C{"Does the Service have endpoints?"}
+  C -->|"no"| C1["diagnose-service"]
+  C -->|"yes"| D{"Does the request reach the gateway?"}
+  D -->|"no"| D1["diagnose-ingress-gateway"]
+  D -->|"yes"| E{"Which status code?"}
+  E -->|"401 or 403"| E1["diagnose-401, diagnose-403"]
+  E -->|"404"| E2["diagnose-404"]
+  E -->|"502, 503, 504"| E3["diagnose-502, diagnose-503, diagnose-504"]

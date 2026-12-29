@@ -1,0 +1,17 @@
+Realm "{{ .Values.realm.name }}" is being configured by the Job
+"{{ include "keycloak-realm.fullname" . }}-configure" in namespace {{ .Release.Namespace }}.
+
+Read what it did (names only, never passwords):
+  scripts/25-keycloak-realms/validate-keycloak-realm.sh
+  kubectl logs --namespace {{ .Release.Namespace }} job/{{ include "keycloak-realm.fullname" . }}-configure
+
+How this chart behaves
+  * The Job runs after every "helm install" and "helm upgrade" of this release.
+    Running it again is safe: it creates what is missing and skips the rest.
+  * Users that already exist keep their passwords. To change one:
+      scripts/27-keycloak-users/reset-keycloak-password.sh
+  * Client secrets come from Kubernetes Secrets. To change one everywhere:
+      scripts/26-keycloak-clients/rotate-keycloak-client-secret.sh
+  * Uninstalling this release removes the Job and its ConfigMap ONLY.
+    The realm stays in Keycloak. To remove it on purpose:
+      scripts/25-keycloak-realms/delete-keycloak-realm.sh

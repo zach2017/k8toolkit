@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Testing Guide - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="testing-guide">Testing Guide</h1>
+<blockquote>
+<p>How the toolkit tests itself and a platform installed with it - and
+how to read PASS, WARNING, FAIL and NOT RUN.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>There are two kinds of tests. Tests of the <strong>toolkit
+itself</strong> need no cluster: syntax, linters, library tests with
+stand-in tools, chart tests. Tests of an <strong>installed
+platform</strong> talk to a cluster and check sign-in, roles, mTLS and
+scaling.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>A script that was never run is a guess. And a test report that says
+"passed" for something that could not be tested is worse than no report.
+So every test has four possible results, and NOT RUN is never counted as
+passed.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>Each <code>run-*-tests</code> script is a <strong>suite</strong>: a
+list of tests with one result line each. Results are written to
+<code>output/test-results/</code>, with the full output of every test in
+a log file.</p>
+<p>For the tests without a cluster, <code>kubectl</code>,
+<code>helm</code>, <code>docker</code> and <code>az</code> are replaced
+by stand-ins (<code>tests/mocks/</code>) that record what a script asked
+for. That is how "a deletion without <code>--yes</code> deletes nothing"
+can be proven without a cluster.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Tests are like a fire drill: prove that the plan works before it is
+needed.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Test suites</strong></p>
+<figure><img src="img/test-suites.png" alt="Diagram: Test suites"><figcaption>Test suites</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>For everything: Bash or PowerShell.</li>
+<li>Optional tools, each adding tests: ShellCheck, Bats, PowerShell 7,
+Pester, PSScriptAnalyzer, the helm-unittest plugin, kubeconform, a JDK
+25, Node.js with Playwright.</li>
+<li>For the cluster suites: a <strong>test</strong> cluster with the
+demonstration installed.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Start without a cluster: <code>run-unit-tests</code>,
+<code>run-helm-tests</code>.</li>
+<li>Compare the two shells: <code>run-cross-platform-tests</code> with
+<code>--category 07-pods</code> (all categories take several
+minutes).</li>
+<li>Java: <code>run-java-tests</code>.</li>
+<li>With a test cluster: <code>run-integration-tests</code>,
+<code>run-security-tests</code>, <code>run-sso-tests</code>,
+<code>run-mtls-tests</code>, <code>run-keda-tests</code>.</li>
+<li>Everything: <code>run-all-tests</code>. Then
+<code>generate-test-report</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check the toolkit's own files - syntax, ShellCheck,
+PSScriptAnalyzer, library tests with mocked kubectl, helm, docker and az
+- without a cluster</td>
+<td><code>./scripts/42-testing/run-unit-tests.sh</code></td>
+<td><code>scripts\42-testing\run-unit-tests.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check every Helm chart of the toolkit - lint, rendering with default
+and example values, unit tests, schema validation - without a
+cluster</td>
+<td><code>./scripts/42-testing/run-helm-tests.sh</code></td>
+<td><code>scripts\42-testing\run-helm-tests.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check that every script prints complete help without a cluster and
+that the Bash and PowerShell versions agree</td>
+<td><code>./scripts/42-testing/run-cross-platform-tests.sh --category 07-pods</code></td>
+<td><code>scripts\42-testing\run-cross-platform-tests.bat --category 07-pods</code></td>
+</tr>
+<tr class="even">
+<td>Run the tests of the Java applications - JUnit, Spring Security,
+mock JWT, role and certificate tests - with the Maven Wrapper</td>
+<td><code>./scripts/42-testing/run-java-tests.sh</code></td>
+<td><code>scripts\42-testing\run-java-tests.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Test an installed demonstration from the outside in - cluster, DNS,
+workloads, routing configuration, the applications - reading only</td>
+<td><code>./scripts/42-testing/run-integration-tests.sh --namespace demo</code></td>
+<td><code>scripts\42-testing\run-integration-tests.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Test the security of an installed demonstration - namespace
+hardening, policies, token checks at the mesh and at the API</td>
+<td><code>./scripts/42-testing/run-security-tests.sh --namespace demo</code></td>
+<td><code>scripts\42-testing\run-security-tests.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Test sign-in from end to end - discovery, issuer, keys, public page,
+protected page, login, single sign-on, logout, session end, API tokens,
+service accounts</td>
+<td><code>./scripts/42-testing/run-sso-tests.sh --namespace demo</code></td>
+<td><code>scripts\42-testing\run-sso-tests.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Test mutual TLS - in the mesh (sidecars) and in the Java
+applications (their own certificates)</td>
+<td><code>./scripts/42-testing/run-mtls-tests.sh --namespace demo</code></td>
+<td><code>scripts\42-testing\run-mtls-tests.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Test event-driven autoscaling - KEDA is installed, its metrics API
+answers, the scaler of a Deployment is ready and nothing competes with
+it</td>
+<td><code>./scripts/42-testing/run-keda-tests.sh --namespace demo</code></td>
+<td><code>scripts\42-testing\run-keda-tests.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Run the test suites in order - always the ones without a cluster,
+and with --with-cluster also the ones for an installed
+demonstration</td>
+<td><code>./scripts/42-testing/run-all-tests.sh --category 07-pods</code></td>
+<td><code>scripts\42-testing\run-all-tests.bat --category 07-pods</code></td>
+</tr>
+<tr class="odd">
+<td>Print the recorded test results - one line per suite, or with
+--details one line per test</td>
+<td><code>./scripts/42-testing/generate-test-report.sh</code></td>
+<td><code>scripts\42-testing\generate-test-report.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that the Bash and the PowerShell version of every script print
+exactly the same help</td>
+<td><code>./scripts/42-testing/validate-script-parity.sh --category 07-pods</code></td>
+<td><code>scripts\42-testing\validate-script-parity.bat --category 07-pods</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="run-unit-tests"><code>run-unit-tests</code></h3>
+<p>Check the toolkit's own files - syntax, ShellCheck, PSScriptAnalyzer,
+library tests with mocked kubectl, helm, docker and az - without a
+cluster.</p>
+<p>Before a school play the teacher checks the costumes, the lights and
+the script - without an audience. Unit tests check the toolkit's own
+parts the same way: no cluster needed, nothing can break.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+</ul>
+<h3 id="run-helm-tests"><code>run-helm-tests</code></h3>
+<p>Check every Helm chart of the toolkit - lint, rendering with default
+and example values, unit tests, schema validation - without a
+cluster.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script runs a sequence of steps.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+</ul>
+<h3
+id="run-cross-platform-tests"><code>run-cross-platform-tests</code></h3>
+<p>Check that every script prints complete help without a cluster and
+that the Bash and PowerShell versions agree.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script runs a sequence of steps.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/run-cross-platform-tests.sh</code></li>
+</ul>
+<h3 id="run-java-tests"><code>run-java-tests</code></h3>
+<p>Run the tests of the Java applications - JUnit, Spring Security, mock
+JWT, role and certificate tests - with the Maven Wrapper.</p>
+<p>Each classroom takes its own test. A class whose test cannot be held
+(no room, no paper) is written down as 'not held', not as 'passed'.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>test: test-java-project --name &lt;name&gt;</code></li>
+<li><code>test: test-java-project --name java-home</code></li>
+<li><code>test: test-java-project --name java-api-server</code></li>
+<li><code>test: test-java-project --name java-web-client</code></li>
+<li><code>test: test-java-project --name java-admin</code></li>
+<li><code>test: test-java-project --name java-service-client</code></li>
+<li>... and 2 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/run-java-tests.sh --name java-api-server</code></li>
+</ul>
+<h3 id="run-integration-tests"><code>run-integration-tests</code></h3>
+<p>Test an installed demonstration from the outside in - cluster, DNS,
+workloads, routing configuration, the applications - reading only.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script runs a sequence of steps.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>test: check-cluster-connectivity</code></li>
+<li><code>test: check-cluster-permissions</code></li>
+<li><code>test: check-core-dns</code></li>
+<li><code>test: validate-helm-chart --namespace &lt;ns&gt; --release tk-validate --chart &lt;root&gt;/helm/java-application --values &lt;root&gt;/helm/java-application/ci/test-values.yaml</code></li>
+<li><code>test: check-java-readiness --namespace &lt;ns&gt; --name java-home</code></li>
+<li><code>test: check-java-readiness --namespace &lt;ns&gt; --name java-api-server</code></li>
+<li>... and 5 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/run-integration-tests.sh --profile kind --namespace demo</code></li>
+</ul>
+<h3 id="run-security-tests"><code>run-security-tests</code></h3>
+<p>Test the security of an installed demonstration - namespace
+hardening, policies, token checks at the mesh and at the API.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script runs a sequence of steps.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>test: check-namespace-security --namespace &lt;ns&gt;</code></li>
+<li><code>test: check-pod-security-standards --namespace &lt;ns&gt;</code></li>
+<li><code>test: check-network-isolation --namespace &lt;ns&gt;</code></li>
+<li><code>test: check-public-services --namespace &lt;ns&gt;</code></li>
+<li><code>test: check-authorization-policies --namespace &lt;ns&gt;</code></li>
+<li><code>test: test-jwt-authentication --namespace &lt;ns&gt; --service &lt;service&gt; --path /api/profile</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+</ul>
+<h3 id="run-sso-tests"><code>run-sso-tests</code></h3>
+<p>Test sign-in from end to end - discovery, issuer, keys, public page,
+protected page, login, single sign-on, logout, session end, API tokens,
+service accounts.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script runs a sequence of steps.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>test: check-oidc-discovery</code></li>
+<li><code>test: check-oidc-issuer --namespace &lt;ns&gt;</code></li>
+<li><code>test: check-jwks --namespace &lt;ns&gt;</code></li>
+<li><code>test: check-oidc-audience --namespace &lt;ns&gt;</code></li>
+<li><code>test: test-public-home --namespace &lt;ns&gt;</code></li>
+<li><code>test: test-protected-page --namespace &lt;ns&gt;</code></li>
+<li>... and 7 more (see <code>--help</code>)</li>
+</ul></li>
+</ul>
+<h3 id="run-mtls-tests"><code>run-mtls-tests</code></h3>
+<p>Test mutual TLS - in the mesh (sidecars) and in the Java applications
+(their own certificates).</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script runs a sequence of steps.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>test: verify-mtls --namespace &lt;ns&gt;</code></li>
+<li><code>test: test-mtls-success --namespace &lt;ns&gt; --service &lt;service&gt; --path /api/hello</code></li>
+<li><code>test: test-mtls-rejection --namespace &lt;ns&gt; --service &lt;service&gt; --path /api/hello</code></li>
+<li><code>test: test-java-mtls --namespace &lt;ns&gt;</code></li>
+</ul></li>
+</ul>
+<h3 id="run-keda-tests"><code>run-keda-tests</code></h3>
+<p>Test event-driven autoscaling - KEDA is installed, its metrics API
+answers, the scaler of a Deployment is ready and nothing competes with
+it.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script runs a sequence of steps.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>test: check-keda-prerequisites</code></li>
+<li><code>test: check-keda-metrics</code></li>
+<li><code>test: check-keda-scaler --namespace &lt;ns&gt; --name &lt;deployment&gt;</code></li>
+<li><code>test: check-scaling-target --namespace &lt;ns&gt; --deployment &lt;deployment&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/run-keda-tests.sh --namespace demo --deployment queue-worker</code></li>
+</ul>
+<h3 id="run-all-tests"><code>run-all-tests</code></h3>
+<p>Run the test suites in order - always the ones without a cluster, and
+with --with-cluster also the ones for an installed demonstration.</p>
+<p>The end-of-year exams: every subject has its own paper, and the
+report card lists each subject with its mark. A subject whose exam could
+not be held shows 'not held' - it is not quietly given a pass.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>test: run-unit-tests</code></li>
+<li><code>test: run-helm-tests</code></li>
+<li><code>test: run-cross-platform-tests [--category=&lt;category&gt;]</code></li>
+<li><code>test: run-java-tests</code></li>
+<li><code>test: run-integration-tests --namespace &lt;ns&gt;</code></li>
+<li><code>test: run-security-tests --namespace &lt;ns&gt;</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/run-all-tests.sh --with-java</code></li>
+</ul>
+<h3 id="generate-test-report"><code>generate-test-report</code></h3>
+<p>Print the recorded test results - one line per suite, or with
+--details one line per test.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script collects information about the
+tests and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/generate-test-report.sh --details</code></li>
+</ul>
+<h3 id="validate-script-parity"><code>validate-script-parity</code></h3>
+<p>Check that the Bash and the PowerShell version of every script print
+exactly the same help.</p>
+<p>Tests are like the opening checklist: try every till and every door
+before customers arrive. This script checks the tests against the rules
+before anything is applied.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/validate-script-parity.sh</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>run-unit-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>run-helm-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>run-cross-platform-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>run-java-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>run-integration-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>run-security-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>run-sso-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>run-mtls-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>run-keda-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>run-all-tests</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>generate-test-report</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>validate-script-parity</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/42-testing/run-unit-tests.sh</code> - Check the
+toolkit's own files - syntax, ShellCheck, PSScriptAnalyzer, library
+tests with mocked kubectl, helm, docker and az - without a cluster.</li>
+<li><code>./scripts/42-testing/run-helm-tests.sh</code> - Check every
+Helm chart of the toolkit - lint, rendering with default and example
+values, unit tests, schema validation - without a cluster.</li>
+<li><code>./scripts/42-testing/validate-script-index.sh</code> - Check
+the catalog - every script exists as .sh, .ps1 and .bat, nothing is
+missing from the catalog, and the files match the registry.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Reading NOT RUN as passed.</td>
+<td>It means "could not be tested here". The suite ends with exit code
+19, not 0.</td>
+</tr>
+<tr class="even">
+<td>Running the cluster suites against production.</td>
+<td>Use Kind, Docker Desktop or a dedicated test cluster.</td>
+</tr>
+<tr class="odd">
+<td>Testing only the happy case.</td>
+<td>The security suites test what must be refused: no token, forged
+token, wrong role, no certificate.</td>
+</tr>
+<tr class="even">
+<td>Trusting a result from another computer.</td>
+<td><code>generate-test-report</code> shows what ran on
+<strong>this</strong> computer. <code>TEST-RESULTS.md</code> says what
+was tested before delivery.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A suite reports FAIL.</td>
+<td><code>generate-test-report</code></td>
+</tr>
+<tr class="even">
+<td>Many tests are NOT RUN.</td>
+<td><code>check-prerequisites</code></td>
+</tr>
+<tr class="odd">
+<td>Bash and PowerShell differ.</td>
+<td><code>validate-script-parity</code></td>
+</tr>
+<tr class="even">
+<td>A cluster test fails.</td>
+<td><code>verify-complete-demo</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Tests with stand-ins never contact a cluster, a registry or a cloud
+account.</li>
+<li>Sign-in tests read passwords from the demonstration Secret;
+passwords and tokens are never printed or logged.</li>
+<li>Load is never generated by a test suite.</li>
+<li>CI pipelines need no production access; see <code>ci/</code>.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Test results are files in <code>output/test-results/</code>. Delete
+the folder to start fresh.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://github.com/helm-unittest/helm-unittest">https://github.com/helm-unittest/helm-unittest</a></li>
+<li><a
+href="https://www.shellcheck.net/wiki/Home">https://www.shellcheck.net/wiki/Home</a></li>
+<li><a
+href="https://bats-core.readthedocs.io/en/stable/">https://bats-core.readthedocs.io/en/stable/</a></li>
+<li><a
+href="https://pester.dev/docs/quick-start">https://pester.dev/docs/quick-start</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_lint/">https://helm.sh/docs/helm/helm_lint/</a></li>
+<li><a
+href="https://playwright.dev/docs/intro">https://playwright.dev/docs/intro</a></li>
+</ul>
+<hr />
+<p>Next: <a href="38-Cleanup-Guide.html">Cleanup Guide</a> - Back to the
+<a href="README.html">list of guides</a>.</p>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# Azure AKS: replace the *.demo.local addresses with your real host names.
+# Every address must be listed exactly; wildcards are refused by the chart.
+keycloak:
+  url: http://keycloak.identity.svc.cluster.local:8080
+clients:
+  - clientId: java-web-client
+    name: Java Web Client
+    type: confidential
+    flow: authorization-code
+    secretName: java-web-client-oidc
+    rootUrl: https://app.example.com
+    redirectUris: ["https://app.example.com/login/oauth2/code/keycloak"]
+    postLogoutRedirectUris: ["https://app.example.com/"]
+    webOrigins: ["https://app.example.com"]
+    audiences: [java-api-server]
+  - clientId: java-api-server
+    name: Java API Server
+    type: bearer-only-api
+  - clientId: java-service-client
+    name: Java Service Client
+    type: confidential
+    flow: client-credentials
+    secretName: java-service-client-oidc
+    audiences: [java-api-server]
+    serviceAccountRoles:
+      realm: [service-reader]
+      client:
+        java-api-server: [orders-read]
+  - clientId: java-admin
+    name: Java Administration Application
+    type: confidential
+    flow: authorization-code
+    secretName: java-admin-oidc
+    rootUrl: https://admin.example.com
+    redirectUris: ["https://admin.example.com/login/oauth2/code/keycloak"]
+    postLogoutRedirectUris: ["https://admin.example.com/"]
+    webOrigins: ["https://admin.example.com"]
+    audiences: [java-api-server]

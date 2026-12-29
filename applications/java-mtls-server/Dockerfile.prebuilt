@@ -1,0 +1,33 @@
+# =============================================================================
+# java-mtls-server - container image from a jar that was ALREADY built on this computer.
+#
+#   ./mvnw package                       (or: build-java-application.sh --name java-mtls-server)
+#   docker build -f Dockerfile.prebuilt -t REGISTRY/java-mtls-server:1.0.0 .
+#   (or: build-java-docker-image.sh --name java-mtls-server --tag 1.0.0 --build-mode host)
+#
+# Use this when the build must happen on the host: a company build server, an
+# air-gapped network where only the host can reach the Maven repository, or
+# simply to reuse the jar you just tested. It needs target/java-mtls-server.jar.
+# =============================================================================
+ARG RUNTIME_IMAGE=eclipse-temurin:25.0.5.1_2-jre-noble
+
+FROM ${RUNTIME_IMAGE} AS layers
+WORKDIR /layers
+COPY target/java-mtls-server.jar application.jar
+RUN java -Djarmode=tools -jar application.jar extract --layers --destination extracted
+
+FROM ${RUNTIME_IMAGE} AS runtime
+LABEL org.opencontainers.image.title="java-mtls-server" \
+      org.opencontainers.image.description="HTTPS server that requires a client certificate" \
+      org.opencontainers.image.source="k8s-platform-toolkit/applications/java-mtls-server" \
+      org.opencontainers.image.licenses="Apache-2.0"
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app
+WORKDIR /application
+COPY --from=layers /layers/extracted/dependencies/ ./
+COPY --from=layers /layers/extracted/spring-boot-loader/ ./
+COPY --from=layers /layers/extracted/snapshot-dependencies/ ./
+COPY --from=layers /layers/extracted/application/ ./
+USER 10001:10001
+EXPOSE 8443 8081
+ENTRYPOINT ["java", "-jar", "application.jar"]

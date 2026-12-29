@@ -1,0 +1,15 @@
+Gateway "{{ .Values.gatewayName }}" ({{ .Values.api }}) is configured in namespace {{ .Release.Namespace }}.
+
+Hosts: {{ join ", " .Values.hosts }}
+{{- if .Values.https.enabled }}
+HTTPS on port {{ .Values.https.port }} with the TLS Secret "{{ .Values.https.credentialName }}" (must exist in THIS namespace).
+{{- end }}
+{{- if and .Values.http.enabled .Values.http.redirectToHttps }}
+HTTP on port {{ .Values.http.port }} redirects to HTTPS.
+{{- end }}
+
+Routes attach to it as: {{ .Release.Namespace }}/{{ .Values.gatewayName }}
+
+Check it:
+  scripts/21-istio-routing/get-istio-gateways.sh --namespace {{ .Release.Namespace }}
+  scripts/20-istio/get-ingress-gateway-status.sh

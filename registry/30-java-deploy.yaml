@@ -1,0 +1,367 @@
+category: 30-java-deploy
+title: Java Deployment
+concept: java
+doc: docs/23-Java25-Spring-Boot.md
+traits: [ns]
+nskey: DEMO_NAMESPACE
+about: |
+  Deploy, upgrade, restart, roll back and check the seven Java demonstration
+  applications in a cluster. Every application is installed with the same
+  Helm chart (helm/java-application); each deploy script adds the few values
+  that make the application what it is.
+
+    deploy-java-home            public landing page (no sign-in)
+    deploy-java-web-client      web application, signs users in with Keycloak
+    deploy-java-api-server      grocery store API, accepts access tokens
+    deploy-java-service-client  program that signs in with client credentials
+    deploy-java-admin           administrator-only web application
+    deploy-java-mtls-server     HTTPS server that asks for a client certificate
+    deploy-java-mtls-client     HTTPS client that presents a certificate
+
+  The release name, the Deployment and the Service all carry the application
+  name. No password or client secret is ever passed on a command line: the
+  applications read them from Kubernetes Secrets that other scripts create.
+
+  Order for a first installation: PostgreSQL, Keycloak and its realm, the
+  client secrets, then the applications (run-complete-demo does all of it).
+docs:
+  - https://helm.sh/docs/helm/helm_upgrade/
+  - https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  - https://docs.spring.io/spring-boot/reference/actuator/endpoints.html
+
+shared:
+  app: &app "name+|enum:java-home,java-web-client,java-api-server,java-service-client,java-admin,java-mtls-server,java-mtls-client|Application (also the name of its Helm release, Deployment and Service)"
+  frompod: &frompod "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod to call from (deploy-curl-test-pod; inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)"
+  maxtime: &maxtime "max-time=10|posint|Seconds to wait for an answer"
+  podnote: &podnote "The request is sent from a test pod inside the cluster, so it works without a route at the gateway. With STRICT mutual TLS use a test pod with a sidecar (deploy-mesh-test-pod, --from-pod tk-mesh-test)."
+
+families:
+  - rows:
+      - app: java-home
+        title: "the public landing page"
+        pre: ""
+        pre2: ""
+        sets: "--set=env.APP_LINK_WEB_CLIENT=https://${CFG.APPLICATION_HOST} --set=env.APP_LINK_API=https://${CFG.API_HOST} --set=env.APP_LINK_ADMIN=https://${CFG.ADMIN_HOST} --set=env.APP_LINK_KEYCLOAK=https://${CFG.KEYCLOAK_HOST} --set=env.APP_REALM=${CFG.KEYCLOAK_REALM}"
+        needs: "Nothing: the page is public and needs no Keycloak and no Secret."
+        try: "check-java-health --name java-home"
+      - app: java-web-client
+        title: "the web application with Keycloak sign-in"
+        pre: 'need-secret java-web-client-oidc "It holds the client secret. Create it BEFORE the realm is installed: create-keycloak-client-secret --client java-web-client"'
+        pre2: 'warn-replicas ${replicas}'
+        sets: "--set=oidc.enabled=true --set=oidc.mode=client --set=oidc.issuerUri=${issuer} --set=oidc.internalIssuerUri=${internal} --set=oidc.clientId=java-web-client --set=oidc.existingSecret=java-web-client-oidc --set=apiBaseUrl=http://java-api-server:8080 --set=env.APP_LINK_HOME=https://${CFG.HOME_HOST} --set=env.APP_LINK_ADMIN=https://${CFG.ADMIN_HOST}"
+        needs: "Keycloak with the realm (install-keycloak, install-keycloak-realm) and the Secret java-web-client-oidc (create-keycloak-client-secret)."
+        try: "test-sso-login"
+      - app: java-api-server
+        title: "the grocery store API"
+        pre: ""
+        pre2: ""
+        sets: "--set=oidc.enabled=true --set=oidc.mode=resource-server --set=oidc.issuerUri=${issuer} --set=oidc.internalIssuerUri=${internal} --set=oidc.audience=java-api-server"
+        needs: "Keycloak with the realm for real tokens. The API itself needs no Secret: it only reads Keycloak's public keys."
+        try: "test-java-api"
+      - app: java-service-client
+        title: "the program that signs in with client credentials"
+        pre: 'need-secret java-service-client-oidc "It holds the client secret. Create it BEFORE the realm is installed: create-keycloak-client-secret --client java-service-client"'
+        pre2: ""
+        sets: "--set=oidc.enabled=true --set=oidc.mode=service-client --set=oidc.issuerUri=${issuer} --set=oidc.internalIssuerUri=${internal} --set=oidc.clientId=java-service-client --set=oidc.existingSecret=java-service-client-oidc --set=oidc.scopes= --set=apiBaseUrl=http://java-api-server:8080"
+        needs: "Keycloak with the realm, the Secret java-service-client-oidc (create-keycloak-client-secret) and java-api-server."
+        try: "test-client-credentials"
+      - app: java-admin
+        title: "the administrator-only web application"
+        pre: 'need-secret java-admin-oidc "It holds the client secret. Create it BEFORE the realm is installed: create-keycloak-client-secret --client java-admin"'
+        pre2: 'warn-replicas ${replicas}'
+        sets: "--set=oidc.enabled=true --set=oidc.mode=client --set=oidc.issuerUri=${issuer} --set=oidc.internalIssuerUri=${internal} --set=oidc.clientId=java-admin --set=oidc.existingSecret=java-admin-oidc --set=apiBaseUrl=http://java-api-server:8080 --set=env.APP_LINK_HOME=https://${CFG.HOME_HOST} --set=env.APP_LINK_WEB_CLIENT=https://${CFG.APPLICATION_HOST}"
+        needs: "Keycloak with the realm and the Secret java-admin-oidc (create-keycloak-client-secret)."
+        try: "test-role-access"
+      - app: java-mtls-server
+        title: "the HTTPS server that requires a client certificate"
+        pre: 'need-secret java-mtls-server-tls "It holds the server certificate, its key and the CA for client certificates. Create it with: configure-java-mtls"'
+        pre2: ""
+        sets: "--set=mtls.enabled=true --set=mtls.role=server --set=mtls.existingSecret=java-mtls-server-tls"
+        needs: "The Secret java-mtls-server-tls (create-demo-ca, create-server-certificate, create-client-certificate, configure-java-mtls)."
+        try: "test-java-mtls"
+      - app: java-mtls-client
+        title: "the HTTPS client that presents a client certificate"
+        pre: 'need-secret java-mtls-client-tls "It holds the client certificate, its key and the CA of the server. Create it with: configure-java-mtls"'
+        pre2: ""
+        sets: "--set=mtls.enabled=true --set=mtls.role=client --set=mtls.existingSecret=java-mtls-client-tls --set=env.APP_MTLS_SERVER_URL=https://java-mtls-server:8443"
+        needs: "The Secret java-mtls-client-tls (configure-java-mtls) and java-mtls-server."
+        try: "test-java-mtls"
+    tasks:
+      "deploy-<<app>>":
+        p: "Deploy <<app>> (<<title>>) with the toolkit's Helm chart, or upgrade it to another image tag."
+        a:
+          - tag+
+          - "image|str|Image repository (default: REGISTRY_HOST/<<app>> from the configuration, or just <<app>>)"
+          - "replicas|posint|Number of pods (default: the chart value for the profile)"
+          - no-wait
+          - rollback-on-failure
+        op: change
+        b: |
+          if tag == latest
+            fail 2 "The tag 'latest' is not a version. Deploy a fixed tag such as 1.0.0, so that you always know which build is running."
+          end
+          <<pre>>
+          <<pre2>>
+          let repo = fn tk_java_image <<app>> ${image}
+          let sp = fn tk_spring_profile
+          set issuer = https://${CFG.KEYCLOAK_HOST}/realms/${CFG.KEYCLOAK_REALM}
+          set internal = http://keycloak.${CFG.KEYCLOAK_NAMESPACE}.svc.${DOMAIN}:8080/realms/${CFG.KEYCLOAK_REALM}
+          set pv = ${ROOT}/helm/java-application/values-${CFG.PLATFORM}.yaml
+          if !ok fn tk_path_exists ${pv}
+            set pv = ""
+          end
+          helm-install <<app>> ${ROOT}/helm/java-application ${NS} "" [--values=${pv}] --set=image.repository=${repo} --set=image.tag=${tag} --set=image.pullPolicy=${CFG.IMAGE_PULL_POLICY} --set=springProfiles=${sp} [--set=replicaCount=${replicas}] <<sets>>
+          if !dry-run
+            note "Deployed <<app>> with the image ${repo}:${tag}. Check it: get-java-application-status --name <<app>> --namespace ${NS}; then <<try>> --namespace ${NS}."
+          end
+        ex:
+          - "--namespace demo --tag 1.0.0 --profile kind --dry-run"
+          - "--namespace demo --tag 1.0.0 --profile kind"
+          - "--namespace demo --image registry.example.com/<<app>> --tag 1.0.0 --replicas 2 --profile aks"
+        noauto_ex: true
+        w: ["First installation of <<app>>.", "A new image tag was built (the same command upgrades the release).", "The configuration profile changed."]
+        notes:
+          - "Needs: <<needs>>"
+          - "The image must be reachable for the cluster: on Kind run load-java-image-kind first; with a registry run push-java-docker-image."
+          - "Running it again is safe: Helm upgrades the release in place (a rolling update, no downtime with two or more replicas)."
+          - "--dry-run lets Helm render the chart and the API server check it; nothing is changed."
+          - "More Helm values: --values FILE (repeatable). The values this script sets win over the files of the profile; your --values files are applied after the profile file."
+          - "The pod runs as a non-root user with a read-only file system; settings are documented in applications/<<app>>/README.md."
+        rel: [build-java-docker-image, load-java-image-kind, push-java-docker-image, get-java-application-status, get-java-application-logs, upgrade-java-application, delete-java-application]
+
+tasks:
+  upgrade-java-application:
+    p: Change the image tag (or the number of pods) of a deployed application and keep all its other settings.
+    a: [*app, "tag|name|New image tag", "image|str|New image repository", "replicas|posint|New number of pods", no-wait, rollback-on-failure]
+    op: change
+    b: |
+      if tag == latest
+        fail 2 "The tag 'latest' is not a version. Give a fixed tag such as 1.0.1."
+      end
+      if !tag and !image and !replicas
+        fail 2 "Nothing to change: give --tag, --image or --replicas."
+      end
+      if !ok h status ${name} --namespace=${NS}
+        fail 6 "${name} is not deployed in namespace ${NS}. Install it with deploy-${name} --tag 1.0.0."
+      end
+      helm-install ${name} ${ROOT}/helm/java-application ${NS} "" --reuse-values [--set=image.tag=${tag}] [--set=image.repository=${image}] [--set=replicaCount=${replicas}]
+      if !dry-run
+        note "Upgraded ${name}. Undo with rollback-java-application --name ${name} --namespace ${NS}."
+      end
+    ex: ["--namespace demo --name java-api-server --tag 1.0.1 --dry-run", "--namespace demo --name java-api-server --tag 1.0.1", "--namespace demo --name java-api-server --replicas 3"]
+    noauto_ex: true
+    downtime: "None with two or more replicas (rolling update). With one replica the application is unreachable for a few seconds while the new pod starts."
+    notes: ["All other values of the release are kept (helm upgrade --reuse-values). To change settings that the deploy script sets, run deploy-NAME again.", "The new image must be reachable for the cluster (load-java-image-kind or push-java-docker-image).", "Do not set --replicas for an application that an HPA or a KEDA ScaledObject scales: the autoscaler decides."]
+    rel: [deploy-java-api-server, rollback-java-application, get-java-application-status, check-scaling-target]
+
+  restart-java-application:
+    p: Restart the pods of one application one after the other (for example after a Secret changed).
+    a: [*app, "no-wait!|Return right away instead of waiting until the new pods are Ready"]
+    op: change
+    b: |
+      if !ok kn get deployment ${name} -o name
+        fail 6 "${name} is not deployed in namespace ${NS}."
+      end
+      mutate-preview "Restart the pods of deployment ${name} (rolling restart)" rollout restart deployment/${name}
+      if !dry-run and !no-wait
+        rollout-wait deployment/${name}
+      end
+    ex: ["--namespace demo --name java-web-client --dry-run", "--namespace demo --name java-web-client"]
+    noauto_ex: true
+    downtime: "None with two or more replicas. With one replica the application is unreachable for a few seconds. Signed-in users of java-web-client and java-admin must sign in again (sessions live in the pod)."
+    notes: ["Use it after a Secret or ConfigMap changed: environment variables are read only when a pod starts.", "Kubernetes starts a new pod, waits until it is Ready and only then stops an old one.", "kubectl has no dry run for a restart, so --dry-run shows a clearly marked preview of the command."]
+    rel: [restart-deployment, get-java-application-status, rotate-keycloak-client-secret, configure-java-mtls]
+
+  rollback-java-application:
+    p: Return one application to an earlier Helm revision (by default the previous one).
+    a: [*app, "to-revision|posint|Revision to return to (default: the previous one; see get-helm-release-history)"]
+    op: change
+    traits: [kube, ns, change, confirm]
+    b: |
+      if !ok h status ${name} --namespace=${NS}
+        fail 6 "${name} is not deployed in namespace ${NS}."
+      end
+      let? revisions = count grep revision: h history ${name} --namespace=${NS} --max=2 -o yaml
+      if !to-revision and revisions == 1
+        fail 6 "${name} has only one revision, so there is nothing earlier to return to. (A release gets a new revision with every upgrade.)"
+      end
+      call rollback-helm-release --release ${name} --namespace ${NS} [--to-revision=${to-revision}] ?yes:--yes ?dry-run:--dry-run
+    ex: ["--namespace demo --name java-api-server --dry-run", "--namespace demo --name java-api-server", "--namespace demo --name java-api-server --to-revision 3"]
+    noauto_ex: true
+    downtime: "Like an upgrade: none with two or more replicas."
+    notes: ["A rollback returns the image tag and every chart value of that revision. Data in Keycloak or PostgreSQL is not touched.", "The rollback itself becomes a new revision, so it can be undone the same way.", "--dry-run asks Helm what it would do; nothing is changed."]
+    rel: [rollback-helm-release, get-helm-release-history, upgrade-java-application, get-java-application-status]
+
+  delete-java-application:
+    p: Remove one application from the cluster (its Helm release with Deployment, Service and ServiceAccount).
+    a: [*app]
+    op: destroy
+    b: |
+      if !ok h status ${name} --namespace=${NS}
+        note "${name} is not deployed in namespace ${NS}. Nothing to remove."
+      else
+        helm-uninstall ${name} ${NS}
+        if !dry-run
+          note "Kept on purpose: the Secrets the application used (client secret, certificates). Remove them with delete-secret when they are no longer needed."
+        end
+      end
+    ex: ["--namespace demo --name java-mtls-client --dry-run", "--namespace demo --name java-mtls-client", "--namespace demo --name java-mtls-client --yes"]
+    noauto_ex: true
+    downtime: "The application stops and its address stops answering."
+    notes: ["Only the Helm release of this application is removed. Keycloak clients, Secrets, routes (istio-routing) and security policies are separate and stay.", "The applications keep no data in the cluster, so nothing is lost; the products of java-api-server live in memory and start from the three samples again."]
+    rel: [deploy-java-api-server, uninstall-helm-release, cleanup-demo, delete-secret]
+
+  get-java-application-status:
+    p: Show whether one application is deployed and healthy - release, image, pods, restarts and recent problems.
+    a: [*app]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Java application ${name}"
+      check "The Helm release exists" ok "" 6 "${name} is not installed in this namespace." "list-helm-releases get-helm-release-status" h status ${name} --namespace=${NS} -o json
+      if ok kn get deployment ${name} -o name
+        show "Image" tpl @images-of deployment ${name}
+        show "Ready pods / wanted pods" tpl @ready-of deployment ${name}
+        check "All wanted pods are Ready" match '^([1-9][0-9]*)/\1$' 15 "Not every pod is Ready (or the Deployment is scaled to zero). Look at the pod states below and at the logs." "get-java-application-logs get-java-application-errors diagnose-deployment" tpl @ready-of deployment ${name}
+        evidence "Pods" tpl @pod-states pods --selector=app.kubernetes.io/name=${name}
+        wcheck "No container is waiting or stopped with an error" empty "" 15 "A container cannot start or keeps crashing. ImagePullBackOff: the image is not reachable (load-java-image-kind, push-java-docker-image). CrashLoopBackOff: read the logs; a missing client secret or certificate stops the start with a clear message." "get-java-application-logs diagnose-crashloop diagnose-image-pull" tpl @bad-containers pods --selector=app.kubernetes.io/name=${name}
+        wcheck "No warning events for its pods" empty "" 15 "Kubernetes reported problems (failed probes, scheduling, image pulls)." "get-deployment-events diagnose-probe-failure" tpl @warn-events events --field-selector=type=Warning,involvedObject.kind=Pod
+        show "Service ports" tpl '{{range .spec.ports}}{{.name}}={{.port}} {{end}}' service ${name}
+      else
+        skip "Deployment" "not found - deploy it with deploy-${name}"
+      end
+      endreport
+    ex: ["--namespace demo --name java-api-server", "--namespace demo --name java-api-server --output json", "--namespace demo --name java-web-client --output html --output-file ./reports/java-web-client.html"]
+    noauto_ex: true
+    notes: ["Ready means the readiness probe of the application (/actuator/health/readiness on the management port) answers.", "The check of warning events covers all pods of the namespace; the pod names tell you which application is meant."]
+    rel: [get-java-application-logs, get-java-application-errors, check-java-health, get-deployment-status, diagnose-deployment, diagnose-java-startup]
+
+  get-java-application-logs:
+    p: Show the logs of one application (all its pods), with passwords and tokens masked.
+    a: [*app, since, tail, previous, follow, search]
+    op: read
+    fmt: text
+    b: |
+      call get-java-logs --app ${name} --namespace ${NS} [--since=${since}] [--tail=${tail}] ?previous:--previous ?follow:--follow [--search=${search}]
+    ex: ["--namespace demo --name java-api-server", "--namespace demo --name java-web-client --since 15m --search ERROR", "--namespace demo --name java-admin --search security-event", "--namespace demo --name java-api-server --follow"]
+    noauto_ex: true
+    notes: ["--previous shows the logs of the container that crashed before the current one started: the place to look after a CrashLoopBackOff.", "The applications never log tokens or secrets; the masking is a second safety net."]
+    rel: [get-java-logs, get-java-application-errors, get-java-application-status, diagnose-java-startup]
+
+  get-java-application-errors:
+    p: Show only the error lines and stack traces in the logs of one application.
+    a: [*app, since, tail, previous]
+    op: read
+    fmt: text
+    b: |
+      call get-application-errors --name ${name} --namespace ${NS} [--since=${since}] [--tail=${tail}] ?previous:--previous
+    ex: ["--namespace demo --name java-api-server", "--namespace demo --name java-web-client --since 1h"]
+    noauto_ex: true
+    notes: ["No output means no error lines were found in the chosen time - it does not prove the application works. Check get-java-application-status and check-java-health as well."]
+    rel: [get-application-errors, get-java-application-logs, summarize-errors, diagnose-java-startup]
+
+  check-java-health:
+    p: Ask one application whether it is alive and ready (Spring Boot health endpoints on the management port).
+    a: [*app, *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set base = http://${name}.${NS}.svc.${DOMAIN}:8081/actuator/health
+      report "Health of ${name}"
+      field "From" "pod ${from-pod} in namespace ${NS}"
+      field "Address" "${base}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "Liveness: the application is running (200)" eq 200 15 "000 = no answer (pod not running, wrong name, or blocked by a network or mesh policy). 503 = the application says it is broken and will be restarted." "get-java-application-status get-java-application-logs diagnose-service" fn tk_pod_http ${NS} ${from-pod} GET ${base}/liveness "" ${max-time}
+      check "Readiness: the application accepts requests (200)" eq 200 15 "503 = the application runs but is not ready (still starting, or shutting down). Kubernetes sends it no traffic meanwhile." "get-java-application-logs diagnose-probe-failure" fn tk_pod_http ${NS} ${from-pod} GET ${base}/readiness "" ${max-time}
+      show "Overall health" px ${from-pod} curl --silent --max-time ${max-time} ${base}
+      endreport
+    ex: ["--namespace demo --name java-api-server", "--namespace demo --name java-web-client --from-pod tk-mesh-test", "--namespace demo --name java-api-server --output json"]
+    noauto_ex: true
+    x: "A shop assistant can be at work (alive) and still not ready to serve because the till is starting up. Kubernetes asks both questions again and again: a pod that is not alive is restarted, a pod that is not ready simply gets no customers for a while."
+    notes: [*podnote, "Liveness and readiness are the same endpoints the kubelet uses for its probes.", "The management port 8081 is never routed from the gateway."]
+    rel: [check-java-readiness, check-java-metrics, get-java-application-status, deploy-curl-test-pod, diagnose-probe-failure]
+
+  check-java-readiness:
+    p: Check that every pod of one application is Ready and that its Service has endpoints.
+    a: [*app]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      report "Readiness of ${name}"
+      check "The Deployment exists" ok "" 6 "${name} is not deployed in this namespace." "get-java-application-status" kn get deployment ${name} -o name
+      show "Ready pods / wanted pods" tpl @ready-of deployment ${name}
+      check "All wanted pods are Ready" match '^([1-9][0-9]*)/\1$' 15 "Not every pod is Ready. A pod is Ready when /actuator/health/readiness answers 200." "get-java-application-status get-java-application-logs diagnose-probe-failure" tpl @ready-of deployment ${name}
+      wcheck "No pod is Running but not Ready" empty "" 15 "The container runs but its readiness probe fails: the application is still starting or reports a problem." "get-java-application-logs diagnose-probe-failure" tpl @not-ready-pods pods --selector=app.kubernetes.io/name=${name}
+      check "The Service has ready endpoints" nonempty "" 15 "No pod stands behind the Service, so every request fails (503 at the gateway)." "get-service-endpoints diagnose-service diagnose-503" tpl '{{range .items}}{{range .endpoints}}{{if .conditions.ready}}{{range .addresses}}{{.}} {{end}}{{end}}{{end}}{{end}}' endpointslices.discovery.k8s.io --selector=kubernetes.io/service-name=${name}
+      endreport
+    ex: ["--namespace demo --name java-api-server", "--namespace demo --name java-api-server --output json"]
+    noauto_ex: true
+    notes: ["This check only reads Kubernetes objects; it needs no test pod. check-java-health asks the application itself.", "During a rolling update a short time with fewer Ready pods is normal."]
+    rel: [check-java-health, get-java-application-status, get-service-endpoints, diagnose-probe-failure]
+
+  test-java-api:
+    p: Test java-api-server from inside the cluster - public greeting, refusal without a token and (optionally) calls with a real token.
+    a:
+      - "service=java-api-server|k8sname|Service of the API"
+      - "port=8080|port|Service port"
+      - "token-file|file|File with an access token (get-access-token) for the positive tests"
+      - "expect-products=200|enum:200,403|Expected status of GET /api/products WITH the token (403 when the token has none of the roles viewer, user, developer, admin, service-reader)"
+      - "expect-admin=403|enum:200,403|Expected status of GET /api/admin/status WITH the token (200 only for the role admin)"
+      - *frompod
+      - *maxtime
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set base = http://${service}.${NS}.svc.${DOMAIN}:${port}
+      report "Java API test"
+      field "From" "pod ${from-pod} in namespace ${NS}"
+      field "API" "${base}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "GET /api/hello is public (200)" eq 200 15 "000 = the API did not answer (not deployed, wrong name, or blocked by a policy). 403 = an Istio AuthorizationPolicy does not list /api/hello as public. 401 = a made-up Authorization header was sent." "get-java-application-status diagnose-service get-authorization-policies" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/hello "" ${max-time}
+      check "GET /api/products without a token is refused (401 or 403)" match '^(401|403)$' 15 "The API answered a request without a token. 200 would mean the products are public: the security configuration of the application is not active." "get-java-application-logs get-request-authentication" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/products "" ${max-time}
+      check "An address that does not exist is not revealed (401 or 403)" match '^(401|403)$' 15 "Unknown addresses should be refused like protected ones." "" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/does-not-exist "" ${max-time}
+      if token-file
+        check "GET /api/security/identity with the token (200)" eq 200 15 "401 = the token is not valid for this API: wrong issuer, wrong audience (must contain java-api-server), expired, or the API cannot fetch Keycloak's keys. Tokens live only a few minutes: fetch a fresh one." "decode-jwt check-oidc-issuer check-oidc-audience check-jwks diagnose-jwt" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/security/identity ${token-file} ${max-time}
+        check "GET /api/products with the token (${expect-products})" eq ${expect-products} 15 "200 needs one of the roles viewer, user, developer, admin or service-reader in the token. 403 means the token is valid but carries none of them." "decode-jwt get-keycloak-user" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/products ${token-file} ${max-time}
+        check "GET /api/admin/status with the token (${expect-admin})" eq ${expect-admin} 15 "Only the role admin may read the administration status." "decode-jwt test-role-access" fn tk_pod_http ${NS} ${from-pod} GET ${base}/api/admin/status ${token-file} ${max-time}
+      else
+        skip "Calls with a token" "no --token-file given (get one with get-access-token)"
+      end
+      endreport
+    ex:
+      - "--namespace demo"
+      - "--namespace demo --token-file ./output/service.token"
+      - "--namespace demo --token-file ./output/admin.token --expect-admin 200"
+      - "--namespace demo --from-pod tk-mesh-test --output json"
+    noauto_ex: true
+    x: "A new security guard is tested before the store opens: a colleague walks up without a badge (must be stopped), asks for a door that does not exist (must be stopped too) and then shows a real badge (must be let in - but only through the doors the badge allows)."
+    notes: [*podnote, "Without a token the application answers 401; when an Istio AuthorizationPolicy requires a token the sidecar answers 403 before the request reaches the application. Both are correct refusals.", "The token is sent on standard input of the test pod's curl and never appears in a command line or in the output. Tokens expire after a few minutes."]
+    rel: [get-access-token, test-api-authentication, test-api-authorization, test-role-access, test-jwt-authentication, get-java-application-status]
+
+  test-java-mtls:
+    p: Run the mutual TLS demonstrations of java-mtls-client against java-mtls-server - one call that must work and three that must be refused.
+    a: ["client=java-mtls-client|k8sname|Service of the client application", "port=8080|port|Port of the client application", *frompod, *maxtime]
+    op: read
+    fmt: text,json,yaml,csv,markdown,html
+    b: |
+      set base = http://${client}.${NS}.svc.${DOMAIN}:${port}
+      report "Java mutual TLS test"
+      field "From" "pod ${from-pod} in namespace ${NS}"
+      field "Client application" "${base}"
+      check "The test pod is Ready" eq "True" 6 "The test pod is missing or not Ready. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+      check "The client application answers" eq 200 15 "java-mtls-client did not answer. Deploy it (deploy-java-mtls-client) and check its status." "get-java-application-status deploy-java-mtls-client" fn tk_pod_http ${NS} ${from-pod} GET ${base}/ "" ${max-time}
+      check "With a client certificate the call works" eq 200 15 "502 = the handshake or the server refused the call. Typical reasons: the certificates in the two Secrets do not come from the same CA, the server name in the address is not in the server certificate, a certificate expired, or the client name is not on the server's guest list. Inside a mesh the port 8443 of the server needs a mutual TLS exception." "configure-java-mtls validate-certificate-chain verify-certificate-san get-java-application-logs enable-workload-mtls" fn tk_pod_http ${NS} ${from-pod} GET ${base}/call "" 30
+      check "Without a client certificate the server refuses" eq 200 15 "502 = the call was NOT refused (the server does not insist on a certificate), or the server could not be reached at all, which proves nothing. The report below says which." "get-java-application-logs" fn tk_pod_http ${NS} ${from-pod} GET ${base}/call/no-client-certificate "" 30
+      check "A client that does not trust the CA refuses the server" eq 200 15 "502 = the client accepted a server certificate it should not trust, or the server could not be reached." "get-java-application-logs" fn tk_pod_http ${NS} ${from-pod} GET ${base}/call/untrusted-server "" 30
+      check "A wrong host name is refused (host name verification)" eq 200 15 "502 = the client accepted a certificate that was not issued for the address it called, or the server could not be reached." "verify-certificate-san get-java-application-logs" fn tk_pod_http ${NS} ${from-pod} GET ${base}/call/wrong-host-name "" 30
+      evidence "Report of the client application (no secrets: certificates are public, keys are never shown)" px ${from-pod} curl --silent --max-time 60 ${base}/call/all
+      endreport
+    ex: ["--namespace demo", "--namespace demo --from-pod tk-mesh-test", "--namespace demo --output json"]
+    noauto_ex: true
+    x: "Four visitors try the bank vault. The first shows a valid ID card and checks the bank's licence: he gets in. The second shows no card. The third does not believe the licence. The fourth asked for another bank. The last three must stay outside - if any of them gets in, the vault is not safe."
+    notes:
+      - *podnote
+      - "For the three controlled failures 200 means 'refused, as it must be'. The client application turns the outcome into a status so that this script can check it."
+      - "An HTTP 200 from an ordinary request does not prove mutual TLS. These checks prove it by showing that the same call fails as soon as the certificate, the trust or the name is taken away."
+      - "This is mutual TLS done by the applications themselves. Mutual TLS done by the mesh is tested with verify-mtls and test-mtls-rejection."
+    rel: [configure-java-mtls, deploy-java-mtls-server, deploy-java-mtls-client, verify-mtls, test-invalid-certificate, validate-certificate-chain]

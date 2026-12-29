@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Keycloak Installation - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="keycloak-installation">Keycloak Installation</h1>
+<blockquote>
+<p>Install the identity provider with its PostgreSQL database - with
+passwords that are generated, stored as Secrets and never typed.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Keycloak is an open-source identity provider. It keeps the users,
+shows the login page, and issues signed tokens that applications trust.
+It stores its data in a PostgreSQL database.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Every application that builds its own login builds its own security
+holes. With one identity provider, users sign in once, passwords live in
+one well-guarded place, and applications only check tokens.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The toolkit installs PostgreSQL and Keycloak from its own charts in
+<code>helm/</code>. Passwords are created by scripts, stored as
+Kubernetes Secrets and referenced by the charts - they appear in no
+values file and on no command line.</p>
+<p>Keycloak needs to know its public address (KEYCLOAK_HOST), because
+that address becomes the <strong>issuer</strong> written into every
+token.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Keycloak is like the employee identification office: it checks who
+you are once and hands out the badges every department trusts.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Keycloak is like the student ID office: it checks who you are once
+and issues the ID every classroom trusts.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Keycloak authentication</strong></p>
+<figure><img src="img/keycloak-authentication.png" alt="Diagram: Keycloak authentication"><figcaption>Keycloak authentication</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code>, <code>helm</code>, and a storage class for the
+database volume.</li>
+<li>A host name for Keycloak and, for browsers, the Istio gateway.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Check: <code>check-keycloak-prerequisites</code>.</li>
+<li>Database first: <code>create-postgresql-secret</code>,
+<code>install-postgresql</code>,
+<code>check-postgresql-readiness</code>.</li>
+<li>Then Keycloak: <code>create-keycloak-admin-secret</code>,
+<code>install-keycloak</code>.</li>
+<li>Check it: <code>get-keycloak-status</code>,
+<code>check-keycloak-database</code>,
+<code>check-keycloak-hostname</code>.</li>
+<li>Next comes the realm: see the realm guide.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KEYCLOAK_NAMESPACE</code></td>
+<td><code>identity</code></td>
+<td>Namespace of Keycloak.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_HOST</code></td>
+<td><code>keycloak.demo.local</code></td>
+<td>Public host name; becomes part of the issuer.</td>
+</tr>
+<tr class="odd">
+<td><code>KEYCLOAK_HTTPS_PORT</code></td>
+<td><code>8443</code></td>
+<td>Public HTTPS port, if it is not 443.</td>
+</tr>
+<tr class="even">
+<td><code>POSTGRES_NAMESPACE</code></td>
+<td><code>database</code></td>
+<td>Namespace of PostgreSQL.</td>
+</tr>
+<tr class="odd">
+<td><code>POSTGRES_DATABASE</code></td>
+<td><code>keycloak</code></td>
+<td>Database that Keycloak uses.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_WORKLOAD</code></td>
+<td><code>statefulset/keycloak</code></td>
+<td>Name of the Keycloak workload.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check that everything Keycloak needs is in place before installing
+it (Secrets, database, namespace, gateway)</td>
+<td><code>./scripts/24-keycloak/check-keycloak-prerequisites.sh --namespace demo</code></td>
+<td><code>scripts\24-keycloak\check-keycloak-prerequisites.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Generate the database passwords and store them as Kubernetes Secrets
+- for PostgreSQL and (the same application password) for Keycloak</td>
+<td><code>./scripts/28-postgresql/create-postgresql-secret.sh --dry-run</code></td>
+<td><code>scripts\28-postgresql\create-postgresql-secret.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Install PostgreSQL with the toolkit's Helm chart (or upgrade it when
+it is already installed)</td>
+<td><code>./scripts/28-postgresql/install-postgresql.sh --dry-run</code></td>
+<td><code>scripts\28-postgresql\install-postgresql.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Check that PostgreSQL is up and answers SQL, and that the Keycloak
+database and user exist</td>
+<td><code>./scripts/28-postgresql/check-postgresql-readiness.sh</code></td>
+<td><code>scripts\28-postgresql\check-postgresql-readiness.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Create the Secret with Keycloak's first administrator (user name and
+a generated or given password)</td>
+<td><code>./scripts/24-keycloak/create-keycloak-admin-secret.sh --dry-run</code></td>
+<td><code>scripts\24-keycloak\create-keycloak-admin-secret.bat --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Install Keycloak with the toolkit's Helm chart (or upgrade it when
+it is already installed)</td>
+<td><code>./scripts/24-keycloak/install-keycloak.sh --dry-run</code></td>
+<td><code>scripts\24-keycloak\install-keycloak.bat --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Show a one-page status of Keycloak - workload, pods, version,
+addresses and health</td>
+<td><code>./scripts/24-keycloak/get-keycloak-status.sh --namespace demo</code></td>
+<td><code>scripts\24-keycloak\get-keycloak-status.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Show Keycloak's readiness health check (including the database
+connection), asked inside the pod</td>
+<td><code>./scripts/24-keycloak/get-keycloak-health.sh</code></td>
+<td><code>scripts\24-keycloak\get-keycloak-health.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Check Keycloak's database connection - Secret, address, reachability
+from the pod and Keycloak's own health check</td>
+<td><code>./scripts/24-keycloak/check-keycloak-database.sh</code></td>
+<td><code>scripts\24-keycloak\check-keycloak-database.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that Keycloak's configured hostname matches the profile and
+that it is an https address</td>
+<td><code>./scripts/24-keycloak/check-keycloak-hostname.sh --namespace demo</code></td>
+<td><code>scripts\24-keycloak\check-keycloak-hostname.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>Check that the administration helper inside the Keycloak pod can
+sign in with the administrator Secret</td>
+<td><code>./scripts/24-keycloak/check-keycloak-admin-access.sh --namespace demo</code></td>
+<td><code>scripts\24-keycloak\check-keycloak-admin-access.bat --namespace demo</code></td>
+</tr>
+<tr class="even">
+<td>Forward a local port to Keycloak's HTTP port for a quick look
+without the gateway (not for signing in)</td>
+<td><code>./scripts/24-keycloak/port-forward-keycloak.sh</code></td>
+<td><code>scripts\24-keycloak\port-forward-keycloak.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3
+id="check-keycloak-prerequisites"><code>check-keycloak-prerequisites</code></h3>
+<p>Check that everything Keycloak needs is in place before installing it
+(Secrets, database, namespace, gateway).</p>
+<p>Keycloak is like the employee identification office: it checks who
+you are once and hands out the badges every department trusts. This
+script inspects the Keycloak servers and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;ns&gt; -o name</code></li>
+<li><code>kubectl get secret keycloak-admin -o name</code></li>
+<li><code>kubectl get secret keycloak-db -o name</code></li>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secret demo-tls --namespace=&lt;istio_gateway_namespace&gt; -o name</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/check-keycloak-prerequisites.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="create-postgresql-secret"><code>create-postgresql-secret</code></h3>
+<p>Generate the database passwords and store them as Kubernetes Secrets
+- for PostgreSQL and (the same application password) for Keycloak.</p>
+<p>The database and Keycloak must share one secret: the password of the
+database user. This script rolls it once and puts a copy into each one's
+safe, plus a separate master password for the database
+administrator.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get namespace &lt;keycloak-namespace&gt; -o name</code></li>
+<li><code>kubectl get secret postgresql-auth -o name</code></li>
+<li><code>kubectl create secret generic postgresql-auth --from-literal=username=&lt;username&gt; --from-literal=database=&lt;database&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl patch secret postgresql-auth --type=merge --patch-file=&lt;tmp&gt;/superuser.json (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl patch secret postgresql-auth --type=merge --patch-file=&lt;tmp&gt;/app.json (adds --dry-run=server with --dry-run)</code></li>
+<li><code>kubectl create secret generic keycloak-db --namespace=&lt;keycloak-namespace&gt; --from-literal=username=&lt;username&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/28-postgresql/create-postgresql-secret.sh</code></li>
+</ul>
+<h3 id="install-postgresql"><code>install-postgresql</code></h3>
+<p>Install PostgreSQL with the toolkit's Helm chart (or upgrade it when
+it is already installed).</p>
+<p>PostgreSQL is the filing cabinet of the ID office. Pods come and go,
+so the cabinet's drawers are not kept in the pod: they live on a
+PersistentVolume, a disk that survives restarts.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl create namespace &lt;ns&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl get secret postgresql-auth -o name</code></li>
+<li><code>kubectl get namespace &lt;ns&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>helm upgrade --install &lt;pinned postgresql chart from config/versions.yaml&gt; --wait [--values=&lt;pv&gt;] [--set=persistence.storageClass=&lt;storage-class&gt;] [--set=persistence.size=&lt;storage-size&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/28-postgresql/install-postgresql.sh</code></li>
+</ul>
+<h3
+id="check-postgresql-readiness"><code>check-postgresql-readiness</code></h3>
+<p>Check that PostgreSQL is up and answers SQL, and that the Keycloak
+database and user exist.</p>
+<p>PostgreSQL is like the store's permanent ledger: sales and stock
+records that must never be lost. This script inspects the PostgreSQL
+databases and tells you PASS or FAIL for each thing it looked at. It
+only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods --selector=app.kubernetes.io/name=postgresql -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/28-postgresql/check-postgresql-readiness.sh --database keycloak --username keycloak --output json</code></li>
+</ul>
+<h3
+id="create-keycloak-admin-secret"><code>create-keycloak-admin-secret</code></h3>
+<p>Create the Secret with Keycloak's first administrator (user name and
+a generated or given password).</p>
+<p>This is the master key of the ID office. The script makes a new key,
+locks it straight into the safe (a Kubernetes Secret) and never shows
+it. Keycloak takes it from the safe when it starts for the first
+time.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret &lt;name&gt; -o name</code></li>
+<li><code>kubectl create secret generic &lt;name&gt; --from-literal=username=&lt;username&gt; --dry-run=client -o yaml | kubectl apply -f -</code></li>
+<li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/admin-password.json (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/create-keycloak-admin-secret.sh</code></li>
+</ul>
+<h3 id="install-keycloak"><code>install-keycloak</code></h3>
+<p>Install Keycloak with the toolkit's Helm chart (or upgrade it when it
+is already installed).</p>
+<p>Installing Keycloak is opening the ID office: the office (a pod) gets
+its filing cabinet (the PostgreSQL database), its public counter address
+(the hostname) and its first clerk (the administrator from the
+Secret).</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get secret keycloak-admin -o name</code></li>
+<li><code>kubectl get secret keycloak-db -o name</code></li>
+<li><code>helm upgrade --install &lt;pinned keycloak chart from config/versions.yaml&gt; --wait [--values=&lt;pv&gt;] --set=mode=&lt;mode&gt; --set=hostname.url=https://&lt;host&gt; --set=database.host=postgresql.&lt;postgres_namespace&gt;.svc.&lt;domain&gt; [--set=replicaCount=&lt;replicas&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/install-keycloak.sh</code></li>
+</ul>
+<h3 id="get-keycloak-status"><code>get-keycloak-status</code></h3>
+<p>Show a one-page status of Keycloak - workload, pods, version,
+addresses and health.</p>
+<p>Keycloak is like the employee identification office: it checks who
+you are once and hands out the badges every department trusts. This
+script reads the current Keycloak servers and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get statefulsets --selector=app.kubernetes.io/name=keycloak -o name</code></li>
+<li><code>kubectl get statefulsets --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get endpointslices.discovery.k8s.io --selector=kubernetes.io/service-name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get events -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/get-keycloak-status.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="get-keycloak-health"><code>get-keycloak-health</code></h3>
+<p>Show Keycloak's readiness health check (including the database
+connection), asked inside the pod.</p>
+<p>Readiness answers 'can the office serve the next visitor right now?'.
+It turns DOWN when the database is gone, and Kubernetes then stops
+sending traffic to that pod.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+</ul>
+<h3
+id="check-keycloak-database"><code>check-keycloak-database</code></h3>
+<p>Check Keycloak's database connection - Secret, address, reachability
+from the pod and Keycloak's own health check.</p>
+<p>Keycloak is like the employee identification office: it checks who
+you are once and hands out the badges every department trusts. This
+script inspects the Keycloak servers and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get statefulsets --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get secret keycloak-db -o name</code></li>
+<li><code>kubectl get secret keycloak-db -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl logs --selector=app.kubernetes.io/name=keycloak --container=keycloak --tail=2000</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/check-keycloak-database.sh --output json</code></li>
+</ul>
+<h3
+id="check-keycloak-hostname"><code>check-keycloak-hostname</code></h3>
+<p>Check that Keycloak's configured hostname matches the profile and
+that it is an https address.</p>
+<p>The hostname is the address printed on every ID card the office
+issues. If the office prints 'Main Street 1' while everyone visits it at
+'Station Road 5', the cards look forged.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get statefulsets --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get virtualservices.networking.istio.io --all-namespaces -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/check-keycloak-hostname.sh --namespace demo --output json</code></li>
+</ul>
+<h3
+id="check-keycloak-admin-access"><code>check-keycloak-admin-access</code></h3>
+<p>Check that the administration helper inside the Keycloak pod can sign
+in with the administrator Secret.</p>
+<p>Keycloak is like the employee identification office: it checks who
+you are once and hands out the badges every department trusts. This
+script inspects the Keycloak servers and tells you PASS or FAIL for each
+thing it looked at. It only looks; it never fixes.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods --selector=app.kubernetes.io/name=keycloak -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/check-keycloak-admin-access.sh --namespace demo --output json</code></li>
+</ul>
+<h3 id="port-forward-keycloak"><code>port-forward-keycloak</code></h3>
+<p>Forward a local port to Keycloak's HTTP port for a quick look without
+the gateway (not for signing in).</p>
+<p>Keycloak is like the employee identification office: it checks who
+you are once and hands out the badges every department trusts. This
+script opens a temporary tunnel from this computer to something inside
+the cluster.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl port-forward --namespace=&lt;ns&gt; --address=&lt;address&gt; service/keycloak &lt;local-port&gt;:8080</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/24-keycloak/port-forward-keycloak.sh --local-port 9080</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-keycloak-prerequisites</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>create-postgresql-secret</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>install-postgresql</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>check-postgresql-readiness</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>create-keycloak-admin-secret</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>install-keycloak</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>get-keycloak-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-keycloak-health</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>check-keycloak-database</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>check-keycloak-hostname</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>check-keycloak-admin-access</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>port-forward-keycloak</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/24-keycloak/get-keycloak-status.sh --namespace demo</code>
+- Show a one-page status of Keycloak - workload, pods, version,
+addresses and health.</li>
+<li><code>./scripts/24-keycloak/check-keycloak-database.sh</code> -
+Check Keycloak's database connection - Secret, address, reachability
+from the pod and Keycloak's own health check.</li>
+<li><code>./scripts/24-keycloak/check-keycloak-hostname.sh --namespace demo</code>
+- Check that Keycloak's configured hostname matches the profile and that
+it is an https address.</li>
+<li><code>./scripts/24-keycloak/check-keycloak-discovery.sh</code> -
+Check that a realm's OpenID Connect discovery document is served and
+complete.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Running Keycloak in development mode for real use.</td>
+<td>The chart uses production mode (<code>start</code>). Development
+mode is for a laptop only.</td>
+</tr>
+<tr class="even">
+<td>A wrong or changing host name.</td>
+<td>The issuer in tokens changes with it, and applications reject every
+token. Fix KEYCLOAK_HOST once.</td>
+</tr>
+<tr class="odd">
+<td>Typing the admin password into a command.</td>
+<td>Let <code>create-keycloak-admin-secret</code> generate it, or read
+it from a protected file.</td>
+</tr>
+<tr class="even">
+<td>Deleting the database volume with the release.</td>
+<td>Uninstalling keeps the volume. Deleting it is a separate, confirmed
+step.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Keycloak does not become ready.</td>
+<td><code>diagnose-keycloak</code></td>
+</tr>
+<tr class="even">
+<td>Database errors in the log.</td>
+<td><code>diagnose-postgresql</code></td>
+</tr>
+<tr class="odd">
+<td>Login redirects to a wrong address.</td>
+<td><code>check-keycloak-hostname</code></td>
+</tr>
+<tr class="even">
+<td>The volume stays Pending.</td>
+<td><code>diagnose-pvc</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The administration console is not published through the gateway by
+default. Reach it with <code>port-forward-keycloak</code>.</li>
+<li>Passwords exist only in Kubernetes Secrets. Base64 in a Secret is
+not encryption: restrict who may read Secrets, and encrypt etcd.</li>
+<li>Use HTTPS for the public address; tokens and passwords travel over
+it.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Uninstalling removes the workloads, not the data volume. Back up
+first with <code>backup-keycloak</code> and
+<code>backup-postgresql</code>.</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/24-keycloak/uninstall-keycloak.sh --dry-run</code> -
+Remove the Keycloak release. The database, its data and the Secrets are
+kept.</li>
+<li><code>./scripts/28-postgresql/uninstall-postgresql.sh --dry-run</code>
+- Remove the PostgreSQL release. The data volume is kept unless
+--delete-data is given.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://www.keycloak.org/server/configuration-production">https://www.keycloak.org/server/configuration-production</a></li>
+<li><a
+href="https://www.keycloak.org/server/hostname">https://www.keycloak.org/server/hostname</a></li>
+<li><a
+href="https://www.keycloak.org/server/reverseproxy">https://www.keycloak.org/server/reverseproxy</a></li>
+<li><a
+href="https://www.keycloak.org/observability/health">https://www.keycloak.org/observability/health</a></li>
+<li><a
+href="https://www.postgresql.org/docs/18/index.html">https://www.postgresql.org/docs/18/index.html</a></li>
+<li><a
+href="https://hub.docker.com/_/postgres">https://hub.docker.com/_/postgres</a></li>
+<li><a
+href="https://www.keycloak.org/server/db">https://www.keycloak.org/server/db</a></li>
+</ul>
+<hr />
+<p>Next: <a href="20-Keycloak-Realm-Configuration.html">Keycloak Realm
+Configuration</a> - Back to the <a href="README.html">list of
+guides</a>.</p>
+</body>
+</html>

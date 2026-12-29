@@ -1,0 +1,13 @@
+# AKS: a public Azure load balancer is created for this Service (Azure charges
+# apply). For an internal load balancer add the annotation
+# service.beta.kubernetes.io/azure-load-balancer-internal: "true".
+# If the AKS Istio add-on is enabled, do NOT install this chart: use the
+# managed gateway in aks-istio-ingress instead (check-aks-istio-addon).
+service:
+  type: LoadBalancer
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-health-probe-request-path: /healthz/ready
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5

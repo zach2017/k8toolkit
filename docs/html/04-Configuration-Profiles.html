@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Configuration Profiles - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="configuration-profiles">Configuration Profiles</h1>
+<blockquote>
+<p>One file per environment holds your settings; the command line always
+wins over the file.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>A profile is a small text file, <code>config/NAME.env</code>, with
+lines like <code>DEMO_NAMESPACE=demo</code>. There is an example for
+every kind of environment: <code>kind</code>,
+<code>docker-desktop</code>, <code>aks</code>, <code>generic</code>,
+<code>onprem</code> and <code>airgap</code>.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Without profiles you would type the same context, namespace and host
+names on every command - and one day type the wrong one. A profile makes
+"the test cluster" one word: <code>--profile kind</code>.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>A script looks for each setting in four places, in this order: the
+command line, an environment variable, the profile file, the built-in
+default. The first place that has a value wins.</p>
+<p>So a file can never override what you typed. Values that look like
+secrets are masked whenever settings are shown - and real secrets do not
+belong in a profile at all.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A configuration profile is like the opening-day checklist for one
+particular store: which doors, which tills, which opening hours.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A configuration profile is like the timetable for one particular
+class: which room, which teacher, which hours.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Where a setting comes from</strong></p>
+<figure><img src="img/config-precedence.png" alt="Diagram: Where a setting comes from"><figcaption>Where a setting comes from</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>The toolkit folder. No cluster is needed to work with profiles.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>See which profiles exist: <code>list-config-profiles</code>.</li>
+<li>Create yours from an example: <code>initialize-config</code> with
+<code>--name kind</code> (or another name).</li>
+<li>Edit <code>config/kind.env</code> in a text editor.</li>
+<li>Check the file: <code>validate-config</code>.</li>
+<li>Make it the default for your shell:
+<code>select-config-profile</code>. Or name it on each command with
+<code>--profile</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PLATFORM</code></td>
+<td><code>generic</code></td>
+<td>Kind of cluster: kind, docker-desktop, aks, generic.</td>
+</tr>
+<tr class="even">
+<td><code>KUBE_CONTEXT</code></td>
+<td><code>(empty)</code></td>
+<td>Context to use. Empty means the current one.</td>
+</tr>
+<tr class="odd">
+<td><code>DEFAULT_NAMESPACE</code></td>
+<td><code>(empty)</code></td>
+<td>Namespace used when a script needs one and none is given.</td>
+</tr>
+<tr class="even">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Namespace of the demonstration applications.</td>
+</tr>
+<tr class="odd">
+<td><code>OUTPUT_FORMAT</code></td>
+<td><code>table</code></td>
+<td>Default output: table, text, json, yaml, csv, markdown or html.</td>
+</tr>
+<tr class="even">
+<td><code>DEFAULT_TIMEOUT</code></td>
+<td><code>300</code></td>
+<td>Seconds to wait for the cluster.</td>
+</tr>
+<tr class="odd">
+<td><code>PROTECTED_NAMESPACES</code></td>
+<td><code>default,kube-system,kube-public,kube-node-lease,istio-system,aks-istio-system,gatekeeper-system,calico-system,tigera-operator</code></td>
+<td>Namespaces the toolkit refuses to delete or clean.</td>
+</tr>
+<tr class="even">
+<td><code>PROTECTED_CONTEXTS</code></td>
+<td><code>*prod*,*production*</code></td>
+<td>Contexts in which destructive scripts refuse to run.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>List the configuration profiles and show which one is active</td>
+<td><code>./scripts/01-configuration/list-config-profiles.sh</code></td>
+<td><code>scripts\01-configuration\list-config-profiles.bat</code></td>
+</tr>
+<tr class="even">
+<td>Create your own profile files (config/NAME.env) from the
+examples</td>
+<td><code>./scripts/01-configuration/initialize-config.sh</code></td>
+<td><code>scripts\01-configuration\initialize-config.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Remember a profile as the default for later commands on this
+computer</td>
+<td><code>./scripts/01-configuration/select-config-profile.sh --name kind</code></td>
+<td><code>scripts\01-configuration\select-config-profile.bat --name kind</code></td>
+</tr>
+<tr class="even">
+<td>Show every effective setting with its value and where the value came
+from</td>
+<td><code>./scripts/01-configuration/display-config.sh</code></td>
+<td><code>scripts\01-configuration\display-config.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Print the effective value of one configuration key</td>
+<td><code>./scripts/01-configuration/get-config-value.sh --key KEYCLOAK_NAMESPACE --profile kind</code></td>
+<td><code>scripts\01-configuration\get-config-value.bat --key KEYCLOAK_NAMESPACE --profile kind</code></td>
+</tr>
+<tr class="even">
+<td>Check the effective configuration for missing or invalid values</td>
+<td><code>./scripts/01-configuration/validate-config.sh</code></td>
+<td><code>scripts\01-configuration\validate-config.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="list-config-profiles"><code>list-config-profiles</code></h3>
+<p>List the configuration profiles and show which one is active.</p>
+<p>A configuration profile is like the opening-day checklist for one
+particular store: which doors, which tills, which opening hours. This
+script lists the settings that exist right now.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/01-configuration/list-config-profiles.sh --output json</code></li>
+</ul>
+<h3 id="initialize-config"><code>initialize-config</code></h3>
+<p>Create your own profile files (config/NAME.env) from the
+examples.</p>
+<p>A configuration profile is like the opening-day checklist for one
+store. The toolkit ships example checklists; this script makes your own
+copies so you can fill in your store's details. Your copies are ignored
+by Git, so they are never committed by accident.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/01-configuration/initialize-config.sh --name aks</code></li>
+</ul>
+<h3 id="select-config-profile"><code>select-config-profile</code></h3>
+<p>Remember a profile as the default for later commands on this
+computer.</p>
+<p>A configuration profile is like the opening-day checklist for one
+particular store: which doors, which tills, which opening hours. This
+script remembers your choice on this computer.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/01-configuration/select-config-profile.sh --name aks --dry-run</code></li>
+</ul>
+<h3 id="display-config"><code>display-config</code></h3>
+<p>Show every effective setting with its value and where the value came
+from.</p>
+<p>A configuration profile is like the opening-day checklist for one
+particular store: which doors, which tills, which opening hours. This
+script shows the settings currently in effect.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/01-configuration/display-config.sh --output json</code></li>
+</ul>
+<h3 id="get-config-value"><code>get-config-value</code></h3>
+<p>Print the effective value of one configuration key.</p>
+<p>A configuration profile is like the opening-day checklist for one
+particular store: which doors, which tills, which opening hours. This
+script reads the current settings and shows them, so you can see what
+exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+</ul>
+<h3 id="validate-config"><code>validate-config</code></h3>
+<p>Check the effective configuration for missing or invalid values.</p>
+<p>A configuration profile is like the opening-day checklist for one
+particular store: which doors, which tills, which opening hours. This
+script checks the settings against the rules before anything is
+applied.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/01-configuration/validate-config.sh --output json</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>list-config-profiles</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>initialize-config</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>select-config-profile</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>display-config</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-config-value</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>validate-config</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/01-configuration/validate-config.sh</code> - Check
+the effective configuration for missing or invalid values.</li>
+<li><code>./scripts/01-configuration/display-config.sh</code> - Show
+every effective setting with its value and where the value came
+from.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Putting a password into a profile.</td>
+<td>Profiles hold names and addresses. Secrets go into Kubernetes
+Secrets, created by the <code>create-*-secret</code> scripts.</td>
+</tr>
+<tr class="even">
+<td>Expecting the profile to override <code>--namespace</code>.</td>
+<td>It never does. What you type wins.</td>
+</tr>
+<tr class="odd">
+<td>Committing <code>config/*.env</code> to a shared repository.</td>
+<td>Only the <code>.example</code> files are meant to be shared; your
+own files are ignored by git.</td>
+</tr>
+<tr class="even">
+<td>One profile for test and production.</td>
+<td>Use one profile per cluster, and list production contexts in
+PROTECTED_CONTEXTS.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A setting has an unexpected value.</td>
+<td><code>get-config-value</code></td>
+</tr>
+<tr class="even">
+<td>A profile is reported as not found (exit code 14).</td>
+<td><code>list-config-profiles</code></td>
+</tr>
+<tr class="odd">
+<td>A script uses the wrong cluster.</td>
+<td><code>validate-context</code></td>
+</tr>
+<tr class="even">
+<td>A value is rejected.</td>
+<td><code>validate-config</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Sensitive values are masked when displayed.</li>
+<li>Profile files are read as data, never run as code.</li>
+<li>PROTECTED_NAMESPACES and PROTECTED_CONTEXTS stop deletions in places
+you list there.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Delete your own <code>config/NAME.env</code> file to remove a
+profile. The examples stay.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/">https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="05-Linux-and-macOS-Guide.html">Linux and macOS
+Guide</a> - Back to the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

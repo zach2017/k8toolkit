@@ -1,0 +1,10 @@
+# Azure AKS with the Istio add-on: the gateway identity and the issuer differ.
+stages:
+  mtls: true
+mtls:
+  mode: STRICT
+jwt:
+  issuer: https://keycloak.example.com/realms/demorealm
+  jwksUri: http://keycloak.identity.svc.cluster.local:8080/realms/demorealm/protocol/openid-connect/certs
+authorization:
+  gatewayPrincipal: cluster.local/ns/aks-istio-ingress/sa/aks-istio-ingressgateway-external

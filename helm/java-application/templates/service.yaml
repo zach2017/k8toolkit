@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "java-application.fullname" . }}
+  labels:
+    {{- include "java-application.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "java-application.selectorLabels" . | nindent 4 }}
+  ports:
+    {{- if eq (include "java-application.mtlsServer" .) "true" }}
+    # "tls" tells Istio to pass this port through untouched: the application
+    # itself does the TLS handshake and checks the client certificate.
+    - name: tls-app
+      port: {{ .Values.mtls.port }}
+      targetPort: tls-app
+      protocol: TCP
+    {{- else }}
+    - name: {{ .Values.service.portName }}
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+    {{- end }}
+    - name: http-management
+      port: {{ .Values.service.managementPort }}
+      targetPort: http-management
+      protocol: TCP

@@ -1,0 +1,3 @@
+# Local Kind cluster: the Helm-installed gateway (istio=ingressgateway).
+selector:
+  istio: ingressgateway

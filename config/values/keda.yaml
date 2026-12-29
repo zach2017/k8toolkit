@@ -1,0 +1,29 @@
+# KEDA (chart "keda" 2.21.2).
+resources:
+  operator:
+    requests:
+      cpu: 50m
+      memory: 100Mi
+    limits:
+      memory: 512Mi
+  metricServer:
+    requests:
+      cpu: 50m
+      memory: 100Mi
+    limits:
+      memory: 512Mi
+  webhooks:
+    requests:
+      cpu: 20m
+      memory: 50Mi
+    limits:
+      memory: 256Mi
+# Expose KEDA's own metrics (keda_scaler_*). helm/monitoring scrapes the
+# operator pod on the port named "metrics".
+prometheus:
+  operator:
+    enabled: true
+  metricServer:
+    enabled: true
+  webhooks:
+    enabled: true

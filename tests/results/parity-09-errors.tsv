@@ -1,0 +1,9 @@
+get-warning-events	09-errors	read-only	0	0	OK	ok
+get-failed-events	09-errors	read-only	0	0	OK	ok
+get-recent-errors	09-errors	read-only	0	0	OK	ok
+get-application-errors	09-errors	read-only	0	0	OK	ok
+get-restart-history	09-errors	read-only	0	0	OK	ok
+get-termination-reasons	09-errors	read-only	0	0	OK	ok
+export-events	09-errors	local	0	0	OK	ok
+summarize-errors	09-errors	read-only	0	0	OK	ok
+generate-error-report	09-errors	read-only	0	0	OK	ok

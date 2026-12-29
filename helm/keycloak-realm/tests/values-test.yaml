@@ -1,0 +1,3 @@
+# Defaults are the test case: the full demonstration realm.
+realm:
+  name: demorealm

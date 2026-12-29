@@ -1,0 +1,13 @@
+flowchart LR
+  H["Helm chart java-application"] --> D["Deployment"]
+  H --> S["Service"]
+  H --> SA["ServiceAccount"]
+  H --> CMAP["ConfigMap"]
+  H --> NP["NetworkPolicy"]
+  D --> RS["ReplicaSet"]
+  RS --> P1["Pod 1"]
+  RS --> P2["Pod 2"]
+  SEC["Secret client-oidc"] -. "mounted as environment" .-> P1
+  SEC -.-> P2
+  S --> P1
+  S --> P2

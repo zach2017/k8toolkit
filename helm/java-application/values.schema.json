@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "java-application values",
+  "type": "object",
+  "properties": {
+    "nameOverride": {"type": "string"},
+    "fullnameOverride": {"type": "string"},
+    "replicaCount": {"type": ["integer", "null"], "minimum": 0},
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {"type": "string"},
+        "tag": {"type": ["string", "number"], "not": {"const": "latest"}},
+        "digest": {"type": "string", "pattern": "^$|^sha256:[a-f0-9]{64}$"},
+        "pullPolicy": {"enum": ["IfNotPresent", "Always", "Never"]}
+      },
+      "required": ["repository"]
+    },
+    "imagePullSecrets": {"type": "array", "items": {"type": "object", "required": ["name"]}},
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": {"type": "boolean"},
+        "name": {"type": "string"},
+        "annotations": {"type": "object"},
+        "automountToken": {"type": "boolean"}
+      }
+    },
+    "springProfiles": {"type": "string"},
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": {"enum": ["ClusterIP", "NodePort", "LoadBalancer"]},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "portName": {"type": "string", "pattern": "^(http|http2|https|grpc|tcp|tls)(-[a-z0-9-]+)?$"},
+        "managementPort": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "annotations": {"type": "object"}
+      }
+    },
+    "env": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+    "extraEnvFromSecrets": {"type": "array", "items": {"type": "string"}},
+    "extraEnvFromConfigMaps": {"type": "array", "items": {"type": "string"}},
+    "oidc": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "mode": {"enum": ["client", "resource-server", "service-client"]},
+        "issuerUri": {"type": "string", "pattern": "^$|^https?://[^*]+$"},
+        "internalIssuerUri": {"type": "string", "pattern": "^$|^https?://[^*]+$"},
+        "clientId": {"type": "string"},
+        "existingSecret": {"type": "string"},
+        "secretKey": {"type": "string"},
+        "audience": {"type": "string"},
+        "scopes": {"type": "string"}
+      }
+    },
+    "apiBaseUrl": {"type": "string"},
+    "mtls": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "existingSecret": {"type": "string"},
+        "role": {"enum": ["server", "client"]},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "mountPath": {"type": "string", "pattern": "^/"}
+      }
+    },
+    "resources": {"type": "object"},
+    "javaOpts": {"type": "string"},
+    "probes": {"type": "object"},
+    "podAnnotations": {"type": "object"},
+    "podLabels": {"type": "object"},
+    "podSecurityContext": {
+      "type": "object",
+      "properties": {"runAsNonRoot": {"const": true}}
+    },
+    "securityContext": {
+      "type": "object",
+      "properties": {
+        "allowPrivilegeEscalation": {"const": false},
+        "privileged": {"const": false}
+      }
+    },
+    "terminationGracePeriodSeconds": {"type": "integer", "minimum": 0},
+    "nodeSelector": {"type": "object"},
+    "tolerations": {"type": "array"},
+    "affinity": {"type": "object"},
+    "podAntiAffinity": {"type": "object", "properties": {"enabled": {"type": "boolean"}}},
+    "topologySpreadConstraints": {"type": "array"},
+    "podDisruptionBudget": {
+      "type": "object",
+      "properties": {"enabled": {"type": "boolean"}, "minAvailable": {"type": ["integer", "string"]}}
+    },
+    "autoscaling": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "minReplicas": {"type": "integer", "minimum": 1},
+        "maxReplicas": {"type": "integer", "minimum": 1},
+        "targetCPUUtilizationPercentage": {"type": "integer", "minimum": 1, "maximum": 100}
+      }
+    },
+    "metrics": {"type": "object"},
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "allowFromNamespaces": {"type": "array", "items": {"type": "string"}},
+        "monitoringNamespace": {"type": "string"}
+      }
+    }
+  }
+}

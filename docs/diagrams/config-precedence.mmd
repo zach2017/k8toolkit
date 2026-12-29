@@ -1,0 +1,8 @@
+flowchart TB
+  A["1. Option on the command line"] --> W["Value that is used"]
+  B["2. Environment variable"] --> W
+  C["3. Profile file config/NAME.env"] --> W
+  D["4. Built-in default config/defaults.env"] --> W
+  A -. "wins over" .-> B
+  B -. "wins over" .-> C
+  C -. "wins over" .-> D

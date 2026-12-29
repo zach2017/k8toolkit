@@ -1,0 +1,11 @@
+# Azure AKS: Azure Disk (managed-csi). The disk is billed by Azure and lives
+# in one availability zone; the pod can only run on a node in that zone.
+# For production prefer Azure Database for PostgreSQL and skip this chart.
+persistence:
+  storageClass: managed-csi
+  size: 8Gi
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {memory: 1Gi}
+networkPolicy:
+  enabled: true

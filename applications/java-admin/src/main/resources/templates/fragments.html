@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!-- Pieces every page uses: head, top bar, footer. -->
+<head th:fragment="head(title)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${title} + ' - Administration'">Administration</title>
+  <link rel="icon" th:href="@{/favicon.svg}" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" th:href="@{/css/toolkit.css}" href="/css/toolkit.css">
+  <script th:src="@{/js/toolkit.js}" src="/js/toolkit.js" defer></script>
+</head>
+<body>
+
+<header th:fragment="topbar(active)" class="topbar">
+  <div class="inner">
+    <a class="brand" th:href="@{/}" href="/">Administration</a>
+    <ul class="nav">
+      <li><a th:href="@{/}" href="/" th:aria-current="${active == 'start'} ? 'page'">Start</a></li>
+      <!-- Only administrators see the menu; the server checks the role again for every page. -->
+      <li th:if="${ui?.admin()}"><a th:href="@{/dashboard}" href="/dashboard" th:aria-current="${active == 'dashboard'} ? 'page'">Health</a></li>
+      <li th:if="${ui?.admin()}"><a th:href="@{/identity}" href="/identity" th:aria-current="${active == 'identity'} ? 'page'">Identity</a></li>
+      <li th:if="${ui?.admin()}"><a th:href="@{/events}" href="/events" th:aria-current="${active == 'events'} ? 'page'">Security events</a></li>
+      <li th:if="${ui != null}"><a th:href="${ui.webClientUrl()}" href="https://app.demo.local">Web application</a></li>
+      <li th:if="${ui != null}"><a th:href="${ui.homeUrl()}" href="https://home.demo.local">Home</a></li>
+    </ul>
+    <div class="who">
+      <span th:if="${ui?.signedIn()}">Signed in as <strong th:text="${ui.username()}">admin</strong></span>
+      <form th:if="${ui?.signedIn()}" class="inline" th:action="@{/logout}" action="/logout" method="post">
+        <input type="hidden" th:if="${_csrf != null}" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <button class="btn small" type="submit">Sign out</button>
+      </form>
+      <a class="btn small" th:unless="${ui?.signedIn()}" th:href="@{/oauth2/authorization/keycloak}" href="/oauth2/authorization/keycloak">Sign in</a>
+      <button type="button" class="btn linklike small" id="theme-toggle">Dark mode</button>
+    </div>
+  </div>
+</header>
+
+<div th:fragment="sessionwarning" id="session-warning" class="notice warn inner" role="status" aria-live="polite" hidden>
+  <span id="session-warning-text">Your session ends soon.</span>
+  <button type="button" class="btn small" id="session-stay" th:attr="data-url=@{/session/keepalive}">Stay signed in</button>
+</div>
+
+<footer th:fragment="footer" class="inner">
+  Administration - Kubernetes Platform Toolkit demonstration. You sign in at Keycloak; this application never sees your password.
+</footer>
+</body>
+</html>

@@ -1,0 +1,97 @@
+# =============================================================================
+# postgresql - default values.
+# A small, single-instance PostgreSQL meant for the Keycloak demonstration.
+# For production use a managed database (for example Azure Database for
+# PostgreSQL) or a PostgreSQL operator; point Keycloak at it instead.
+# Passwords are NEVER written here: they are read from an existing Secret.
+# =============================================================================
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: postgres
+  # -- Docker Official Image tag, pinned in config/versions.yaml.
+  tag: "18.7"
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+auth:
+  # -- Existing Secret with the keys below. Create it with
+  #    scripts/28-postgresql/create-postgresql-secret.sh (random passwords).
+  existingSecret: postgresql-auth
+  # -- Key holding the password of the "postgres" superuser.
+  superuserPasswordKey: postgres-password
+  # -- Application database, its owner and the key holding the owner's password.
+  database: keycloak
+  username: keycloak
+  passwordKey: password
+
+service:
+  type: ClusterIP
+  port: 5432
+
+persistence:
+  enabled: true
+  # -- Empty = the cluster's default StorageClass.
+  storageClass: ""
+  size: 2Gi
+  accessMode: ReadWriteOnce
+  # -- Keep the volume claim when the release is uninstalled, so that an
+  #    accidental "helm uninstall" does not destroy the database.
+  retainOnUninstall: true
+
+# -- Extra postgresql.conf settings as key: value (passed with -c).
+config:
+  max_connections: "100"
+  shared_buffers: "128MB"
+  password_encryption: "scram-sha-256"
+  log_min_duration_statement: "1000"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+# -- The database namespace is outside the mesh by default; keep the sidecar off.
+podLabels:
+  sidecar.istio.io/inject: "false"
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 999          # the "postgres" user of the official image
+  runAsGroup: 999
+  fsGroup: 999
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+terminationGracePeriodSeconds: 60
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# -- Prometheus metrics through the postgres-exporter sidecar.
+metrics:
+  enabled: false
+  image:
+    repository: quay.io/prometheuscommunity/postgres-exporter
+    tag: "v0.21.1"
+  port: 9187
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+# -- Only the listed namespaces may open connections to port 5432.
+networkPolicy:
+  enabled: false
+  allowFromNamespaces: [identity]
+  monitoringNamespace: monitoring

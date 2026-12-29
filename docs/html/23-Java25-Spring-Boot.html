@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Java 25 Spring Boot - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="java-25-spring-boot">Java 25 Spring Boot</h1>
+<blockquote>
+<p>The seven demonstration applications: what each one shows, how to
+build, run, deploy and check them.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>The folder <code>applications/</code> holds seven small Spring Boot
+applications written for Java 25. Each shows one idea: a public page, a
+browser login, a protected API, a service calling an API, an
+administration page, and a pair that speaks mutual TLS.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Reading about tokens and certificates only goes so far. These
+applications are small enough to read in an afternoon and real enough to
+deploy, break and repair.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><code>java-home</code> is the public page.
+<code>java-web-client</code> logs users in and calls the API for them.
+<code>java-api-server</code> checks tokens and roles.
+<code>java-service-client</code> signs in as a program.
+<code>java-admin</code> needs the admin role.
+<code>java-mtls-server</code> and <code>java-mtls-client</code> use
+their own certificates.</p>
+<p>Each has a Maven Wrapper (no Maven needed), a multi-stage Dockerfile,
+health endpoints on a separate management port, and profiles for
+<code>local</code>, <code>kind</code>, <code>aks</code>,
+<code>generic</code>, <code>test</code> and <code>production</code>. One
+Helm chart, <code>helm/java-application</code>, deploys all of them.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>The Java applications are like the school's own software for
+attendance and grades: small programs that each do one job.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Spring Security in the demonstration
+applications</strong></p>
+<figure><img src="img/spring-security.png" alt="Diagram: Spring Security in the demonstration applications"><figcaption>Spring Security in the demonstration applications</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>To build on your computer: a JDK 25. To build inside Docker: only
+Docker.</li>
+<li>A Maven repository: Maven Central, or your internal one
+(INTERNAL_MAVEN_REPO_URL).</li>
+<li>To deploy: <code>kubectl</code>, <code>helm</code> and a
+namespace.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Check Java: <code>check-java-version</code>.</li>
+<li>Build and test one application: <code>build-java-application</code>
+with <code>--name java-api-server</code>.</li>
+<li>Build its image: <code>build-java-docker-image</code>.</li>
+<li>Bring the image to the cluster: <code>load-java-image-kind</code> or
+<code>push-java-docker-image</code>.</li>
+<li>Deploy: <code>deploy-java-api-server</code>.</li>
+<li>Check: <code>get-java-application-status</code>,
+<code>check-java-health</code>, <code>check-java-readiness</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Namespace of the applications.</td>
+</tr>
+<tr class="even">
+<td><code>REGISTRY_HOST</code></td>
+<td><code>(empty)</code></td>
+<td>Registry for the images.</td>
+</tr>
+<tr class="odd">
+<td><code>INTERNAL_MAVEN_REPO_URL</code></td>
+<td><code>(empty)</code></td>
+<td>Internal Maven repository, used instead of Maven Central.</td>
+</tr>
+<tr class="even">
+<td><code>KEYCLOAK_REALM</code></td>
+<td><code>demorealm</code></td>
+<td>Realm the applications trust.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check that this computer has the Java version (a JDK 25) the
+demonstration applications are built with</td>
+<td><code>./scripts/29-java-build/check-java-version.sh</code></td>
+<td><code>scripts\29-java-build\check-java-version.bat</code></td>
+</tr>
+<tr class="even">
+<td>Build one application - test and package it, and with --tag also
+build its container image</td>
+<td><code>./scripts/29-java-build/build-java-application.sh --name java-api-server</code></td>
+<td><code>scripts\29-java-build\build-java-application.bat --name java-api-server</code></td>
+</tr>
+<tr class="odd">
+<td>Run the automated tests (JUnit) of one application</td>
+<td><code>./scripts/29-java-build/test-java-project.sh --name java-api-server</code></td>
+<td><code>scripts\29-java-build\test-java-project.bat --name java-api-server</code></td>
+</tr>
+<tr class="even">
+<td>Start one application on this computer from its built jar (stop it
+with Ctrl+C)</td>
+<td><code>./scripts/29-java-build/run-java-application.sh --name java-home</code></td>
+<td><code>scripts\29-java-build\run-java-application.bat --name java-home</code></td>
+</tr>
+<tr class="odd">
+<td>Build the container image of one application (multi-stage
+Dockerfile, non-root runtime user)</td>
+<td><code>./scripts/29-java-build/build-java-docker-image.sh --name java-api-server --tag 1.0.0</code></td>
+<td><code>scripts\29-java-build\build-java-docker-image.bat --name java-api-server --tag 1.0.0</code></td>
+</tr>
+<tr class="even">
+<td>Push the container image of one application to its registry</td>
+<td><code>./scripts/29-java-build/push-java-docker-image.sh --name java-api-server --tag 1.0.0 --profile aks</code></td>
+<td><code>scripts\29-java-build\push-java-docker-image.bat --name java-api-server --tag 1.0.0 --profile aks</code></td>
+</tr>
+<tr class="odd">
+<td>Copy the container image of one application into the nodes of a Kind
+cluster (no registry needed)</td>
+<td><code>./scripts/29-java-build/load-java-image-kind.sh --name java-api-server --tag 1.0.0</code></td>
+<td><code>scripts\29-java-build\load-java-image-kind.bat --name java-api-server --tag 1.0.0</code></td>
+</tr>
+<tr class="even">
+<td>Deploy java-home (the public landing page) with the toolkit's Helm
+chart, or upgrade it to another image tag</td>
+<td><code>./scripts/30-java-deploy/deploy-java-home.sh --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+<td><code>scripts\30-java-deploy\deploy-java-home.bat --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Deploy java-api-server (the grocery store API) with the toolkit's
+Helm chart, or upgrade it to another image tag</td>
+<td><code>./scripts/30-java-deploy/deploy-java-api-server.sh --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+<td><code>scripts\30-java-deploy\deploy-java-api-server.bat --namespace demo --tag 1.0.0 --profile kind --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Show whether one application is deployed and healthy - release,
+image, pods, restarts and recent problems</td>
+<td><code>./scripts/30-java-deploy/get-java-application-status.sh --namespace demo --name java-api-server</code></td>
+<td><code>scripts\30-java-deploy\get-java-application-status.bat --namespace demo --name java-api-server</code></td>
+</tr>
+<tr class="odd">
+<td>Show the logs of one application (all its pods), with passwords and
+tokens masked</td>
+<td><code>./scripts/30-java-deploy/get-java-application-logs.sh --namespace demo --name java-api-server</code></td>
+<td><code>scripts\30-java-deploy\get-java-application-logs.bat --namespace demo --name java-api-server</code></td>
+</tr>
+<tr class="even">
+<td>Ask one application whether it is alive and ready (Spring Boot
+health endpoints on the management port)</td>
+<td><code>./scripts/30-java-deploy/check-java-health.sh --namespace demo --name java-api-server</code></td>
+<td><code>scripts\30-java-deploy\check-java-health.bat --namespace demo --name java-api-server</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-java-version"><code>check-java-version</code></h3>
+<p>Check that this computer has the Java version (a JDK 25) the
+demonstration applications are built with.</p>
+<p>A recipe written for a new oven does not work in an old one. The
+applications are written for Java 25; this script checks that your
+computer has that 'oven'. If it does not, you can still bake in the
+bakery next door: a Docker build brings its own Java.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/check-java-version.sh --output json</code></li>
+</ul>
+<h3 id="build-java-application"><code>build-java-application</code></h3>
+<p>Build one application - test and package it, and with --tag also
+build its container image.</p>
+<p>Building an application is like preparing a ready meal in a factory:
+check the ingredients (compile), taste it (test), seal it in a tray (the
+jar) and put the tray into a shipping box with everything needed to heat
+it (the container image). The box is what Kubernetes receives.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: build-java-docker-image --name &lt;name&gt; --tag &lt;tag&gt; --build-mode docker [--image=&lt;image&gt;] [--maven-settings=&lt;maven-settings&gt;]</code></li>
+<li><code>toolkit script: build-java-docker-image --name &lt;name&gt; --tag &lt;tag&gt; --build-mode host [--image=&lt;image&gt;]</code></li>
+<li><code>toolkit script: load-java-image-kind --name &lt;name&gt; --tag &lt;tag&gt; [--image=&lt;image&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/build-java-application.sh --name java-api-server --tag 1.0.0 --profile kind --load-kind</code></li>
+</ul>
+<h3 id="test-java-project"><code>test-java-project</code></h3>
+<p>Run the automated tests (JUnit) of one application.</p>
+<p>Before a new recipe goes on the menu the cook tastes it. The tests
+are that tasting: they sign in fake users with different roles and check
+that every door opens or stays shut as intended. They need no Keycloak,
+no API and no cluster.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/test-java-project.sh --name java-api-server --test TokenValidationTests</code></li>
+</ul>
+<h3 id="run-java-application"><code>run-java-application</code></h3>
+<p>Start one application on this computer from its built jar (stop it
+with Ctrl+C).</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+runs a sequence of steps.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>java -jar &lt;jar&gt; --spring.profiles.active=&lt;spring-profile&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/run-java-application.sh --name java-api-server</code></li>
+</ul>
+<h3
+id="build-java-docker-image"><code>build-java-docker-image</code></h3>
+<p>Build the container image of one application (multi-stage Dockerfile,
+non-root runtime user).</p>
+<p>The image is the sealed shipping box with the meal inside. A
+multi-stage build is a kitchen with two rooms: the first room has all
+the knives and pots (JDK, Maven) and cooks; only the finished meal is
+carried into the second, clean room (a small Java runtime). The knives
+never leave the kitchen, so the box is smaller and safer.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker build --tag=&lt;repo&gt;:&lt;tag&gt; --file=&lt;dir&gt;/Dockerfile.prebuilt [--build-arg=RUNTIME_IMAGE=&lt;runtime-image&gt;] [--platform=&lt;target-platform&gt;] [--no-cache] [--pull] &lt;dir&gt;</code></li>
+<li><code>docker build --tag=&lt;repo&gt;:&lt;tag&gt; --file=&lt;dir&gt;/Dockerfile [--build-arg=BUILD_IMAGE=&lt;build-image&gt;] [--build-arg=RUNTIME_IMAGE=&lt;runtime-image&gt;] [--build-arg=MAVEN_MIRROR_URL=&lt;internal_maven_repo_url&gt;] [--secret=id=maven_settings,src=&lt;maven-settings&gt;] [--platform=&lt;target-platform&gt;] [--no-cache] [--pull] &lt;dir&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/build-java-docker-image.sh --name java-api-server --tag 1.0.0 --build-mode host</code></li>
+</ul>
+<h3 id="push-java-docker-image"><code>push-java-docker-image</code></h3>
+<p>Push the container image of one application to its registry.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+uploads the Java applications to a registry.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: push-docker-image --image &lt;repo&gt; --tag &lt;tag&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/push-java-docker-image.sh --name java-api-server --tag 1.0.0 --image myregistry.azurecr.io/java-api-server</code></li>
+</ul>
+<h3 id="load-java-image-kind"><code>load-java-image-kind</code></h3>
+<p>Copy the container image of one application into the nodes of a Kind
+cluster (no registry needed).</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+copies the Java applications into the place where the cluster can use
+them.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: load-image-into-kind --image &lt;repo&gt;:&lt;tag&gt; [--cluster-name=&lt;cluster-name&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/load-java-image-kind.sh --name java-api-server --tag 1.0.0 --cluster-name demo-cluster</code></li>
+</ul>
+<h3 id="deploy-java-home"><code>deploy-java-home</code></h3>
+<p>Deploy java-home (the public landing page) with the toolkit's Helm
+chart, or upgrade it to another image tag.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+installs or updates the application with Helm and waits until it is
+ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install java-home &lt;root&gt;/helm/java-application --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/deploy-java-home.sh --namespace demo --tag 1.0.0 --profile kind</code></li>
+</ul>
+<h3 id="deploy-java-api-server"><code>deploy-java-api-server</code></h3>
+<p>Deploy java-api-server (the grocery store API) with the toolkit's
+Helm chart, or upgrade it to another image tag.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+installs or updates the application with Helm and waits until it is
+ready.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm upgrade --install java-api-server &lt;root&gt;/helm/java-application --namespace &lt;ns&gt; [--version ] --wait</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/deploy-java-api-server.sh --namespace demo --tag 1.0.0 --profile kind</code></li>
+</ul>
+<h3
+id="get-java-application-status"><code>get-java-application-status</code></h3>
+<p>Show whether one application is deployed and healthy - release,
+image, pods, restarts and recent problems.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+reads the current Java applications and shows them, so you can see what
+exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>helm status &lt;name&gt; --namespace=&lt;ns&gt; -o json</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o name</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get pods --selector=app.kubernetes.io/name=&lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get events --field-selector=type=Warning,involvedObject.kind=Pod -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get service &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/get-java-application-status.sh --namespace demo --name java-api-server --output json</code></li>
+</ul>
+<h3
+id="get-java-application-logs"><code>get-java-application-logs</code></h3>
+<p>Show the logs of one application (all its pods), with passwords and
+tokens masked.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+reads the current Java applications and shows them, so you can see what
+exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: get-java-logs --app &lt;name&gt; --namespace &lt;ns&gt; [--since=&lt;since&gt;] [--tail=&lt;tail&gt;] [--previous] [--follow] [--search=&lt;search&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/get-java-application-logs.sh --namespace demo --name java-web-client --since 15m --search ERROR</code></li>
+</ul>
+<h3 id="check-java-health"><code>check-java-health</code></h3>
+<p>Ask one application whether it is alive and ready (Spring Boot health
+endpoints on the management port).</p>
+<p>A shop assistant can be at work (alive) and still not ready to serve
+because the till is starting up. Kubernetes asks both questions again
+and again: a pod that is not alive is restarted, a pod that is not ready
+simply gets no customers for a while.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl exec &lt;from-pod&gt; -- curl --silent --max-time &lt;max-time&gt; &lt;base&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/30-java-deploy/check-java-health.sh --namespace demo --name java-web-client --from-pod tk-mesh-test</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-java-version</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>build-java-application</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>test-java-project</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>run-java-application</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>build-java-docker-image</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>push-java-docker-image</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>load-java-image-kind</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>deploy-java-home</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>deploy-java-api-server</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>get-java-application-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-java-application-logs</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>check-java-health</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/30-java-deploy/check-java-readiness.sh --namespace demo --name java-api-server</code>
+- Check that every pod of one application is Ready and that its Service
+has endpoints.</li>
+<li><code>./scripts/30-java-deploy/check-java-health.sh --namespace demo --name java-api-server</code>
+- Ask one application whether it is alive and ready (Spring Boot health
+endpoints on the management port).</li>
+<li><code>./scripts/30-java-deploy/test-java-api.sh --namespace demo</code>
+- Test java-api-server from inside the cluster - public greeting,
+refusal without a token and (optionally) calls with a real token.</li>
+<li><code>./scripts/34-prometheus/check-java-metrics.sh --namespace demo</code>
+- Check that the metrics of the Java (Spring Boot) applications in a
+namespace arrive in Prometheus.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Hard-coding a password or client secret in
+<code>application.yaml</code>.</td>
+<td>Secrets come from Kubernetes Secrets as environment variables. The
+applications refuse to start without them and say which one is
+missing.</td>
+</tr>
+<tr class="even">
+<td>Using the application port for health checks.</td>
+<td>Health and metrics are on the management port 8081, which is not
+published through the gateway.</td>
+</tr>
+<tr class="odd">
+<td>Too little memory for the JVM.</td>
+<td>The chart sets the heap as a share of the container limit. Raise the
+limit, not a fixed heap size.</td>
+</tr>
+<tr class="even">
+<td>Building with another Java version.</td>
+<td>The build checks for Java 25 and stops with a clear message.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The pod starts and stops again.</td>
+<td><code>diagnose-java-startup</code></td>
+</tr>
+<tr class="even">
+<td>Readiness never becomes true.</td>
+<td><code>check-java-readiness</code></td>
+</tr>
+<tr class="odd">
+<td>Errors in the log.</td>
+<td><code>get-java-application-errors</code></td>
+</tr>
+<tr class="even">
+<td>Out of memory.</td>
+<td><code>diagnose-oom</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Containers run as user 10001 with a read-only root file system and
+no extra capabilities.</li>
+<li>Tokens, passwords and client secrets are never written to the
+log.</li>
+<li>Certificate validation and host name verification are never switched
+off.</li>
+<li>Actuator shows only health, info and metrics - and only on the
+management port.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/30-java-deploy/delete-java-application.sh --namespace demo --name java-mtls-client --dry-run</code>
+- Remove one application from the cluster (its Helm release with
+Deployment, Service and ServiceAccount).</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://openjdk.org/projects/jdk/25/">https://openjdk.org/projects/jdk/25/</a></li>
+<li><a
+href="https://docs.spring.io/spring-security/reference/index.html">https://docs.spring.io/spring-security/reference/index.html</a></li>
+<li><a
+href="https://docs.spring.io/spring-boot/index.html">https://docs.spring.io/spring-boot/index.html</a></li>
+<li><a
+href="https://maven.apache.org/wrapper/">https://maven.apache.org/wrapper/</a></li>
+<li><a
+href="https://docs.docker.com/build/building/multi-stage/">https://docs.docker.com/build/building/multi-stage/</a></li>
+<li><a
+href="https://adoptium.net/temurin/releases/?version=25">https://adoptium.net/temurin/releases/?version=25</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_upgrade/">https://helm.sh/docs/helm/helm_upgrade/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">https://kubernetes.io/docs/concepts/workloads/controllers/deployment/</a></li>
+<li><a
+href="https://docs.spring.io/spring-boot/reference/actuator/endpoints.html">https://docs.spring.io/spring-boot/reference/actuator/endpoints.html</a></li>
+<li><a
+href="https://prometheus.io/docs/prometheus/latest/querying/basics/">https://prometheus.io/docs/prometheus/latest/querying/basics/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="24-Java-Service-to-Service.html">Java
+Service-to-Service</a> - Back to the <a href="README.html">list of
+guides</a>.</p>
+</body>
+</html>

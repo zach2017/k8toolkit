@@ -1,0 +1,8 @@
+flowchart TB
+  SRC["Signal: CPU, queue length, Prometheus query, schedule"] --> KO["KEDA operator"]
+  SO["ScaledObject: the rules"] -.-> KO
+  KO -->|"0 to 1 and 1 to 0"| D["Deployment"]
+  KO --> MS["KEDA metrics server"]
+  MS --> HPA["HorizontalPodAutoscaler (made by KEDA)"]
+  HPA -->|"1 to many"| D
+  D --> P["Pods"]

@@ -1,0 +1,8 @@
+flowchart LR
+  C["Caller pod"] -->|"1. asks DNS for java-api-server"| DNS["CoreDNS"]
+  DNS -->|"2. answers with the Service address"| C
+  C -->|"3. calls the Service"| S["Service java-api-server"]
+  S -->|"4. picks a ready pod"| E["EndpointSlice"]
+  E --> P1["Pod A (ready)"]
+  E --> P2["Pod B (ready)"]
+  E -. "not used" .-> P3["Pod C (not ready)"]

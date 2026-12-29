@@ -1,0 +1,16 @@
+# Values used by "helm lint", "helm template" and the unit tests.
+image:
+  repository: localhost:5001/java-api-server
+  tag: "1.0.0"
+replicaCount: 2
+oidc:
+  enabled: true
+  mode: resource-server
+  issuerUri: https://keycloak.demo.local/realms/demorealm
+  internalIssuerUri: http://keycloak.identity.svc.cluster.local:8080/realms/demorealm
+  audience: java-api-server
+metrics:
+  serviceMonitor:
+    enabled: true
+networkPolicy:
+  enabled: true

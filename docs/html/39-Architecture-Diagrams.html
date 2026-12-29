@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Architecture Diagrams - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="architecture-diagrams">Architecture Diagrams</h1>
+<blockquote>
+<p>Every diagram of the toolkit in one place: architecture, flows and
+step-by-step sequences.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>A diagram is a map. This guide collects all maps of the platform: how
+the parts are arranged, and in which order they talk to each other when
+someone signs in, calls an API or signs out.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>When several people talk about "the gateway" or "the token", a shared
+picture prevents a lot of misunderstanding. And a sequence diagram shows
+at once which step of a login is failing.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The diagrams are written in Mermaid, a text format. GitHub, GitLab,
+Azure DevOps and many editors draw them directly from the text. Every
+diagram is also a file in <code>docs/diagrams/</code>.</p>
+<p>Two kinds are used: <strong>flowcharts</strong> show parts and their
+connections; <strong>sequence diagrams</strong> show messages in order,
+from top to bottom.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>Optional components are like extra counters a store may add (a coffee
+bar, a pharmacy): useful, but the store runs without them.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>Optional components are like after-school clubs: useful, but the
+school runs without them.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Complete platform architecture</strong></p>
+<figure><img src="img/complete-platform.png" alt="Diagram: Complete platform architecture"><figcaption>Complete platform architecture</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>A Markdown viewer that draws Mermaid (most do), or the Mermaid live
+editor.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Nothing to install. Open this file in your Git platform or
+editor.</li>
+<li>To change a diagram, edit <code>tools/docs_content.py</code> and run
+<code>tools/build-docs.py</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>This topic has no settings of its own. The general settings (profile,
+context, namespace, timeout, output format) are explained in <a
+href="04-Configuration-Profiles.html">04-Configuration-Profiles.md</a>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>List every workload controller in the cluster with replicas and
+images</td>
+<td><code>./scripts/02-cluster/get-cluster-inventory.sh --output csv --output-file ./reports/inventory.csv</code></td>
+<td><code>scripts\02-cluster\get-cluster-inventory.bat --output csv --output-file .\reports/inventory.csv</code></td>
+</tr>
+<tr class="even">
+<td>Summarise the networking objects of a namespace or of the whole
+cluster</td>
+<td><code>./scripts/11-networking/get-network-summary.sh --namespace demo</code></td>
+<td><code>scripts\11-networking\get-network-summary.bat --namespace demo</code></td>
+</tr>
+<tr class="odd">
+<td>List the Istio workloads (control plane, gateways, CNI, ztunnel)
+with readiness and image</td>
+<td><code>./scripts/20-istio/get-istio-components.sh</code></td>
+<td><code>scripts\20-istio\get-istio-components.bat</code></td>
+</tr>
+<tr class="even">
+<td>Write the complete set of reports as HTML pages with an index -
+cluster, namespace, network, storage, security, Istio, mutual TLS,
+Keycloak and KEDA</td>
+<td><code>./scripts/44-reporting/generate-full-platform-report.sh --namespace demo</code></td>
+<td><code>scripts\44-reporting\generate-full-platform-report.bat --namespace demo</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="all-diagrams">All diagrams</h3>
+<p>Each diagram is also a file in <code>docs/diagrams/</code> (Mermaid
+source). GitHub, GitLab, Azure DevOps and most Markdown viewers draw
+them directly.</p>
+<h4 id="how-a-script-of-this-toolkit-works">How a script of this toolkit
+works</h4>
+<figure><img src="img/toolkit-structure.png" alt="Diagram: How a script of this toolkit works"><figcaption>How a script of this toolkit works</figcaption></figure>
+
+<h4 id="where-a-setting-comes-from">Where a setting comes from</h4>
+<figure><img src="img/config-precedence.png" alt="Diagram: Where a setting comes from"><figcaption>Where a setting comes from</figcaption></figure>
+
+<h4 id="kubernetes-architecture">Kubernetes architecture</h4>
+<figure><img src="img/kubernetes-architecture.png" alt="Diagram: Kubernetes architecture"><figcaption>Kubernetes architecture</figcaption></figure>
+
+<h4 id="namespace-organization">Namespace organization</h4>
+<figure><img src="img/namespace-organization.png" alt="Diagram: Namespace organization"><figcaption>Namespace organization</figcaption></figure>
+
+<h4 id="application-deployments">Application deployments</h4>
+<figure><img src="img/application-deployments.png" alt="Diagram: Application deployments"><figcaption>Application deployments</figcaption></figure>
+
+<h4 id="service-to-pod-routing">Service-to-pod routing</h4>
+<figure><img src="img/service-to-pod-routing.png" alt="Diagram: Service-to-pod routing"><figcaption>Service-to-pod routing</figcaption></figure>
+
+<h4 id="istio-installation">Istio installation</h4>
+<figure><img src="img/istio-installation.png" alt="Diagram: Istio installation"><figcaption>Istio installation</figcaption></figure>
+
+<h4 id="istio-ingress-routing">Istio ingress routing</h4>
+<figure><img src="img/istio-ingress-routing.png" alt="Diagram: Istio ingress routing"><figcaption>Istio ingress routing</figcaption></figure>
+
+<h4 id="istio-sidecar-communication">Istio sidecar communication</h4>
+<figure><img src="img/istio-sidecar-communication.png" alt="Diagram: Istio sidecar communication"><figcaption>Istio sidecar communication</figcaption></figure>
+
+<h4 id="mtls-certificate-flow">mTLS certificate flow</h4>
+<figure><img src="img/mtls-certificate-flow.png" alt="Diagram: mTLS certificate flow"><figcaption>mTLS certificate flow</figcaption></figure>
+
+<h4 id="mutual-tls-between-two-java-applications">Mutual TLS between two
+Java applications</h4>
+<figure><img src="img/java-mtls.png" alt="Diagram: Mutual TLS between two Java applications"><figcaption>Mutual TLS between two Java applications</figcaption></figure>
+
+<h4 id="keycloak-authentication">Keycloak authentication</h4>
+<figure><img src="img/keycloak-authentication.png" alt="Diagram: Keycloak authentication"><figcaption>Keycloak authentication</figcaption></figure>
+
+<h4 id="openid-connect-login-browser-authentication">OpenID Connect
+login (browser authentication)</h4>
+<figure><img src="img/oidc-login.png" alt="Diagram: OpenID Connect login (browser authentication)"><figcaption>OpenID Connect login (browser authentication)</figcaption></figure>
+
+<h4 id="token-exchange-authorization-code-for-tokens">Token exchange
+(authorization code for tokens)</h4>
+<figure><img src="img/seq-token-exchange.png" alt="Diagram: Token exchange (authorization code for tokens)"><figcaption>Token exchange (authorization code for tokens)</figcaption></figure>
+
+<h4 id="api-access-with-an-access-token">API access with an access
+token</h4>
+<figure><img src="img/seq-api-access.png" alt="Diagram: API access with an access token"><figcaption>API access with an access token</figcaption></figure>
+
+<h4 id="oauth-client-credentials-service-to-service">OAuth Client
+Credentials (service-to-service)</h4>
+<figure><img src="img/oauth-client-credentials.png" alt="Diagram: OAuth Client Credentials (service-to-service)"><figcaption>OAuth Client Credentials (service-to-service)</figcaption></figure>
+
+<h4 id="logout">Logout</h4>
+<figure><img src="img/seq-logout.png" alt="Diagram: Logout"><figcaption>Logout</figcaption></figure>
+
+<h4 id="jwt-validation">JWT validation</h4>
+<figure><img src="img/jwt-validation.png" alt="Diagram: JWT validation"><figcaption>JWT validation</figcaption></figure>
+
+<h4 id="spring-security-in-the-demonstration-applications">Spring
+Security in the demonstration applications</h4>
+<figure><img src="img/spring-security.png" alt="Diagram: Spring Security in the demonstration applications"><figcaption>Spring Security in the demonstration applications</figcaption></figure>
+
+<h4 id="role-based-authorization">Role-based authorization</h4>
+<figure><img src="img/role-based-authorization.png" alt="Diagram: Role-based authorization"><figcaption>Role-based authorization</figcaption></figure>
+
+<h4 id="keda-scaling">KEDA scaling</h4>
+<figure><img src="img/keda-scaling.png" alt="Diagram: KEDA scaling"><figcaption>KEDA scaling</figcaption></figure>
+
+<h4 id="prometheus-monitoring">Prometheus monitoring</h4>
+<figure><img src="img/prometheus-monitoring.png" alt="Diagram: Prometheus monitoring"><figcaption>Prometheus monitoring</figcaption></figure>
+
+<h4 id="kiali-and-tracing">Kiali and tracing</h4>
+<figure><img src="img/tracing.png" alt="Diagram: Kiali and tracing"><figcaption>Kiali and tracing</figcaption></figure>
+
+<h4 id="azure-aks-networking">Azure AKS networking</h4>
+<figure><img src="img/aks-networking.png" alt="Diagram: Azure AKS networking"><figcaption>Azure AKS networking</figcaption></figure>
+
+<h4 id="backup-and-restore">Backup and restore</h4>
+<figure><img src="img/backup-and-restore.png" alt="Diagram: Backup and restore"><figcaption>Backup and restore</figcaption></figure>
+
+<h4 id="air-gapped-deployment">Air-gapped deployment</h4>
+<figure><img src="img/airgap-deployment.png" alt="Diagram: Air-gapped deployment"><figcaption>Air-gapped deployment</figcaption></figure>
+
+<h4 id="troubleshooting-flow">Troubleshooting flow</h4>
+<figure><img src="img/troubleshooting-flow.png" alt="Diagram: Troubleshooting flow"><figcaption>Troubleshooting flow</figcaption></figure>
+
+<h4 id="test-suites">Test suites</h4>
+<figure><img src="img/test-suites.png" alt="Diagram: Test suites"><figcaption>Test suites</figcaption></figure>
+
+<h4 id="complete-platform-architecture">Complete platform
+architecture</h4>
+<figure><img src="img/complete-platform.png" alt="Diagram: Complete platform architecture"><figcaption>Complete platform architecture</figcaption></figure>
+
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="get-cluster-inventory"><code>get-cluster-inventory</code></h3>
+<p>List every workload controller in the cluster with replicas and
+images.</p>
+<p>Workloads are the different kinds of staffing plans in the store:
+permanent counters, one-off tasks and scheduled chores. This script
+reads the current workloads and shows them, so you can see what exists
+and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments,statefulsets,daemonsets [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/02-cluster/get-cluster-inventory.sh --selector app.kubernetes.io/managed-by=Helm</code></li>
+</ul>
+<h3 id="get-network-summary"><code>get-network-summary</code></h3>
+<p>Summarise the networking objects of a namespace or of the whole
+cluster.</p>
+<p>Networking is like the aisles, doors and phone lines of the store:
+the paths people and messages travel. This script reads the current
+network paths and shows them, so you can see what exists and how it is
+doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get services -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/11-networking/get-network-summary.sh --all-namespaces</code></li>
+</ul>
+<h3 id="get-istio-components"><code>get-istio-components</code></h3>
+<p>List the Istio workloads (control plane, gateways, CNI, ztunnel) with
+readiness and image.</p>
+<p>Istio is like the internal traffic and security system of the store:
+it guides every trolley and checks every badge between departments. This
+script reads the current Istio components and shows them, so you can see
+what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployments,daemonsets --all-namespaces --selector=app in (istiod,istio-ingressgateway,istio-egressgateway,istio-cni-node,ztunnel,aks-istio-ingressgateway-external,aks-istio-ingressgateway-internal) -o go-template=&lt;columns&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/20-istio/get-istio-components.sh --output json</code></li>
+</ul>
+<h3
+id="generate-full-platform-report"><code>generate-full-platform-report</code></h3>
+<p>Write the complete set of reports as HTML pages with an index -
+cluster, namespace, network, storage, security, Istio, mutual TLS,
+Keycloak and KEDA.</p>
+<p>A report is like the end-of-day summary for the manager: the
+important numbers on one page. This script collects information about
+the reports and writes a report you can save or share.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>mkdir -p &lt;dir&gt;</code></li>
+<li><code>toolkit script: generate-cluster-health-report --output html --output-file &lt;dir&gt;/cluster-health.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-namespace-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/namespace.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-error-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/errors.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-network-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/network.html [--context=&lt;ctx&gt;]</code></li>
+<li><code>toolkit script: generate-storage-report --namespace &lt;ns&gt; --output html --output-file &lt;dir&gt;/storage.html [--context=&lt;ctx&gt;]</code></li>
+<li>... and 5 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/44-reporting/generate-full-platform-report.sh --namespace demo --output-dir /tmp/reports</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>get-cluster-inventory</code></td>
+<td>A table with one row per item. Columns: KIND, NAMESPACE, NAME,
+DESIRED, READY, IMAGES, AGE. With --output json, yaml, csv, markdown or
+html the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>get-network-summary</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-istio-components</code></td>
+<td>A table with one row per item. Columns: NAMESPACE, KIND, NAME,
+READY, REVISION, IMAGE. With --output json, yaml, csv, markdown or html
+the same rows are printed in that format.</td>
+</tr>
+<tr class="even">
+<td><code>generate-full-platform-report</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/02-cluster/get-cluster-inventory.sh --output csv --output-file ./reports/inventory.csv</code>
+- List every workload controller in the cluster with replicas and
+images.</li>
+<li><code>./scripts/20-istio/get-istio-status.sh</code> - Show a
+one-page health summary of the mesh - control plane, gateways, CRDs,
+injection and proxies.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Treating a diagram as the truth.</td>
+<td>It shows the design. Your cluster shows the truth: compare with
+<code>get-cluster-inventory</code>.</td>
+</tr>
+<tr class="even">
+<td>One diagram for everything.</td>
+<td>Use the small ones. Each answers one question.</td>
+</tr>
+<tr class="odd">
+<td>Reading a sequence diagram from left to right.</td>
+<td>Read it from top to bottom: each line is the next message.</td>
+</tr>
+<tr class="even">
+<td>Out-of-date pictures in slides.</td>
+<td>Link to this file instead of copying pictures.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A diagram is not drawn.</td>
+<td>Your viewer does not support Mermaid: paste the text into the
+Mermaid live editor.</td>
+</tr>
+<tr class="even">
+<td>Reality differs from the diagram.</td>
+<td><code>get-cluster-inventory</code></td>
+</tr>
+<tr class="odd">
+<td>You need the current traffic map.</td>
+<td><code>get-kiali-status</code></td>
+</tr>
+<tr class="even">
+<td>You need the routes as they are.</td>
+<td><code>check-gateway-routes</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Architecture diagrams of your real platform show attackers where to
+look. Share them inside your organisation only.</li>
+<li>The diagrams here show the demonstration, not your production.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Nothing to clean up.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://docs.github.com/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams">https://docs.github.com/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams</a></li>
+<li><a
+href="https://mermaid.js.org/intro/">https://mermaid.js.org/intro/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/overview/components/">https://kubernetes.io/docs/concepts/overview/components/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-cluster/">https://kubernetes.io/docs/tasks/debug/debug-cluster/</a></li>
+<li><a
+href="https://kubernetes.io/docs/reference/using-api/health-checks/">https://kubernetes.io/docs/reference/using-api/health-checks/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/">https://kubernetes.io/docs/concepts/services-networking/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/services-networking/network-policies/">https://kubernetes.io/docs/concepts/services-networking/network-policies/</a></li>
+<li><a
+href="https://gateway-api.sigs.k8s.io/">https://gateway-api.sigs.k8s.io/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/">https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/</a></li>
+<li><a
+href="https://istio.io/latest/docs/setup/install/helm/">https://istio.io/latest/docs/setup/install/helm/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="40-Glossary.html">Glossary</a> - Back to the <a
+href="README.html">list of guides</a>.</p>
+</body>
+</html>

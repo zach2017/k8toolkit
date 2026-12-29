@@ -1,0 +1,65 @@
+# =============================================================================
+# keda-scaling - default values.
+# One ScaledObject per workload. NEVER give a workload both a ScaledObject and
+# a separate HorizontalPodAutoscaler: KEDA creates its own HPA, and two
+# autoscalers fighting over one Deployment make the replica count jump.
+# (The chart for the applications keeps autoscaling.enabled=false for this reason.)
+# =============================================================================
+nameOverride: ""
+
+# -- Address of Prometheus for the "prometheus" trigger.
+prometheusAddress: http://prometheus-operated.monitoring.svc.cluster.local:9090
+
+scaledObjects:
+  - name: java-api-server
+    # -- Workload to scale.
+    target:
+      kind: Deployment
+      name: java-api-server
+    minReplicas: 1
+    maxReplicas: 5
+    # -- Seconds between checks of the triggers.
+    pollingInterval: 15
+    # -- Seconds to wait after the last active trigger before scaling to zero
+    #    (only relevant when minReplicas is 0).
+    cooldownPeriod: 120
+    # -- What to do when a trigger cannot be read: keep this many replicas
+    #    after failureThreshold failed checks, instead of guessing.
+    fallback:
+      failureThreshold: 3
+      replicas: 2
+    # -- Scale down slowly, scale up quickly.
+    behavior:
+      scaleDown:
+        stabilizationWindowSeconds: 120
+        policies:
+          - {type: Percent, value: 50, periodSeconds: 60}
+      scaleUp:
+        stabilizationWindowSeconds: 0
+        policies:
+          - {type: Pods, value: 2, periodSeconds: 30}
+    # -- Triggers in KEDA's own format.
+    triggers:
+      # Requests per second arriving at the workload, measured by Istio.
+      - type: prometheus
+        metricType: AverageValue
+        metadata:
+          serverAddress: "{{ .Values.prometheusAddress }}"
+          query: sum(rate(istio_requests_total{reporter="destination",destination_workload="java-api-server",destination_workload_namespace="{{ .Release.Namespace }}"}[1m]))
+          threshold: "20"
+          activationThreshold: "1"
+      # Safety net that works without Prometheus (needs metrics-server).
+      - type: cpu
+        metricType: Utilization
+        metadata:
+          value: "75"
+
+# -- ScaledJobs in KEDA's own format (spec is passed through).
+scaledJobs: []
+
+# -- TriggerAuthentications: where a trigger finds its credentials. Values are
+#    always read from Kubernetes Secrets, never written here.
+triggerAuthentications: []
+#  - name: rabbitmq-auth
+#    secretTargetRef:
+#      - {parameter: host, name: rabbitmq-connection, key: host}

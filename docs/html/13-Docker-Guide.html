@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Docker Guide - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="docker-guide">Docker Guide</h1>
+<blockquote>
+<p>Build, tag, inspect and push the container images of the Java
+applications - with pinned base images and without
+<code>latest</code>.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>A container image is a sealed box with a program and everything it
+needs. Docker builds such boxes and moves them to a
+<strong>registry</strong>, a warehouse from which the cluster fetches
+them.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>The cluster can only run what it can fetch. A wrong tag, a missing
+push or a registry the nodes cannot reach are among the most common
+reasons why a pod does not start.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p>The Java applications use a Dockerfile with three stages: build with
+a JDK, split the application into layers, run with a small Java runtime
+as a user that is not root. Base images are pinned to exact
+versions.</p>
+<p><code>build-java-docker-image</code> wraps this. You can also compile
+on your computer first (needs a JDK 25) and only package in Docker.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>A container image is like a sealed lesson box: open it in any
+classroom and the lesson can start.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Application deployments</strong></p>
+<figure><img src="img/application-deployments.png" alt="Diagram: Application deployments"><figcaption>Application deployments</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li>Docker Desktop or Docker Engine.</li>
+<li>For pushing: a registry and a sign-in to it
+(<code>docker login</code>, or <code>login-acr</code> on Azure).</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>Check Docker: <code>check-docker</code>.</li>
+<li>Build: <code>build-java-docker-image</code> with
+<code>--name java-home --tag 1.0.0</code>.</li>
+<li>Look at it: <code>inspect-docker-image</code>.</li>
+<li>Bring it to the cluster: <code>load-java-image-kind</code> (Kind) or
+<code>push-java-docker-image</code> (registry).</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>REGISTRY_HOST</code></td>
+<td><code>(empty)</code></td>
+<td>Registry (and path) that images are tagged for.</td>
+</tr>
+<tr class="even">
+<td><code>AZURE_CONTAINER_REGISTRY</code></td>
+<td><code>(empty)</code></td>
+<td>With the aks profile: the registry name.</td>
+</tr>
+<tr class="odd">
+<td><code>IMAGE_PULL_POLICY</code></td>
+<td><code>IfNotPresent</code></td>
+<td>When nodes download images.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Check that Docker is installed and new enough</td>
+<td><code>./scripts/00-prerequisites/check-docker.sh</code></td>
+<td><code>scripts\00-prerequisites\check-docker.bat</code></td>
+</tr>
+<tr class="even">
+<td>Check that Docker is installed, that its engine is running and how
+much CPU and memory it has</td>
+<td><code>./scripts/17-docker/get-docker-status.sh</code></td>
+<td><code>scripts\17-docker\get-docker-status.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Build a container image from a Dockerfile for the architecture of
+this computer</td>
+<td><code>./scripts/17-docker/build-docker-image.sh --image localhost:5001/java-api-server --tag 1.0.0 --context ./applications/java-api-server</code></td>
+<td><code>scripts\17-docker\build-docker-image.bat --image localhost:5001/java-api-server --tag 1.0.0 --context .\applications/java-api-server</code></td>
+</tr>
+<tr class="even">
+<td>Build the container image of one application (multi-stage
+Dockerfile, non-root runtime user)</td>
+<td><code>./scripts/29-java-build/build-java-docker-image.sh --name java-api-server --tag 1.0.0</code></td>
+<td><code>scripts\29-java-build\build-java-docker-image.bat --name java-api-server --tag 1.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>Give an existing local image an additional name (for example the
+name of your registry)</td>
+<td><code>./scripts/17-docker/tag-docker-image.sh --source java-api-server:1.0.0 --target localhost:5001/java-api-server:1.0.0</code></td>
+<td><code>scripts\17-docker\tag-docker-image.bat --source java-api-server:1.0.0 --target localhost:5001/java-api-server:1.0.0</code></td>
+</tr>
+<tr class="even">
+<td>Show the main facts of a local image (id, digests, architecture,
+size, user, ports, entrypoint)</td>
+<td><code>./scripts/17-docker/inspect-docker-image.sh --image localhost:5001/java-api-server:1.0.0</code></td>
+<td><code>scripts\17-docker\inspect-docker-image.bat --image localhost:5001/java-api-server:1.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>Show the sha256 digest of an image, from the local copy or directly
+from the registry</td>
+<td><code>./scripts/17-docker/get-image-digest.sh --image myregistry.azurecr.io/java-api-server:1.0.0 --remote</code></td>
+<td><code>scripts\17-docker\get-image-digest.bat --image myregistry.azurecr.io/java-api-server:1.0.0 --remote</code></td>
+</tr>
+<tr class="even">
+<td>Upload a local image to its registry</td>
+<td><code>./scripts/17-docker/push-docker-image.sh --image localhost:5001/java-api-server --tag 1.0.0</code></td>
+<td><code>scripts\17-docker\push-docker-image.bat --image localhost:5001/java-api-server --tag 1.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>Push the container image of one application to its registry</td>
+<td><code>./scripts/29-java-build/push-java-docker-image.sh --name java-api-server --tag 1.0.0 --profile aks</code></td>
+<td><code>scripts\29-java-build\push-java-docker-image.bat --name java-api-server --tag 1.0.0 --profile aks</code></td>
+</tr>
+<tr class="even">
+<td>Copy the container image of one application into the nodes of a Kind
+cluster (no registry needed)</td>
+<td><code>./scripts/29-java-build/load-java-image-kind.sh --name java-api-server --tag 1.0.0</code></td>
+<td><code>scripts\29-java-build\load-java-image-kind.bat --name java-api-server --tag 1.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>List the container images stored on this computer</td>
+<td><code>./scripts/17-docker/get-docker-images.sh</code></td>
+<td><code>scripts\17-docker\get-docker-images.bat</code></td>
+</tr>
+<tr class="even">
+<td>Show how much disk space images, containers, volumes and the build
+cache use</td>
+<td><code>./scripts/17-docker/get-docker-disk-usage.sh</code></td>
+<td><code>scripts\17-docker\get-docker-disk-usage.bat</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="check-docker"><code>check-docker</code></h3>
+<p>Check that Docker is installed and new enough.</p>
+<p>Before a grocery store can open, the tills and the scales must work.
+This script checks one tool: Docker is used to build, tag, push and load
+container images. It tells you whether the tool is installed, which
+version you have and which version is the minimum.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker info --format {{.ServerVersion}}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/00-prerequisites/check-docker.sh --output json</code></li>
+</ul>
+<h3 id="get-docker-status"><code>get-docker-status</code></h3>
+<p>Check that Docker is installed, that its engine is running and how
+much CPU and memory it has.</p>
+<p>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working. This script reads the current container images and shows them,
+so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker info --format {{.ServerVersion}}</code></li>
+<li><code>docker info --format {{.OperatingSystem}} ({{.OSType}}/{{.Architecture}})</code></li>
+<li><code>docker info --format {{.NCPU}}</code></li>
+<li><code>docker info --format {{.MemTotal}}</code></li>
+<li><code>docker context show</code></li>
+<li><code>docker info --format {{.Driver}}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/17-docker/get-docker-status.sh --output json</code></li>
+</ul>
+<h3 id="build-docker-image"><code>build-docker-image</code></h3>
+<p>Build a container image from a Dockerfile for the architecture of
+this computer.</p>
+<p>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working. This script builds the container images on this computer.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker build --tag=&lt;image&gt;:&lt;tag&gt; [--file=&lt;dockerfile&gt;] [--build-arg=&lt;_&gt;] [--platform=&lt;target-platform&gt;] [--no-cache] [--pull] &lt;context&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/17-docker/build-docker-image.sh --image myregistry.azurecr.io/java-api-server --tag 1.0.0 --context ./applications/java-api-server --target-platform linux/amd64 --dry-run</code></li>
+</ul>
+<h3
+id="build-java-docker-image"><code>build-java-docker-image</code></h3>
+<p>Build the container image of one application (multi-stage Dockerfile,
+non-root runtime user).</p>
+<p>The image is the sealed shipping box with the meal inside. A
+multi-stage build is a kitchen with two rooms: the first room has all
+the knives and pots (JDK, Maven) and cooks; only the finished meal is
+carried into the second, clean room (a small Java runtime). The knives
+never leave the kitchen, so the box is smaller and safer.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker build --tag=&lt;repo&gt;:&lt;tag&gt; --file=&lt;dir&gt;/Dockerfile.prebuilt [--build-arg=RUNTIME_IMAGE=&lt;runtime-image&gt;] [--platform=&lt;target-platform&gt;] [--no-cache] [--pull] &lt;dir&gt;</code></li>
+<li><code>docker build --tag=&lt;repo&gt;:&lt;tag&gt; --file=&lt;dir&gt;/Dockerfile [--build-arg=BUILD_IMAGE=&lt;build-image&gt;] [--build-arg=RUNTIME_IMAGE=&lt;runtime-image&gt;] [--build-arg=MAVEN_MIRROR_URL=&lt;internal_maven_repo_url&gt;] [--secret=id=maven_settings,src=&lt;maven-settings&gt;] [--platform=&lt;target-platform&gt;] [--no-cache] [--pull] &lt;dir&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/build-java-docker-image.sh --name java-api-server --tag 1.0.0 --build-mode host</code></li>
+</ul>
+<h3 id="tag-docker-image"><code>tag-docker-image</code></h3>
+<p>Give an existing local image an additional name (for example the name
+of your registry).</p>
+<p>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working. This script gives an image an additional name.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker tag &lt;source&gt; &lt;target&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/17-docker/tag-docker-image.sh --source java-api-server:1.0.0 --target myregistry.azurecr.io/java-api-server:1.0.0 --dry-run</code></li>
+</ul>
+<h3 id="inspect-docker-image"><code>inspect-docker-image</code></h3>
+<p>Show the main facts of a local image (id, digests, architecture,
+size, user, ports, entrypoint).</p>
+<p>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working. This script looks inside one of the container images and shows
+its details.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker image inspect &lt;image&gt; --format {{.Id}}</code></li>
+<li><code>docker image inspect &lt;image&gt; --format {{range .RepoDigests}}{{println .}}{{end}}</code></li>
+<li><code>docker image inspect &lt;image&gt; --format {{.Created}}</code></li>
+<li><code>docker image inspect &lt;image&gt; --format {{.Os}}/{{.Architecture}}</code></li>
+<li><code>docker image inspect &lt;image&gt; --format {{.Size}}</code></li>
+<li><code>docker image inspect &lt;image&gt; --format {{.Config.User}}</code></li>
+<li>... and 4 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/17-docker/inspect-docker-image.sh --image curlimages/curl:8.24.0 --output json</code></li>
+</ul>
+<h3 id="get-image-digest"><code>get-image-digest</code></h3>
+<p>Show the sha256 digest of an image, from the local copy or directly
+from the registry.</p>
+<p>A tag is a sticky label that can be moved to another box. A digest is
+the fingerprint of the box itself. Deploying by digest
+(image@sha256:...) guarantees that every node runs exactly the same
+bytes, today and next year.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker buildx imagetools inspect &lt;image&gt; --format {{.Manifest.Digest}}</code></li>
+<li><code>docker image inspect &lt;image&gt; --format {{range .RepoDigests}}{{println .}}{{end}}</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/17-docker/get-image-digest.sh --image curlimages/curl:8.24.0</code></li>
+</ul>
+<h3 id="push-docker-image"><code>push-docker-image</code></h3>
+<p>Upload a local image to its registry.</p>
+<p>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working. This script uploads the container images to a registry.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker push &lt;image&gt;:&lt;tag&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/17-docker/push-docker-image.sh --image myregistry.azurecr.io/java-api-server --tag 1.0.0 --dry-run</code></li>
+</ul>
+<h3 id="push-java-docker-image"><code>push-java-docker-image</code></h3>
+<p>Push the container image of one application to its registry.</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+uploads the Java applications to a registry.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: push-docker-image --image &lt;repo&gt; --tag &lt;tag&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/push-java-docker-image.sh --name java-api-server --tag 1.0.0 --image myregistry.azurecr.io/java-api-server</code></li>
+</ul>
+<h3 id="load-java-image-kind"><code>load-java-image-kind</code></h3>
+<p>Copy the container image of one application into the nodes of a Kind
+cluster (no registry needed).</p>
+<p>The Java applications are like the store's own software for the tills
+and the stock list: small programs that each do one job. This script
+copies the Java applications into the place where the cluster can use
+them.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: load-image-into-kind --image &lt;repo&gt;:&lt;tag&gt; [--cluster-name=&lt;cluster-name&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/29-java-build/load-java-image-kind.sh --name java-api-server --tag 1.0.0 --cluster-name demo-cluster</code></li>
+</ul>
+<h3 id="get-docker-images"><code>get-docker-images</code></h3>
+<p>List the container images stored on this computer.</p>
+<p>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working. This script reads the current container images and shows them,
+so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker images --format {{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}\t{{.CreatedSince}} [--filter=reference=&lt;filter&gt;]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/17-docker/get-docker-images.sh --filter 'localhost:5001/*'</code></li>
+</ul>
+<h3 id="get-docker-disk-usage"><code>get-docker-disk-usage</code></h3>
+<p>Show how much disk space images, containers, volumes and the build
+cache use.</p>
+<p>A container image is like a sealed box with a uniform, tools and
+instructions for one job: open it anywhere and the employee can start
+working. This script reads the current container images and shows them,
+so you can see what exists and how it is doing.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>docker system df [--verbose]</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/17-docker/get-docker-disk-usage.sh --details</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>check-docker</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>get-docker-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>build-docker-image</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>build-java-docker-image</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>tag-docker-image</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>inspect-docker-image</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>get-image-digest</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>push-docker-image</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>push-java-docker-image</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>load-java-image-kind</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>get-docker-images</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-docker-disk-usage</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/17-docker/get-docker-status.sh</code> - Check that
+Docker is installed, that its engine is running and how much CPU and
+memory it has.</li>
+<li><code>./scripts/17-docker/inspect-docker-image.sh --image localhost:5001/java-api-server:1.0.0</code>
+- Show the main facts of a local image (id, digests, architecture, size,
+user, ports, entrypoint).</li>
+<li><code>./scripts/17-docker/get-image-digest.sh --image myregistry.azurecr.io/java-api-server:1.0.0 --remote</code>
+- Show the sha256 digest of an image, from the local copy or directly
+from the registry.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Using the tag <code>latest</code>.</td>
+<td>Nobody knows which build that is. The build scripts refuse it; use a
+version such as 1.0.0.</td>
+</tr>
+<tr class="even">
+<td>Building for the wrong processor type.</td>
+<td>An image built on an Apple Silicon laptop does not run on amd64
+nodes. Use <code>build-multiarch-image</code>.</td>
+</tr>
+<tr class="odd">
+<td>Running as root in the container.</td>
+<td>The toolkit's images use user 10001. Keep it that way.</td>
+</tr>
+<tr class="even">
+<td>Copying secrets into the image.</td>
+<td>Images are shared. Secrets come from Kubernetes Secrets at run
+time.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The build cannot download dependencies.</td>
+<td><code>check-internet-connectivity</code></td>
+</tr>
+<tr class="even">
+<td>The push is refused.</td>
+<td><code>check-registry-access</code></td>
+</tr>
+<tr class="odd">
+<td>The pod cannot pull the image.</td>
+<td><code>diagnose-image-pull</code></td>
+</tr>
+<tr class="even">
+<td>The disk is full.</td>
+<td><code>get-docker-disk-usage</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>Base images are pinned; change them in
+<code>config/versions.yaml</code> after checking for security
+fixes.</li>
+<li>Registry passwords are handled by <code>docker login</code>, never
+by the toolkit.</li>
+<li>A build secret (for a private Maven repository) is passed as a
+BuildKit secret, so it does not end up in the image.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>Remove images you no longer need with Docker itself
+(<code>docker image rm</code>). The toolkit does not delete images.</p>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://docs.spring.io/spring-boot/reference/packaging/container-images/dockerfiles.html">https://docs.spring.io/spring-boot/reference/packaging/container-images/dockerfiles.html</a></li>
+<li><a
+href="https://docs.docker.com/reference/dockerfile/">https://docs.docker.com/reference/dockerfile/</a></li>
+<li><a
+href="https://kubernetes.io/docs/tasks/tools/">https://kubernetes.io/docs/tasks/tools/</a></li>
+<li><a
+href="https://helm.sh/docs/intro/install/">https://helm.sh/docs/intro/install/</a></li>
+<li><a
+href="https://docs.docker.com/reference/cli/docker/">https://docs.docker.com/reference/cli/docker/</a></li>
+<li><a
+href="https://docs.docker.com/build/building/multi-platform/">https://docs.docker.com/build/building/multi-platform/</a></li>
+<li><a
+href="https://docs.docker.com/build/building/best-practices/">https://docs.docker.com/build/building/best-practices/</a></li>
+<li><a
+href="https://docs.spring.io/spring-boot/index.html">https://docs.spring.io/spring-boot/index.html</a></li>
+<li><a
+href="https://maven.apache.org/wrapper/">https://maven.apache.org/wrapper/</a></li>
+<li><a
+href="https://docs.docker.com/build/building/multi-stage/">https://docs.docker.com/build/building/multi-stage/</a></li>
+</ul>
+<hr />
+<p>Next: <a href="14-Kubernetes-Networking.html">Kubernetes
+Networking</a> - Back to the <a href="README.html">list of
+guides</a>.</p>
+</body>
+</html>

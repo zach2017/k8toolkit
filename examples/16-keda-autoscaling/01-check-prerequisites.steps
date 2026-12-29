@@ -1,0 +1,13 @@
+# example: 16-keda-autoscaling
+# step: 01-check-prerequisites
+# title: Check what the example needs
+# about: Checks the tools and the access that the example "event-driven autoscaling with keda" needs. Reads only.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+check-prerequisites
+check-keda-prerequisites
+detect-keda-installation

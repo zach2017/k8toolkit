@@ -1,0 +1,3 @@
+# metrics-server (chart 3.14.0): CPU and memory for "kubectl top" and for
+# CPU / memory based autoscaling.
+replicas: 1
