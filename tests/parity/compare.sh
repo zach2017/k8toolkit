@@ -17,8 +17,8 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export TK_NOW_EPOCH="${TK_NOW_EPOCH:-1798500000}" TK_NOW_ISO="${TK_NOW_ISO:-2026-12-28T18:00:00Z}" NO_COLOR=1
 bash "$ROOT/$dir/$name.sh" "$@" > "$tmp/b.out" 2> "$tmp/b.err" < /dev/null; brc=$?
 pwsh -NoLogo -NoProfile -File "$ROOT/$dir/$name.ps1" "$@" > "$tmp/p.out" 2> "$tmp/p.err" < /dev/null; prc=$?
-# Timestamps of temp files and "Ns ago" style ages may differ between two runs.
-norm() { sed -E -e 's#/tmp/tk\.[A-Za-z0-9]+/#TMP/#g' -e 's#[A-Za-z]:\\[^ ]*tk\.[a-f0-9]+\\#TMP/#g' -e 's#[0-9]{8}T[0-9]{6}Z#STAMP#g' "$1"; }
+# Names of temp files, time stamps and the time Helm prints may differ between two runs.
+norm() { sed -E -e 's#/tmp/tk\.[A-Za-z0-9]+/#TMP/#g' -e 's#[A-Za-z]:\\[^ ]*tk\.[a-f0-9]+\\#TMP/#g' -e 's#[0-9]{8}T[0-9]{6}Z#STAMP#g' -e 's#^LAST DEPLOYED: .*#LAST DEPLOYED: TIME#' "$1"; }
 if [ "$brc" = "$prc" ] && [ "$(norm "$tmp/b.out")" = "$(norm "$tmp/p.out")" ] && [ "$(norm "$tmp/b.err")" = "$(norm "$tmp/p.err")" ]; then
   echo "PARITY OK   rc=$brc  $name $*"
   exit 0

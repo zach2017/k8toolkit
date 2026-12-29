@@ -296,7 +296,25 @@ EXAMPLES = [
          cleanup=['cleanup-test-pods {NS}', 'cleanup-complete-demo {NS}'], confirm=True,
          expect='verify-complete-demo reports every part as present and ready; the three test suites end with RESULT: PASS.',
          trouble=['diagnose-sso', 'diagnose-istio', 'diagnose-keycloak', 'get-deployment-inventory']),
+    dict(id='23-image-upgrade', title='Upgrade an image without downtime, and go back',
+         learn='How one list holds the image version of every service, how a new version is started next to the old one and tested before any user reaches it, how Istio moves the requests over step by step - and how to go back.',
+         grocery='New till software is tried in one extra checkout lane first. A staff member tests it, then one of ten customers is sent there, then all. If it misbehaves, everybody goes back to the old lanes, which never closed.',
+         school='A new edition of a textbook is tried in one extra classroom first. If it works, all classes switch. If not, the pupils go back to the rooms with the old books, which were never cleared.',
+         needs=['kubectl', 'helm', 'Istio and the routes (examples 05 and 06)', 'java-api-server from example 04 or 11, with two pods',
+                'a second image version 1.0.1 that the cluster can pull: build it (build-java-docker-image) or give the running build a second tag (tag-docker-image), then load-java-image-kind or push-java-docker-image',
+                'a test pod (deploy-curl-test-pod; with STRICT mutual TLS deploy-mesh-test-pod and --from-pod tk-mesh-test)'],
+         doc='46-Image-List-and-Upgrades.md', local=False,
+         check=['check-prerequisites', 'list-images --kind application', 'compare-images {NS}', 'check-image-upgrade-prerequisites {NS} --name java-api-server'],
+         setup=['upgrade-image {NS} --name java-api-server --tag 1.0.1 --hold'],
+         verify=['get-image-upgrade-status {NS} --name java-api-server', 'test-image-candidate {NS} --name java-api-server', 'get-running-images {NS}'],
+         test=['rollback-image-upgrade {NS} --name java-api-server', 'upgrade-image {NS} --name java-api-server --tag 1.0.1', 'compare-images {NS}', 'list-images --kind application'],
+         cleanup=['rollback-image-upgrade {NS} --name java-api-server'], confirm=True,
+         expect='Setup ends with all requests on the new version 1.0.1 while version 1.0.0 still runs. The first test line goes back in seconds; the second upgrades completely, and compare-images says SAME. Cleanup rolls version 1.0.0 out again. The image list then shows 1.0.0 as current and 1.0.1 as previous.',
+         trouble=['get-image-upgrade-status', 'diagnose-image-pull', 'diagnose-503', 'get-virtual-services']),
 ]
+
+
+NUMBER_WORDS = {22: 'Twenty-two', 23: 'Twenty-three', 24: 'Twenty-four', 25: 'Twenty-five'}
 
 
 def load_index():
@@ -507,7 +525,7 @@ def main():
             files[os.path.join(base, fname + '.sh')] = SH % v
             files[os.path.join(base, fname + '.bat')] = BAT % v
     idx = ['# Examples', '',
-           'Twenty-two worked examples, from "look at a cluster" to the complete security demonstration. Each folder has five steps that you run in order:',
+           '%s worked examples, from "look at a cluster" to the complete security demonstration and an upgrade without downtime. Each folder has five steps that you run in order:' % NUMBER_WORDS.get(len(EXAMPLES), str(len(EXAMPLES))),
            '', '1. `01-check-prerequisites` - what the example needs (reads only)', '2. `02-setup` - create it',
            '3. `03-verify` - confirm it is in place (reads only)', '4. `04-test` - exercise it',
            '5. `05-cleanup` - remove what the example created, and only that', '',

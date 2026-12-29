@@ -1,0 +1,16 @@
+flowchart LR
+  U["User"] --> GW["Istio gateway"]
+  C["Caller inside the mesh"] --> SC["Sidecar of the caller"]
+  GW --> R{{"Route with shares (VirtualService)"}}
+  SC --> R
+  R -->|"90 of 100 requests"| S1
+  R -->|"10 of 100 requests"| S2
+  subgraph ML["Main lane: version in use"]
+    S1["Service NAME"] --> P1["Pod 1.0.0"]
+    S1 --> P2["Pod 1.0.0"]
+  end
+  subgraph NL["New lane: version on trial"]
+    S2["Service NAME-candidate"] --> P3["Pod 1.0.1"]
+    S2 --> P4["Pod 1.0.1"]
+  end
+  T["Test pod"] -->|"tests, before any user"| S2

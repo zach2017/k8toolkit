@@ -106,7 +106,48 @@ read its message, fix the cause, and continue:
 ./scripts/46-demos/run-complete-demo.sh --profile kind --namespace demo --with-mtls --resume
 ```
 
-## 7. Clean up
+## 7. Upgrade an application without downtime
+
+The platform of step 6 runs `java-api-server` in version 1.0.0. Give the same
+build a second tag, so that there is a "new version" to roll out, and load it
+into Kind:
+
+```bash
+./scripts/17-docker/tag-docker-image.sh --source java-api-server:1.0.0 --target java-api-server:1.0.1
+./scripts/29-java-build/load-java-image-kind.sh --profile kind --name java-api-server --tag 1.0.1
+./scripts/11-networking/deploy-mesh-test-pod.sh --profile kind --namespace demo
+```
+
+Look at the image list, preview the upgrade, then do it:
+
+```bash
+./scripts/49-image-upgrades/list-images.sh --kind application
+./scripts/49-image-upgrades/upgrade-image.sh --profile kind --name java-api-server --tag 1.0.1 --from-pod tk-mesh-test --dry-run
+./scripts/49-image-upgrades/upgrade-image.sh --profile kind --name java-api-server --tag 1.0.1 --from-pod tk-mesh-test
+./scripts/49-image-upgrades/compare-images.sh --profile kind --namespace demo
+```
+
+```bat
+scripts\49-image-upgrades\list-images.bat --kind application
+scripts\49-image-upgrades\upgrade-image.bat --profile kind --name java-api-server --tag 1.0.1 --from-pod tk-mesh-test --dry-run
+scripts\49-image-upgrades\upgrade-image.bat --profile kind --name java-api-server --tag 1.0.1 --from-pod tk-mesh-test
+scripts\49-image-upgrades\compare-images.bat --profile kind --namespace demo
+```
+
+The new version starts **next to** the old one, is tested, and gets the
+requests in three steps: 10, 50 and 100 of every 100. The old version keeps
+running until the new one has proven itself. Changed your mind? This goes
+back, at any time:
+
+```bash
+./scripts/49-image-upgrades/rollback-image-upgrade.sh --profile kind --name java-api-server
+```
+
+**Picture it:** the store tries new till software in one extra checkout lane
+first, and sends everybody back to the old lanes if it misbehaves. More in
+[docs/46-Image-List-and-Upgrades.md](docs/46-Image-List-and-Upgrades.md).
+
+## 8. Clean up
 
 ```bash
 ./scripts/46-demos/cleanup-complete-demo.sh --profile kind --namespace demo --dry-run

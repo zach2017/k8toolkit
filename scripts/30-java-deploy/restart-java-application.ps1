@@ -88,7 +88,7 @@ SAFETY
   Possible downtime: None with two or more replicas. With one replica the
   application is unreachable for a few seconds. Signed-in users of
   java-web-client and java-admin must sign in again (sessions live in the
-  pod)..
+  pod).
   Administrator permissions: not required.
   Use it after a Secret or ConfigMap changed: environment variables are read
   only when a pod starts.

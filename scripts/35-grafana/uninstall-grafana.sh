@@ -88,7 +88,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: All dashboards are unavailable. Dashboards that were
-  only saved inside Grafana (not in ConfigMaps) are lost..
+  only saved inside Grafana (not in ConfigMaps) are lost.
   Administrator permissions: not required.
 
 REQUIRED DEPENDENCIES

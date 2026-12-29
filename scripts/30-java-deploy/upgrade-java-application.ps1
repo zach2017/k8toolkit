@@ -94,7 +94,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: None with two or more replicas (rolling update). With
   one replica the application is unreachable for a few seconds while the new
-  pod starts..
+  pod starts.
   Administrator permissions: not required.
   All other values of the release are kept (helm upgrade --reuse-values). To
   change settings that the deploy script sets, run deploy-NAME again.
@@ -132,7 +132,7 @@ TROUBLESHOOTING
   - Use --dry-run first to preview the change.
 
 RELATED SCRIPTS
-  deploy-java-api-server, rollback-java-application,
+  upgrade-image, deploy-java-api-server, rollback-java-application,
   get-java-application-status, check-scaling-target
 
 EXIT CODES
@@ -200,6 +200,10 @@ function Invoke-Main {
     Invoke-TkHelmInstall $a
     if (-not $Opt['dry-run']) {
         Invoke-TkNote @("Upgraded $($Opt['name']). Undo with rollback-java-application --name $($Opt['name']) --namespace $(Get-TkVal 'NS').")
+        $Opt['listed'] = Get-TkValueTry @('fn', 'tk_images_get', "$($Opt['name'])", 'current')
+        if (($Opt['tag']) -and ($Opt['listed']) -and ("$($Opt['listed'])" -cne "$($Opt['tag'])")) {
+            Invoke-TkNote @("The image list still says version $($Opt['listed']) for $($Opt['name']). Record what runs now: set-image-version --name $($Opt['name']) --tag $($Opt['tag'])")
+        }
     }
 }
 

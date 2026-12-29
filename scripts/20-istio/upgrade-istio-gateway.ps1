@@ -84,7 +84,7 @@ SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
   Possible downtime: The upgrade is rolling. Sidecars keep working while
-  istiod restarts; they only miss configuration updates for a moment..
+  istiod restarts; they only miss configuration updates for a moment.
   Administrator permissions: required (cluster-admin or equivalent).
   If AKS manages Istio (get-aks-istio-status, detect-istio-installation),
   this script stops with exit code 17 instead of installing a second control

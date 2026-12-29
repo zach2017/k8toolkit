@@ -250,7 +250,7 @@ Tracing is like following one customer's receipt through the store: entrance, ba
 |---|---|
 | `install-kiali` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
 | `get-kiali-status` | A report with one line per check: [PASS], [FAIL], [WARN], [SKIP], [UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it means and which scripts to run next. The last lines give the overall result and state that no resources were changed. |
-| `get-kiali-login-token` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
+| `get-kiali-login-token` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line. This script has no dry run. |
 | `port-forward-kiali` | The requested information on standard output. Progress and hints go to standard error. |
 | `install-opentelemetry` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
 | `install-jaeger` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |

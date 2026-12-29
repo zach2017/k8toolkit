@@ -84,7 +84,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: Every sign-in and token refresh fails until Keycloak is
   installed again. Applications keep validating tokens they already hold
-  until those expire..
+  until those expire.
   Administrator permissions: not required.
   To remove the data too: uninstall-postgresql --delete-data (asks
   separately).

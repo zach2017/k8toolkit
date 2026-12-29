@@ -1,0 +1,13 @@
+list-images	49-image-upgrades	local	0	0	OK	ok
+get-running-images	49-image-upgrades	read-only	0	0	OK	ok
+compare-images	49-image-upgrades	read-only	0	0	OK	ok
+set-image-version	49-image-upgrades	local	0	0	OK	ok
+check-image-upgrade-prerequisites	49-image-upgrades	read-only	0	0	OK	ok
+start-image-upgrade	49-image-upgrades	change	0	0	OK	ok
+test-image-candidate	49-image-upgrades	read-only	6	6	OK	ok
+set-image-traffic	49-image-upgrades	change	6	6	OK	ok
+shift-image-traffic	49-image-upgrades	change	6	6	OK	ok
+get-image-upgrade-status	49-image-upgrades	read-only	0	0	OK	ok
+promote-image-upgrade	49-image-upgrades	change	6	6	OK	ok
+rollback-image-upgrade	49-image-upgrades	change	6	6	OK	ok
+upgrade-image	49-image-upgrades	change	0	0	OK	ok

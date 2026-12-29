@@ -70,8 +70,7 @@ EXAMPLES
 EXPECTED OUTPUT
   A banner on standard error that names the action, context, cluster and
   namespace.
-  Then the tool output and a "Done:" line, or the dry-run result when
-  --dry-run is used.
+  Then the tool output and a "Done:" line. This script has no dry run.
 
 WHAT IT RUNS
   toolkit script: restore-postgresql --database keycloak --backup-file <backup-file> --yes
@@ -82,7 +81,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: Keycloak is unavailable from the start of the restore
-  until the restart has finished..
+  until the restart has finished.
   Administrator permissions: not required.
   Restore only into the SAME Keycloak version the backup was taken from. A
   newer server migrates the tables on start; an older one cannot read newer

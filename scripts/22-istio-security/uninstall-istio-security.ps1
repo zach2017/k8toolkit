@@ -84,7 +84,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: None, but protection is gone: without policies every
-  workload accepts plain-text and unauthenticated requests..
+  workload accepts plain-text and unauthenticated requests.
   Administrator permissions: not required.
 
 REQUIRED DEPENDENCIES

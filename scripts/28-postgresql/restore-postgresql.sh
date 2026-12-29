@@ -88,7 +88,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: Applications that use the database see errors or stale
   data during the restore. Stop Keycloak first (scale-keycloak --replicas 0)
-  and start it afterwards..
+  and start it afterwards.
   Administrator permissions: not required.
   Runs psql inside the database pod (kubectl exec) through the local socket.
   Needs the pods/exec permission in the database namespace.

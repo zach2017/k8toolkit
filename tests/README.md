@@ -30,6 +30,13 @@ cat /tmp/calls.log      # what the script would have run - here: no delete, beca
 that an unreachable cluster gives exit code 4 and a missing permission exit
 code 5 - without a cluster.
 
+`TK_MOCK_STDOUT` is the text that every successful call prints. When two
+calls of one script must get different answers, write the answers into a
+file and name it in `TK_MOCK_RULES`: one rule per line - a piece of the
+call, a tab, the answer (`\t` and `\n` stand for a tab and a new line). The
+first rule whose piece is found in the call answers it. The image tests use
+this to give the main lane and the new lane different numbers of Ready pods.
+
 ## Comparing the two shells against a test cluster
 
 `parity/smoke.sh CATEGORY` runs the first example of every script of a category
@@ -70,6 +77,33 @@ tests/integration/fake-kubelet.sh --nodes 2 &               # marks pods as runn
 tests/integration/fixtures.sh apply                         # sample workloads, healthy and broken
 export TK_TEST_PEXEC="$PWD/tests/mocks/pexec.sh"            # answers commands that scripts send into pods
 ```
+
+## The image list and the image upgrade
+
+| What | Where | Needs |
+|---|---|---|
+| The image list is read and written correctly, bad entries are refused, wrong shares and steps are refused, a route change is a server-side dry run with `--dry-run`, missing rights give exit code 5, requests are not sent back to a main lane without a Ready pod (exit code 15, `--force` goes on), an autoscaler of the main lane is named | `bats/images.bats`, `pester/Images.Tests.ps1` (the same 23 cases) | the stand-in tools |
+| The second lane of the chart: own Deployment, Service and budget, same application name, same service account, never selected by the main Service | `helm/java-application/tests/lanes_test.yaml` | helm-unittest |
+| A complete upgrade and rollback: hold and go back, upgrade completely, return to the first version, nothing left behind | `scripts/42-testing/run-image-upgrade-tests` | a **test** cluster with Istio and the demonstration |
+
+The suite can also run on the simulated cluster. Then the routes really
+change in the API server, but nothing carries a request:
+
+```bash
+# once: the resource definitions of Istio (the chart "base" of the pinned Istio release holds them)
+kubectl apply -f crd-all.gen.yaml
+./scripts/21-istio-routing/install-istio-routing.sh --namespace demo
+./scripts/11-networking/deploy-curl-test-pod.sh --namespace demo
+./scripts/42-testing/run-image-upgrade-tests.sh --namespace demo --tag 1.0.1 --pause 1 --yes
+```
+
+On the simulated cluster no image is pulled, so any tag "exists". To see a
+new version turn unhealthy there, set the status of its pods by hand
+(`kubectl patch pod ... --subresource=status`); `shift-image-traffic` must
+then send every request back and end with exit code 15.
+
+A test must never change `config/images.yaml`. Pass `--image-list` with a
+copy, as the suite and the unit tests do.
 
 ## Rules for new tests
 

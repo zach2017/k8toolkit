@@ -44,3 +44,5 @@ TK_COMMON_DIR="${TK_ROOT}/lib/common"
 . "${TK_LIB_DIR}/tk-platform.sh"
 # shellcheck source=tk-backup.sh
 . "${TK_LIB_DIR}/tk-backup.sh"
+# shellcheck source=tk-images.sh
+. "${TK_LIB_DIR}/tk-images.sh"

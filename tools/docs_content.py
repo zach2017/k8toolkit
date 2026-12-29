@@ -8,7 +8,8 @@ the guides are written for readers at a middle-school reading level.
 SCRIPT_VERBS = ('get', 'check', 'create', 'delete', 'install', 'uninstall', 'upgrade', 'describe', 'diagnose', 'test', 'verify',
                 'generate', 'configure', 'deploy', 'restart', 'scale', 'watch', 'list', 'export', 'import', 'backup', 'restore',
                 'rotate', 'enable', 'disable', 'run', 'cleanup', 'validate', 'build', 'push', 'load', 'query', 'search',
-                'mirror', 'download', 'rewrite', 'display', 'initialize', 'select', 'switch', 'collect', 'analyze')
+                'mirror', 'download', 'rewrite', 'display', 'initialize', 'select', 'switch', 'collect', 'analyze',
+                'start', 'stop', 'set', 'shift', 'promote', 'rollback', 'compare')
 # Words in back-quotes that look like script names but are something else.
 NOT_SCRIPTS = set('''
 check-run create-namespace get-credentials use-context get-contexts run-as-user list-types
@@ -577,6 +578,7 @@ LAB_QUESTIONS = {
     '20-azure-aks': 'AKS already manages Istio in your cluster. What must you not do, and which script tells you?',
     '21-airgap': 'What do the checksums prove, and what do they not prove?',
     '22-complete-security-demo': 'Step 23 failed. How do you continue without starting again from step 1?',
+    '23-image-upgrade': 'While the upgrade was held, going back took seconds. After it was finished, going back took minutes. What was still there the first time?',
 }
 
 DOCS = []
@@ -592,8 +594,10 @@ def doc(n, name, title, concept, summary, what, why, how, diagram, prereq, insta
 
 from docs_content_a import register as _a  # noqa: E402
 from docs_content_b import register as _b  # noqa: E402
+from docs_content_c import register as _c  # noqa: E402
 _a(doc)
 _b(doc)
+_c(doc, dia)
 
 EXPECTED_FILES = ['01-Getting-Started.md', '02-Kubernetes-Basics.md', '03-Tool-Installation.md', '04-Configuration-Profiles.md',
                   '05-Linux-and-macOS-Guide.md', '06-Windows-Guide.md', '07-Kind-Guide.md', '08-Azure-AKS-Guide.md',
@@ -606,4 +610,4 @@ EXPECTED_FILES = ['01-Getting-Started.md', '02-Kubernetes-Basics.md', '03-Tool-I
                   '32-Security-Best-Practices.md', '33-Troubleshooting.md', '34-Common-Errors.md', '35-Air-Gapped-Installation.md',
                   '36-Production-Readiness.md', '37-Testing-Guide.md', '38-Cleanup-Guide.md', '39-Architecture-Diagrams.md',
                   '40-Glossary.md', '41-Compatibility-Matrix.md', '42-Azure-Cost-Considerations.md', '43-Disaster-Recovery.md',
-                  '44-Operational-Runbook.md', '45-Hands-On-Labs.md']
+                  '44-Operational-Runbook.md', '45-Hands-On-Labs.md', '46-Image-List-and-Upgrades.md']

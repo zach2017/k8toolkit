@@ -1,0 +1,107 @@
+# The image upgrade (scripts/49-image-upgrades) installs this chart a second
+# time as RELEASE-candidate: the "new lane" with the version on trial. These
+# tests pin down what makes the two lanes safe next to each other.
+suite: second lane for an image upgrade
+release:
+  name: java-api-server-candidate
+values:
+  - values-test.yaml
+set:
+  nameOverride: java-api-server
+  fullnameOverride: java-api-server-candidate
+  image:
+    tag: "1.0.1"
+    digest: ""
+  replicaCount: 2
+  autoscaling:
+    enabled: false
+  serviceAccount:
+    create: false
+    name: java-api-server
+  podLabels:
+    tk.toolkit/lane: candidate
+tests:
+  - it: names the Deployment after the lane and runs the new version
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: java-api-server-candidate
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: localhost:5001/java-api-server:1.0.1
+      - equal:
+          path: spec.replicas
+          value: 2
+  - it: keeps the application name, so that mesh policies for the application also cover the new lane
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: java-api-server
+      - equal:
+          path: spec.template.metadata.labels["tk.toolkit/lane"]
+          value: candidate
+  - it: selects only its own pods, never the pods of the main lane
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: java-api-server
+            app.kubernetes.io/instance: java-api-server-candidate
+  - it: gives the lane its own Service, which selects only the pods of the lane
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: java-api-server-candidate
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: java-api-server
+            app.kubernetes.io/instance: java-api-server-candidate
+      - equal:
+          path: spec.ports[0].name
+          value: http
+  - it: uses the service account of the main lane and creates none of its own
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: java-api-server
+  - it: creates no ServiceAccount object
+    template: templates/serviceaccount.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: protects the lane with its own disruption budget
+    template: templates/pdb.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: java-api-server-candidate
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/instance"]
+          value: java-api-server-candidate
+  - it: has no autoscaler - the lane keeps the number of pods it was started with
+    template: templates/hpa.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: replaces pods without a gap (new pod first, then the old one goes)
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+  - it: lets the image digest of the main lane not win over the new tag
+    template: templates/deployment.yaml
+    set:
+      image:
+        tag: "1.0.2"
+        digest: ""
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: localhost:5001/java-api-server:1.0.2

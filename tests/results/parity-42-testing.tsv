@@ -7,6 +7,7 @@ run-security-tests	42-testing	read-only	-	-	SKIPPED-RUN	ok
 run-sso-tests	42-testing	read-only	-	-	SKIPPED-RUN	ok
 run-mtls-tests	42-testing	read-only	-	-	SKIPPED-RUN	ok
 run-keda-tests	42-testing	read-only	-	-	SKIPPED-RUN	ok
+run-image-upgrade-tests	42-testing	change	-	-	SKIPPED-RUN	ok
 run-all-tests	42-testing	read-only	-	-	SKIPPED-RUN	ok
 generate-test-report	42-testing	local	0	0	OK	ok
 list-scripts	42-testing	local	0	0	OK	ok

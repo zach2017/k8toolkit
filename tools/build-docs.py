@@ -29,6 +29,20 @@ PARTS = ['What it is', 'Why it matters', 'How it works', 'Grocery store analogy'
          'Verification', 'Common mistakes', 'Troubleshooting', 'Security considerations', 'Cleanup', 'Official links']
 
 
+def number_word(n):
+    """46 -> 'Forty-six' (the guides and examples are counted in words)."""
+    ones = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen',
+            'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
+    tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
+    if n < 20:
+        word = ones[n]
+    elif n < 100:
+        word = tens[n // 10] + ('-' + ones[n % 10] if n % 10 else '')
+    else:
+        word = str(n)
+    return word[:1].upper() + word[1:]
+
+
 def load_examples():
     spec = importlib.util.spec_from_file_location('build_examples', os.path.join(ROOT, 'tools', 'build-examples.py'))
     mod = importlib.util.module_from_spec(spec)
@@ -90,6 +104,11 @@ class Builder:
         return text
 
     def diagram(self, doc, key):
+        if isinstance(key, (list, tuple)):        # a guide may show several diagrams
+            out = []
+            for k in key:
+                out += self.diagram(doc, k) + ['']
+            return out[:-1]
         if key not in C.DIAGRAMS:
             self.problems.append('%s: unknown diagram %s' % (doc, key))
             return []
@@ -364,7 +383,7 @@ def main():
         nxt = docs[(i + 1) % len(docs)]
         d['next'] = (nxt['file'], nxt['title'])
         files[os.path.join('docs', d['file'])] = b.guide(d)
-    idx = ['# Guides', '', 'Forty-five guides, written in plain language. Every guide has the same 18 parts: what, why, how, two pictures (a grocery store and a school), a diagram, prerequisites, installation, configuration, commands, what every command does, expected output, verification, common mistakes, troubleshooting, security, cleanup and official links.', '',
+    idx = ['# Guides', '', '%s guides, written in plain language. Every guide has the same 18 parts: what, why, how, two pictures (a grocery store and a school), a diagram, prerequisites, installation, configuration, commands, what every command does, expected output, verification, common mistakes, troubleshooting, security, cleanup and official links.' % number_word(len(docs)), '',
            '| Guide | In one sentence |', '|---|---|']
     for d in docs:
         idx.append('| [%s](%s) | %s |' % (d['title'], d['file'], d['summary']))

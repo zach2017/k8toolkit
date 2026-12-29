@@ -82,7 +82,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: Every host served through this gateway becomes
-  unreachable immediately..
+  unreachable immediately.
   Administrator permissions: required (cluster-admin or equivalent).
   On a cloud cluster the load balancer and its public address are released;
   a new installation usually gets a DIFFERENT address, so DNS records must

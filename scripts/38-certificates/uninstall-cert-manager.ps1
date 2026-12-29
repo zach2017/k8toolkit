@@ -82,7 +82,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: None at once. Certificates stop being renewed; TLS
-  breaks when the first one expires (get-certificates shows the dates)..
+  breaks when the first one expires (get-certificates shows the dates).
   Administrator permissions: required (cluster-admin or equivalent).
   The CRDs and all Certificate, Issuer and ClusterIssuer objects are kept
   (crds.keep). The TLS Secrets are kept as well.

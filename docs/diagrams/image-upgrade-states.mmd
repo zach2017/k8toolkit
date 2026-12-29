@@ -1,0 +1,16 @@
+stateDiagram-v2
+  [*] --> OneLane
+  OneLane: One lane. Version 1.0.0 serves everybody
+  TwoLanes: Two lanes. The new version runs and gets no requests
+  Moving: Requests move to the new lane in steps
+  Held: All requests on the new lane. The old version still runs
+  Finished: One lane. Version 1.0.1 serves everybody
+  OneLane --> TwoLanes: start-image-upgrade
+  TwoLanes --> Moving: test-image-candidate, then shift-image-traffic
+  Moving --> Held: last step reached
+  Held --> Finished: promote-image-upgrade
+  TwoLanes --> OneLane: rollback-image-upgrade
+  Moving --> OneLane: unhealthy, or rollback-image-upgrade
+  Held --> OneLane: rollback-image-upgrade, in seconds
+  Finished --> OneLane: rollback-image-upgrade rolls the previous version out again
+  Finished --> [*]

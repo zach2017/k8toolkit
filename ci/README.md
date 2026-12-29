@@ -16,7 +16,7 @@ the toolkit, walked through at every change.
 
 | # | Stage | What runs |
 |---|---|---|
-| 1 | Validate repository structure | `tools/generate.py --check`, `tools/sync-applications.py --check`, `tools/build-examples.py --check`, `tools/build-docs.py --check`, `tools/check-links.py` (every relative link leads to a file) |
+| 1 | Validate repository structure | `tools/generate.py --check`, `tools/sync-applications.py --check`, `tools/build-examples.py --check`, `tools/build-docs.py --check`, `tools/build-images-doc.py --check` (the readable image list matches `config/images.yaml`), `tools/check-links.py` (every relative link leads to a file) |
 | 2 | Validate script metadata | `tools/check-references.py` (every script that is mentioned exists) |
 | 3 | Validate shell scripts | `run-unit-tests`: Bash syntax, ShellCheck, Bats tests with stand-ins for kubectl, helm, docker and az |
 | 4 | Validate Windows scripts | `run-unit-tests` on Windows: PowerShell syntax, PSScriptAnalyzer, PowerShell tests, `.bat` argument and exit-code tests - with PowerShell 7 and with Windows PowerShell 5.1 |

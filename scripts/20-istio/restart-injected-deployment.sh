@@ -95,7 +95,7 @@ SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
   Possible downtime: A rolling restart replaces pods one after another. With
-  one replica and no PodDisruptionBudget there is a short interruption..
+  one replica and no PodDisruptionBudget there is a short interruption.
   Administrator permissions: not required.
   Kubernetes replaces the pods gradually (a rolling restart); the new pods
   pass through the injector and come up with istio-proxy.

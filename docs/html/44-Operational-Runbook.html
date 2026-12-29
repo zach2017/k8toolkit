@@ -116,6 +116,11 @@ newest backup.</li>
 <code>scale-deployment</code>. Roll back:
 <code>rollback-deployment</code> or
 <code>rollback-helm-release</code>.</li>
+<li>A new version of a service: <code>list-images</code> and
+<code>compare-images</code> to see where you are, then
+<code>upgrade-image</code>; back with
+<code>rollback-image-upgrade</code> (see <a
+href="46-Image-List-and-Upgrades.html">46-Image-List-and-Upgrades.md</a>).</li>
 <li>Node maintenance: <code>cordon-node</code>, <code>drain-node</code>,
 later <code>uncordon-node</code>.</li>
 <li>A user cannot sign in: <code>get-keycloak-user</code>,
@@ -218,24 +223,44 @@ one)</td>
 <td><code>scripts\06-deployments\rollback-deployment.bat --namespace demo --name grocery-api</code></td>
 </tr>
 <tr class="odd">
+<td>Compare the image list with the cluster - does every service run the
+version the list says?</td>
+<td><code>./scripts/49-image-upgrades/compare-images.sh</code></td>
+<td><code>scripts\49-image-upgrades\compare-images.bat</code></td>
+</tr>
+<tr class="even">
+<td>Upgrade one service to a new image version in one command - new
+version next to the old one, tests, requests moved with Istio, made
+permanent - and back by itself when a check fails</td>
+<td><code>./scripts/49-image-upgrades/upgrade-image.sh --name java-api-server --tag 1.0.1 --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\upgrade-image.bat --name java-api-server --tag 1.0.1 --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Go back to the version before - in seconds while an upgrade is in
+progress, and by rolling out the previous version again after it was
+finished</td>
+<td><code>./scripts/49-image-upgrades/rollback-image-upgrade.sh --name java-api-server --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\rollback-image-upgrade.bat --name java-api-server --dry-run</code></td>
+</tr>
+<tr class="even">
 <td>Safely move pods off a node for maintenance, respecting
 PodDisruptionBudgets</td>
 <td><code>./scripts/05-nodes/drain-node.sh --node worker-1 --dry-run</code></td>
 <td><code>scripts\05-nodes\drain-node.bat --node worker-1 --dry-run</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>List the latest stored sign-in events of a realm (logins, failed
 logins, token errors)</td>
 <td><code>./scripts/25-keycloak-realms/get-keycloak-events.sh</code></td>
 <td><code>scripts\25-keycloak-realms\get-keycloak-events.bat</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Replace the value of one key of a Secret with a new value from a
 file, a hidden prompt or a random generator</td>
 <td><code>./scripts/14-secrets/rotate-secret.sh --namespace demo --name demo-credentials --key password --value-file ./secrets/new-password.txt</code></td>
 <td><code>scripts\14-secrets\rotate-secret.bat --namespace demo --name demo-credentials --key password --value-file .\secrets/new-password.txt</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Write the complete set of reports as HTML pages with an index -
 cluster, namespace, network, storage, security, Istio, mutual TLS,
 Keycloak and KEDA</td>
@@ -385,6 +410,73 @@ with <code>--dry-run</code>)</li>
 <li><strong>Another example:</strong>
 <code>./scripts/06-deployments/rollback-deployment.sh --namespace demo --name grocery-api --dry-run</code></li>
 </ul>
+<h3 id="compare-images"><code>compare-images</code></h3>
+<p>Compare the image list with the cluster - does every service run the
+version the list says?</p>
+<p>Stock-taking: the stock book says what should stand on the shelf, the
+shelf shows what stands there. This script lays both side by side and
+marks every line that differs.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>The image list (config/images.yaml or --image-list) is read; no tool is started for that.</code></li>
+<li><code>kubectl get deployments --all-namespaces -o go-template=&lt;name, containers, images&gt;   (with --namespace: only that namespace)</code></li>
+<li><code>kubectl get pods --all-namespaces -o go-template=&lt;workload, containers, images&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/compare-images.sh --namespace demo</code></li>
+</ul>
+<h3 id="upgrade-image"><code>upgrade-image</code></h3>
+<p>Upgrade one service to a new image version in one command - new
+version next to the old one, tests, requests moved with Istio, made
+permanent - and back by itself when a check fails.</p>
+<p>The store wants new till software. It does not switch every till at
+once. It opens one extra lane with the new software, lets a staff member
+try it, then sends one of ten customers there, then half, then all - and
+watches. If anything looks wrong, everybody goes back to the old lane,
+which never closed. Only when the new lane has proven itself are the
+other tills updated and the extra lane closed.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: check-image-upgrade-prerequisites --name &lt;name&gt; --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt; [--image-list=&lt;image-list&gt;] [--skip-http-tests]</code></li>
+<li><code>toolkit script: start-image-upgrade --name &lt;name&gt; --tag &lt;tag&gt; --namespace &lt;ns&gt; [--replicas=&lt;replicas&gt;] [--timeout=&lt;timeout&gt;] [--image-list=&lt;image-list&gt;]</code></li>
+<li><code>toolkit script: test-image-candidate --name &lt;name&gt; --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt; --max-time &lt;max-time&gt; [--image-list=&lt;image-list&gt;] [--skip-http-tests]</code></li>
+<li><code>toolkit script: rollback-image-upgrade --name &lt;name&gt; --namespace &lt;ns&gt; --drain-seconds 0 [--image-list=&lt;image-list&gt;]</code></li>
+<li><code>toolkit script: shift-image-traffic --name &lt;name&gt; --steps &lt;steps&gt; --pause &lt;pause&gt; --max-error-rate &lt;max-error-rate&gt; --namespace &lt;ns&gt; [--image-list=&lt;image-list&gt;]</code></li>
+<li><code>toolkit script: rollback-image-upgrade --name &lt;name&gt; --namespace &lt;ns&gt; --drain-seconds &lt;drain-seconds&gt; [--image-list=&lt;image-list&gt;]</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/upgrade-image.sh --name java-api-server --tag 1.0.1</code></li>
+</ul>
+<h3 id="rollback-image-upgrade"><code>rollback-image-upgrade</code></h3>
+<p>Go back to the version before - in seconds while an upgrade is in
+progress, and by rolling out the previous version again after it was
+finished.</p>
+<p>Everybody back to the old checkout lane - it never closed, so nobody
+has to wait. If the temporary lane is gone already, going back means
+opening a lane with the previous software once more and moving the
+customers over.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>The image list (config/images.yaml or --image-list) is read; no tool is started for that.</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>helm status &lt;name&gt;-candidate --namespace=&lt;ns&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt;-candidate -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>kubectl get virtualservices.networking.istio.io --all-namespaces -o go-template=&lt;routes to the service&gt;</code></li>
+<li><code>kubectl patch virtualservices.networking.istio.io &lt;route&gt; --namespace=&lt;its namespace&gt; --type=json --patch-file=&lt;destinations and weights&gt;   (adds --dry-run=server with --dry-run)</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/rollback-image-upgrade.sh --name java-api-server</code></li>
+</ul>
 <h3 id="drain-node"><code>drain-node</code></h3>
 <p>Safely move pods off a node for maintenance, respecting
 PodDisruptionBudgets.</p>
@@ -521,23 +613,40 @@ and namespace. Then the tool output and a "Done:" line, or the dry-run
 result when --dry-run is used.</td>
 </tr>
 <tr class="odd">
+<td><code>compare-images</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>upgrade-image</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>rollback-image-upgrade</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
 <td><code>drain-node</code></td>
 <td>A banner on standard error that names the action, context, cluster
 and namespace. Then the tool output and a "Done:" line, or the dry-run
 result when --dry-run is used.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>get-keycloak-events</code></td>
 <td>The requested information on standard output. Progress and hints go
 to standard error.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>rotate-secret</code></td>
 <td>A banner on standard error that names the action, context, cluster
 and namespace. Then the tool output and a "Done:" line, or the dry-run
 result when --dry-run is used.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>generate-full-platform-report</code></td>
 <td>The requested information on standard output. Progress and hints go
 to standard error.</td>

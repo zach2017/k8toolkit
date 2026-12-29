@@ -36,15 +36,17 @@ WHEN TO USE
   - The configuration profile changed.
 
 USAGE
-  Linux/macOS   ./deploy-java-mtls-client.sh --tag VALUE [OPTIONS]
-  Windows       deploy-java-mtls-client.bat --tag VALUE [OPTIONS]
-  PowerShell    .\deploy-java-mtls-client.ps1 --tag VALUE [OPTIONS]
+  Linux/macOS   ./deploy-java-mtls-client.sh [OPTIONS]
+  Windows       deploy-java-mtls-client.bat [OPTIONS]
+  PowerShell    .\deploy-java-mtls-client.ps1 [OPTIONS]
 
 REQUIRED ARGUMENTS
-  --tag VALUE           Container image tag (never 'latest' for real
-                        deployments)
+  (none)
 
 OPTIONAL ARGUMENTS
+  --tag VALUE           Image tag to deploy (default: the version of
+                        java-mtls-client in the image list,
+                        config/images.yaml)
   --image VALUE         Image repository (default:
                         REGISTRY_HOST/java-mtls-client from the
                         configuration, or just java-mtls-client)
@@ -79,10 +81,12 @@ EXAMPLES
     ./deploy-java-mtls-client.sh --namespace demo --tag 1.0.0 --profile kind --dry-run
     ./deploy-java-mtls-client.sh --namespace demo --tag 1.0.0 --profile kind
     ./deploy-java-mtls-client.sh --namespace demo --image registry.example.com/java-mtls-client --tag 1.0.0 --replicas 2 --profile aks
+    ./deploy-java-mtls-client.sh --namespace demo --profile kind
   Windows
     deploy-java-mtls-client.bat --namespace demo --tag 1.0.0 --profile kind --dry-run
     deploy-java-mtls-client.bat --namespace demo --tag 1.0.0 --profile kind
     deploy-java-mtls-client.bat --namespace demo --image registry.example.com/java-mtls-client --tag 1.0.0 --replicas 2 --profile aks
+    deploy-java-mtls-client.bat --namespace demo --profile kind
 
 EXPECTED OUTPUT
   A banner on standard error that names the action, context, cluster and
@@ -105,6 +109,9 @@ SAFETY
   load-java-image-kind first; with a registry run push-java-docker-image.
   Running it again is safe: Helm upgrades the release in place (a rolling
   update, no downtime with two or more replicas).
+  Without --tag the version of the image list is deployed (list-images shows
+  it). For a new version of a running application prefer upgrade-image: it
+  tests the new version first and moves the requests step by step.
   --dry-run lets Helm render the chart and the API server check it; nothing
   is changed.
   More Helm values: --values FILE (repeatable). The values this script sets
@@ -129,7 +136,6 @@ COMMON ERRORS
     kubeconfig is wrong.
   - Permission denied (exit 5): your account lacks a permission listed
     above.
-  - Resource missing (exit 6): no resource with that name in the namespace.
   - Helm failure (exit 13): the chart or release operation failed.
 
 TROUBLESHOOTING
@@ -143,7 +149,7 @@ TROUBLESHOOTING
 
 RELATED SCRIPTS
   build-java-docker-image, load-java-image-kind, push-java-docker-image,
-  get-java-application-status, get-java-application-logs,
+  get-java-application-status, get-java-application-logs, upgrade-image,
   upgrade-java-application, delete-java-application
 
 EXIT CODES
@@ -178,7 +184,7 @@ DOCUMENTATION
 ============================================================
 '@
 Initialize-Tk @{ Name = 'deploy-java-mtls-client'; Purpose = 'Deploy java-mtls-client (the HTTPS client that presents a client certificate) with the toolkit''s Helm chart, or upgrade it to another image tag.'; Deps = 'helm kubectl' } $TkHelp
-Add-TkArg 'tag' 'value' '' 'name' 1 'Container image tag (never ''latest'' for real deployments)'
+Add-TkArg 'tag' 'value' '' 'name' 0 'Image tag to deploy (default: the version of java-mtls-client in the image list, config/images.yaml)'
 Add-TkArg 'image' 'value' '' 'str' 0 'Image repository (default: REGISTRY_HOST/java-mtls-client from the configuration, or just java-mtls-client)'
 Add-TkArg 'replicas' 'value' '' 'posint' 0 'Number of pods (default: the chart value for the profile)'
 Add-TkArg 'no-wait' 'flag' '' '' 0 'Return right away instead of waiting for readiness'
@@ -194,6 +200,13 @@ Read-TkArgs $args
 $Opt = $global:TkOpt
 
 function Invoke-Main {
+    $Opt['listed'] = Get-TkValueTry @('fn', 'tk_images_get', 'java-mtls-client', 'current')
+    if (-not $Opt['tag']) {
+        $Opt['tag'] = "$($Opt['listed'])"
+    }
+    if (-not $Opt['tag']) {
+        Invoke-TkFail @('2', 'No version to deploy: give --tag, or write the version into the image list (set-image-version --name java-mtls-client --tag 1.0.0).')
+    }
     if ("$($Opt['tag'])" -ceq 'latest') {
         Invoke-TkFail @('2', 'The tag ''latest'' is not a version. Deploy a fixed tag such as 1.0.0, so that you always know which build is running.')
     }
@@ -220,6 +233,9 @@ function Invoke-Main {
     Invoke-TkHelmInstall $a
     if (-not $Opt['dry-run']) {
         Invoke-TkNote @("Deployed java-mtls-client with the image $($Opt['repo']):$($Opt['tag']). Check it: get-java-application-status --name java-mtls-client --namespace $(Get-TkVal 'NS'); then test-java-mtls --namespace $(Get-TkVal 'NS').")
+        if (($Opt['listed']) -and ("$($Opt['listed'])" -cne "$($Opt['tag'])")) {
+            Invoke-TkNote @("The image list still says version $($Opt['listed']) for java-mtls-client. Record what runs now: set-image-version --name java-mtls-client --tag $($Opt['tag'])")
+        }
     }
 }
 

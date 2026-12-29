@@ -81,7 +81,7 @@ SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
   Possible downtime: Scaling decisions pause while the operator restarts
-  (seconds). Running workloads and their HPAs are not touched..
+  (seconds). Running workloads and their HPAs are not touched.
   Administrator permissions: required (cluster-admin or equivalent).
   If AKS manages KEDA (the KEDA add-on), this script stops with exit code 17
   instead of touching it. Enable, upgrade and disable the add-on with az aks

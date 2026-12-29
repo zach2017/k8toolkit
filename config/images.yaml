@@ -1,0 +1,116 @@
+# =============================================================================
+# images.yaml - the global image list of the applications.
+#
+# One entry per service: which image it runs, and how a new version is rolled
+# out. This is the ONE place where the version of an application is written.
+#
+#   list-images          shows this list together with the pinned images of
+#                        the platform (Keycloak, PostgreSQL, charts, helpers)
+#   compare-images       compares the list with what runs in the cluster
+#   upgrade-image        rolls out a new version and updates this file
+#   set-image-version    changes an entry without rolling anything out
+#
+# Platform images are NOT listed here: they are pinned in config/versions.yaml
+# and list-images reads them from there, so no version is written twice.
+#
+# Fields of an entry (only "current" is required):
+#   repository  image name without tag. A name without a registry gets the
+#               registry of the profile in front (REGISTRY_HOST).
+#   current     the version (image tag) that serves the users. Never "latest".
+#   previous    the version before the last upgrade - the rollback target.
+#               upgrade-image writes it.
+#   namespace   a namespace, or the name of a profile setting that holds one
+#               (DEMO_NAMESPACE). Default: DEMO_NAMESPACE.
+#   release     name of the Helm release, Deployment and Service.
+#               Default: the name of the entry.
+#   strategy    route   = old and new version run side by side and Istio moves
+#                         the requests from one to the other (no downtime,
+#                         rollback in seconds)
+#               rolling = Kubernetes replaces the pods one by one (for
+#                         services without HTTP traffic to move)
+#   steps       share of requests for the new version, step by step.
+#               "10,50,100" = careful (canary). "100" = one switch (blue-green);
+#               use it when users keep a session in the pod.
+#   port        HTTP port of the Service.                 Default: 8080
+#   health      PORT/PATH that answers 200 when a pod is ready.
+#               Default: 8081/actuator/health/readiness
+#   smoke       PORT/PATH of a harmless request. The new version must answer
+#               it with the same HTTP status as the current one. Optional.
+#
+# Add your own service by copying an entry. It must be deployed with the chart
+# helm/java-application (any HTTP application fits that chart).
+# =============================================================================
+
+java-home:
+  repository: java-home
+  current: "1.0.0"
+  previous: ""
+  namespace: DEMO_NAMESPACE
+  strategy: route
+  steps: "10,50,100"
+  port: "8080"
+  health: "8081/actuator/health/readiness"
+  smoke: "8080/"
+
+java-api-server:
+  repository: java-api-server
+  current: "1.0.0"
+  previous: ""
+  namespace: DEMO_NAMESPACE
+  strategy: route
+  steps: "10,50,100"
+  port: "8080"
+  health: "8081/actuator/health/readiness"
+  smoke: "8080/api/hello"
+
+# Users of the two web applications keep their session in the pod. A share of
+# requests on each version would throw them from one to the other, so the
+# switch is made in one step after the new version passed its tests.
+java-web-client:
+  repository: java-web-client
+  current: "1.0.0"
+  previous: ""
+  namespace: DEMO_NAMESPACE
+  strategy: route
+  steps: "100"
+  port: "8080"
+  health: "8081/actuator/health/readiness"
+  smoke: "8080/"
+
+java-admin:
+  repository: java-admin
+  current: "1.0.0"
+  previous: ""
+  namespace: DEMO_NAMESPACE
+  strategy: route
+  steps: "100"
+  port: "8080"
+  health: "8081/actuator/health/readiness"
+  smoke: "8080/"
+
+# No user requests arrive here that Istio could move: a rolling update is enough.
+java-service-client:
+  repository: java-service-client
+  current: "1.0.0"
+  previous: ""
+  namespace: DEMO_NAMESPACE
+  strategy: rolling
+  health: "8081/actuator/health/readiness"
+
+# The two mutual-TLS applications do their own TLS. The mesh passes their
+# connections through unread, so it cannot split them by request.
+java-mtls-server:
+  repository: java-mtls-server
+  current: "1.0.0"
+  previous: ""
+  namespace: DEMO_NAMESPACE
+  strategy: rolling
+  health: "8081/actuator/health/readiness"
+
+java-mtls-client:
+  repository: java-mtls-client
+  current: "1.0.0"
+  previous: ""
+  namespace: DEMO_NAMESPACE
+  strategy: rolling
+  health: "8081/actuator/health/readiness"

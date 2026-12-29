@@ -90,7 +90,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: No running pod is stopped, but autoscaling ends:
   workloads scaled to zero stay at zero until you scale them by hand
-  (scale-deployment)..
+  (scale-deployment).
   Administrator permissions: required (cluster-admin or equivalent).
   If AKS manages KEDA (the KEDA add-on), this script stops with exit code 17
   instead of touching it. Enable, upgrade and disable the add-on with az aks

@@ -1,0 +1,14 @@
+# example: 23-image-upgrade
+# step: 04-test
+# title: Test
+# about: Exercises the example "upgrade an image without downtime, and go back" and shows the results.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+rollback-image-upgrade {NS} --name java-api-server
+upgrade-image {NS} --name java-api-server --tag 1.0.1
+compare-images {NS}
+list-images --kind application

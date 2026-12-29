@@ -139,7 +139,7 @@ Used by 1 script(s). Typical forms:
 
 Creates an object or updates it to match a manifest. Running it twice is safe. With `--dry-run=server` the API server only checks the manifest.
 
-Used by 75 script(s). Typical forms:
+Used by 78 script(s). Typical forms:
 
 - `kubectl apply -f <generated manifest: AuthorizationPolicy>` - for example in `allow-http-method` and 9 more
 - `kubectl apply -f <generated manifest: VirtualService>` - for example in `configure-gateway-authentication` and 8 more
@@ -316,13 +316,13 @@ Used by 1 script(s). Typical forms:
 
 Deletes objects. Every script that uses it asks for `--yes` and refuses protected namespaces.
 
-Used by 27 script(s). Typical forms:
+Used by 31 script(s). Typical forms:
 
+- `kubectl delete virtualservices.networking.istio.io --selector=tk.toolkit/image-upgrade=route,app.kubernetes.io/name=<name> --ignore-not-found   (at 0%: the route written for the upgrade)` - for example in `promote-image-upgrade` and 3 more
 - `kubectl delete pods --selector=tk.toolkit/test-pod=true --wait=false (adds --dry-run=server with --dry-run)` - for example in `cleanup-test-pods` and 1 more
 - `kubectl delete <_> (adds --dry-run=server with --dry-run)` - for example in `uninstall-istio-base`
 - `kubectl delete authorizationpolicies.security.istio.io <name> (adds --dry-run=server with --dry-run)` - for example in `delete-authorization-policy`
 - `kubectl delete configmap <configmap> (adds --dry-run=server with --dry-run)` - for example in `delete-configmap`
-- `kubectl delete deployment <name> (adds --dry-run=server with --dry-run)` - for example in `delete-deployment`
 
 ### `kubectl describe`
 
@@ -360,10 +360,10 @@ Used by 11 script(s). Typical forms:
 
 Reads objects and prints them. It never changes anything. The toolkit asks for exactly the fields it shows (`-o go-template`), so the output is the same on every platform.
 
-Used by 502 script(s). Typical forms:
+Used by 512 script(s). Typical forms:
 
 - `kubectl get pods -o go-template=<fields>` - for example in `check-istio-injection` and 36 more
-- `kubectl get pod <from-pod> -o go-template=<fields>` - for example in `check-dns-resolution` and 25 more
+- `kubectl get pod <from-pod> -o go-template=<fields>` - for example in `check-dns-resolution` and 27 more
 - `kubectl get services --namespace=<namespace> -o go-template=<fields>` - for example in `get-argocd-status` and 19 more
 - `kubectl get pods [--selector=<selector>] -o go-template=<columns>` - for example in `get-crashloop-pods` and 14 more
 - `kubectl get namespace <ns> -o go-template=<fields>` - for example in `check-istio-injection` and 13 more
@@ -396,13 +396,13 @@ Used by 47 script(s). Typical forms:
 
 Changes a few fields of an object.
 
-Used by 25 script(s). Typical forms:
+Used by 29 script(s). Typical forms:
 
+- `kubectl patch virtualservices.networking.istio.io <route> --namespace=<its namespace> --type=json --patch-file=<destinations and weights>   (adds --dry-run=server with --dry-run)` - for example in `promote-image-upgrade` and 3 more
 - `kubectl patch destinationrules.networking.istio.io <name> --type=merge --patch-file=<tmp>/patch.json (adds --dry-run=server with --dry-run)` - for example in `configure-circuit-breaker` and 2 more
 - `kubectl patch certificates.cert-manager.io <name> --subresource=status --type=json --patch-file=<tmp>/renew.json (adds --dry-run=server with --dry-run)` - for example in `renew-certificate` and 1 more
 - `kubectl patch certificates.cert-manager.io <name> --type=merge --patch-file=<tmp>/rotation.json (adds --dry-run=server with --dry-run)` - for example in `renew-certificate` and 1 more
 - `kubectl patch secret <name> --type=merge --patch-file=<tmp>/admin-password.json (adds --dry-run=server with --dry-run)` - for example in `create-grafana-admin-secret` and 1 more
-- `kubectl patch secret <name> --type=merge --patch-file=<tmp>/client-secret.json (adds --dry-run=server with --dry-run)` - for example in `create-keycloak-client-secret` and 1 more
 
 ### `kubectl port-forward`
 

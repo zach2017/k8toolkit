@@ -9,22 +9,22 @@ The numbers behind every "tested" in this file are in [TEST-RESULTS.md](TEST-RES
 
 | Part | Delivered |
 |---|---|
-| Task scripts | 1028 tasks in 49 categories (`scripts/00-prerequisites` to `scripts/48-optional-components`), each as `.sh`, `.ps1` and `.bat` = 3084 files, plus a README per category |
-| Shared libraries | `lib/bash` (14 files), `lib/powershell` (13 files), `lib/common` (script map, error catalog, tool list, sign-in helper, output helpers) |
-| Configuration | `config/defaults.env`, six profile templates (docker-desktop, kind, aks, generic, onprem, airgap), `versions.yaml`, `repositories.yaml`, `namespaces.yaml`, value files for the charts of other projects |
+| Task scripts | 1042 tasks in 50 categories (`scripts/00-prerequisites` to `scripts/49-image-upgrades`), each as `.sh`, `.ps1` and `.bat` = 3126 files, plus a README per category |
+| Shared libraries | `lib/bash` (15 files), `lib/powershell` (14 files), `lib/common` (script map, error catalog, tool list, sign-in helper, output helpers) |
+| Configuration | `config/defaults.env`, six profile templates (docker-desktop, kind, aks, generic, onprem, airgap), `versions.yaml`, `images.yaml` (the image list of the services), `repositories.yaml`, `namespaces.yaml`, value files for the charts of other projects |
 | Script registry and generator | `registry/*.yaml` (one description per task), `tools/generate.py` |
 | Java 25 applications | 7 Spring Boot projects in `applications/` with Maven wrappers, Dockerfiles and unit tests |
 | Helm charts | 9 charts in `helm/` with value files per environment, schemas and chart unit tests |
 | Manifests | `manifests/` (Kind cluster, RBAC roles, Kafka) |
 | Demonstrations | 8 `run-...-demo` scripts, `verify-complete-demo`, `cleanup-complete-demo` (`scripts/46-demos`) |
-| Examples | 22 folders in `examples/`, each with five steps for Linux/macOS and Windows |
-| Tests | `tests/` (Bats, PowerShell tests, stand-in tools, two-shell comparison, simulated cluster, Playwright browser tests), 18 scripts in `scripts/42-testing` |
+| Examples | 23 folders in `examples/`, each with five steps for Linux/macOS and Windows |
+| Tests | `tests/` (Bats, PowerShell tests, stand-in tools, two-shell comparison, simulated cluster, Playwright browser tests), 19 scripts in `scripts/42-testing` |
 | CI | `ci/` for GitHub Actions, Azure DevOps and Jenkins |
-| Documentation | 45 guides and the Prometheus guide in `docs/`, 29 diagrams, offline HTML in `docs/html`, two Word guides and one PDF guide |
+| Documentation | 46 guides and the Prometheus guide in `docs/`, 32 diagrams, offline HTML in `docs/html`, two Word guides and one PDF guide |
 | Script catalog | `SCRIPT-INDEX.md`, `.html` (searchable, works offline), `.json`, `.csv` |
-| Reports | `TEST-RESULTS.md`, `VERSION-MATRIX.md`, this file |
+| Reports | `TEST-RESULTS.md`, `VERSION-MATRIX.md`, `IMAGES.md` (the image list as a page), this file |
 
-Of the script names the specification lists, every one exists (870 names). The other 158 scripts are tasks the specification describes in words, plus helpers the demonstrations need.
+Of the script names the specification lists, every one exists (870 names). 158 more scripts are tasks the specification describes in words, plus helpers the demonstrations need. 14 scripts were added afterwards on request: the image list and the image upgrade (section 3a).
 
 **By the specification's own definition of done the project is not done yet.** Two items could not be shown at all (the Java applications compile; images run on Kind), and several are implemented but were never run against the real component. Section 4 lists each item. Section 6 lists what remains.
 
@@ -76,19 +76,37 @@ Of the script names the specification lists, every one exists (870 names). The o
 | Prometheus, Grafana, Kiali, tracing | `scripts/34` to `scripts/37`, chart `monitoring`, `docs/prometheus/` |
 | Certificates, backup, restore, security checks | `scripts/38` to `scripts/41` |
 | Tests, troubleshooting, reports, cleanup | `scripts/42` to `scripts/45` |
-| Demonstrations and the 22 examples | `scripts/46`, `examples/` |
+| Demonstrations and the examples (22 from the specification, 1 added) | `scripts/46`, `examples/` |
 | Air-gapped installation, optional components | `scripts/47`, `scripts/48` |
-| Documentation: 45 guides with 18 parts each, two analogies, diagrams | `docs/`, built by `tools/build-docs.py` |
+| Documentation: 45 guides with 18 parts each, two analogies, diagrams (a 46th was added) | `docs/`, built by `tools/build-docs.py` |
 | Script catalog and its scripts | `SCRIPT-INDEX.*`, `scripts/42-testing` |
 | CI with 15 stages | `ci/` |
 | Version verification | `config/versions.yaml`, `VERSION-MATRIX.md`, guide 41 |
+
+## 3a. Added after the first delivery: image list and image upgrades
+
+Requested afterwards: one list of the images in use, a simple process to upgrade an image and test it, a route switch from the old version to the new one with Istio, high availability, and a simple way back.
+
+| Request | Where it is | Status |
+|---|---|---|
+| A global list of the current images of all services and pods | `config/images.yaml` (one entry per service), `IMAGES.md` (a copy for reading), `list-images`; `get-running-images` reads what the pods of every namespace really run; `compare-images` lays list and cluster side by side | UNIT TESTED: both shells, against the simulated cluster and with stand-ins |
+| A simple process to upgrade an image | `upgrade-image --name SERVICE --tag VERSION`: one command. The steps are scripts of their own: `start-image-upgrade`, `test-image-candidate`, `shift-image-traffic` (or `set-image-traffic`), `promote-image-upgrade`, with `get-image-upgrade-status` and `check-image-upgrade-prerequisites` | UNIT TESTED - the whole flow ran on the simulated cluster in both shells: the suite `run-image-upgrade-tests` passed 11 of 11. Not INTEGRATION TESTED: that word is kept for runs against a real mesh |
+| Test the new version | `test-image-candidate`: pods Ready, no restarts, health request, smoke request compared with the version in use - before any request of a user reaches the new version. While requests are moved, the new version is looked at after every step | Pod checks: tested against the real API of the simulated cluster. Health and smoke request: answered by a stand-in there (no container runs). A failing smoke test and pods that turn unhealthy were both provoked; the upgrade went back by itself in both shells |
+| Istio moves the requests from the old version to the new one | Weights in VirtualServices, on every plain route to the service (gateway routes and routes inside the mesh; a route for callers inside the mesh is written when none exists). Steps such as 10, 50, 100 (canary) or 100 (blue-green) | The VirtualService objects really change, and the API server checked them against the real Istio resource definitions. **The effect on live traffic is NOT TESTED: no Istio proxy ran.** |
+| High availability | The version in use keeps all its pods until the new one has taken over; each lane has at least two pods, spread over nodes, with a PodDisruptionBudget; pods are replaced "new first, old after"; the main release is upgraded while it gets no requests | Pod spreading, budgets and Service selection: observed on the simulated cluster (real scheduler and controllers, simulated nodes). Under real load: NOT TESTED |
+| Simple rollback | `rollback-image-upgrade --name SERVICE`: while the old version still runs, every route goes back at once and the new lane is removed; after a finished upgrade the previous version is rolled out again with the same process. `upgrade-image --hold` keeps the fast way back open | UNIT TESTED on the simulated cluster, both shells, also across shells (started in one, rolled back in the other), also for routes left behind by a lane that was removed by hand |
+| Going back must not make things worse | Before requests go back to the main lane the scripts count its Ready pods. With none (an autoscaler or somebody scaled it to zero) while the new lane still answers, they stop with exit code 15 and change nothing; `--force` goes on. `check-image-upgrade-prerequisites` warns when an autoscaler scales the service and names `pause-scaled-object` and `resume-scaled-object` | UNIT TESTED: provoked on the simulated cluster in both shells (the pods were scaled by hand), and in the unit tests of both shells. With a real autoscaler or KEDA: NOT TESTED |
+| Services whose requests Istio cannot split | `strategy: rolling` in the list: Kubernetes replaces the pods one by one; Helm undoes the change when the new pods do not become Ready | Upgrade and rollback ran on the simulated cluster in both shells. Helm's automatic undo was not provoked |
+| Accounts with rights in one namespace only | The scripts fall back to the routes of that namespace and say so | Tested with a namespace-limited account and with a read-only account (exit code 5, nothing changed) |
+
+Limits that are part of the design: only services installed with the chart `helm/java-application` get two lanes; only plain HTTP routes are changed (routes with subsets or several destinations are named in a warning and left alone); callers without an Istio proxy always reach the main lane; the new lane is not autoscaled during an upgrade; a tool that keeps VirtualServices equal to a repository (Argo CD, Flux) must be paused for these routes; database changes are not undone.
 
 ## 4. Definition of done, item by item
 
 | # | Item | Status | Note |
 |---:|---|---|---|
 | 1 | Every required utility has a working implementation | IMPLEMENTED; most UNIT TESTED | No stubs. "Working" is shown only as far as TEST-RESULTS.md says: not on a live cluster |
-| 2 | Every Bash script has a Windows batch entry point | IMPLEMENTED | 1028 of 1028. Never run on Windows: NOT TESTED |
+| 2 | Every Bash script has a Windows batch entry point | IMPLEMENTED | 1042 of 1042. Never run on Windows: NOT TESTED |
 | 3 | Every script supports help | UNIT TESTED | Identical in both shells |
 | 4 | Every script validates its arguments | UNIT TESTED | Generated parser; unknown options, missing values and wrong types are refused with exit code 2 |
 | 5 | Every script returns meaningful exit codes | UNIT TESTED | With stand-in tools and against the simulated cluster |
@@ -120,7 +138,7 @@ Of the script names the specification lists, every one exists (870 names). The o
 
 | Decision | Why | If you disagree |
 |---|---|---|
-| Scripts are generated from `registry/` | 1028 tasks times three files cannot be kept consistent by hand. The three forms of a script cannot drift apart | Change the registry and run `tools/generate.py`; never edit a generated script |
+| Scripts are generated from `registry/` | 1042 tasks times three files cannot be kept consistent by hand. The three forms of a script cannot drift apart | Change the registry and run `tools/generate.py`; never edit a generated script |
 | Every task has a `.ps1`; the `.bat` file starts it | The specification asks for Windows without WSL or Git Bash. PowerShell is part of Windows | - |
 | Own charts for PostgreSQL and Keycloak (official images) instead of charts from other projects | Small, readable, pinned, no dependency on a chart whose licence or images may change | Point `install-helm-chart` at the chart you prefer |
 | Kubernetes 1.36 as the pinned version | It is the AKS default and lies inside the documented ranges of the pinned Istio, KEDA, cert-manager and Helm versions; see `VERSION-MATRIX.md` | Change `config/versions.yaml` and run `check-version-compatibility` |
@@ -142,6 +160,8 @@ Nothing in this list is unwritten code. Every item is a test that needs a system
 - [ ] **Charts of other projects:** install each on a test cluster and run its `verify-...` script; adjust `config/values/*.yaml` where a chart has changed.
 - [ ] **AKS:** start with the read-only scripts in `scripts/19-azure-aks`; then `run-complete-demo --profile aks` on a test cluster.
 - [ ] **Single sign-on in a browser:** `run-sso-demo`, `run-sso-tests`, then the Playwright tests in `tests/e2e`.
+- [ ] **Image upgrade with a real mesh:** on a test cluster with Istio, `./scripts/42-testing/run-image-upgrade-tests.sh --namespace demo --tag 1.0.1` while a load generator calls the service; watch for failed requests. Here the routes changed, but no proxy carried traffic.
+- [ ] **Image upgrade of an autoscaled service:** upgrade a service that a HorizontalPodAutoscaler or KEDA scales, with `--hold`, and watch what the autoscaler does to the main lane; try `pause-scaled-object` before and `resume-scaled-object` after. Here the number of pods was set by hand.
 - [ ] **Mutual TLS, KEDA, monitoring on a real cluster:** `run-mtls-demo` and `run-mtls-tests`, `run-keda-demo` and `run-keda-tests`, `run-monitoring-demo`.
 - [ ] **Linters that were not installed:** PSScriptAnalyzer, Pester 5, kubeconform.
 - [ ] **CI:** run the three pipelines on their systems.
@@ -155,4 +175,5 @@ Expect defects when you do this. The last test round alone found a dozen (TEST-R
 - Change a script: edit `registry/NN-category.yaml`, run `python3 tools/generate.py`, then `python3 tools/check-references.py --strict`.
 - Change a guide: edit `tools/docs_content*.py`, run `python3 tools/build-docs.py`.
 - Change an example: edit `tools/build-examples.py` and run it.
+- After a version in `config/images.yaml` changed: `python3 tools/build-images-doc.py`.
 - After test runs: `python3 tools/build-script-status.py`, `python3 tools/generate.py`, `python3 tools/build-test-results.py`.

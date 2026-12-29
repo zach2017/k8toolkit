@@ -1,6 +1,6 @@
 # Examples
 
-Twenty-two worked examples, from "look at a cluster" to the complete security demonstration. Each folder has five steps that you run in order:
+Twenty-three worked examples, from "look at a cluster" to the complete security demonstration and an upgrade without downtime. Each folder has five steps that you run in order:
 
 1. `01-check-prerequisites` - what the example needs (reads only)
 2. `02-setup` - create it
@@ -38,6 +38,7 @@ Use a test cluster (Kind, Docker Desktop or a dedicated cluster). Never point th
 | [20-azure-aks](20-azure-aks/README.md) | How to sign in, get credentials, check what AKS already manages (Istio, KEDA), and use Azure Container Registry - without creating paid resources. | Azure CLI (az), kubelogin, an existing AKS cluster and resource group |
 | [21-airgap](21-airgap/README.md) | How to list, download, checksum and verify everything an installation needs, so that it can be carried into a network without internet access. | helm, Docker (for images), internet access for the download half |
 | [22-complete-security-demo](22-complete-security-demo/README.md) | Everything together in 36 steps: PostgreSQL, Istio, Keycloak, the realm, five Java applications, single sign-on, roles, service accounts, and optionally mutual TLS, KEDA and monitoring. | kubectl, helm, Docker, about 8 GB of free memory in the cluster |
+| [23-image-upgrade](23-image-upgrade/README.md) | How one list holds the image version of every service, how a new version is started next to the old one and tested before any user reaches it, how Istio moves the requests over step by step - and how to go back. | kubectl, helm, Istio and the routes (examples 05 and 06), java-api-server from example 04 or 11, with two pods, a second image version 1.0.1 that the cluster can pull: build it (build-java-docker-image) or give the running build a second tag (tag-docker-image), then load-java-image-kind or push-java-docker-image, a test pod (deploy-curl-test-pod; with STRICT mutual TLS deploy-mesh-test-pod and --from-pod tk-mesh-test) |
 
 The examples build on each other in this order: 01 to 04 need only a cluster; 05 to 07 add Istio; 08 to 10 add PostgreSQL and Keycloak; 11 to 15 add the Java applications and their security; 16 and 17 add autoscaling and monitoring; 18 to 21 are independent; 22 does everything at once.
 

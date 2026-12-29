@@ -134,15 +134,16 @@ Run the commands from the toolkit folder. Every script has `--help`; add `--prof
 | [`scripts/39-backup`](../scripts/39-backup/README.md) | Backup | 14 |
 | [`scripts/40-restore`](../scripts/40-restore/README.md) | Restore | 13 |
 | [`scripts/41-security`](../scripts/41-security/README.md) | Security Checks | 12 |
-| [`scripts/42-testing`](../scripts/42-testing/README.md) | Testing and Script Catalog | 18 |
+| [`scripts/42-testing`](../scripts/42-testing/README.md) | Testing and Script Catalog | 19 |
 | [`scripts/43-troubleshooting`](../scripts/43-troubleshooting/README.md) | Troubleshooting | 41 |
 | [`scripts/44-reporting`](../scripts/44-reporting/README.md) | Reports | 11 |
 | [`scripts/45-cleanup`](../scripts/45-cleanup/README.md) | Cleanup | 5 |
 | [`scripts/46-demos`](../scripts/46-demos/README.md) | Demonstrations | 10 |
 | [`scripts/47-airgap`](../scripts/47-airgap/README.md) | Air-Gapped Installation | 17 |
 | [`scripts/48-optional-components`](../scripts/48-optional-components/README.md) | Optional components | 71 |
+| [`scripts/49-image-upgrades`](../scripts/49-image-upgrades/README.md) | Image List and Upgrades | 13 |
 
-Total: 1028 scripts in 49 categories, each as `.sh` (Linux, macOS), `.ps1` and `.bat` (Windows).
+Total: 1042 scripts in 50 categories, each as `.sh` (Linux, macOS), `.ps1` and `.bat` (Windows).
 
 ### 00-prerequisites - Prerequisites and Environment
 
@@ -1222,6 +1223,7 @@ Total: 1028 scripts in 49 categories, each as `.sh` (Linux, macOS), `.ps1` and `
 | `run-sso-tests` | read | Test sign-in from end to end - discovery, issuer, keys, public page, protected page, login, single sign-on, logout, session end, API tokens, service accounts. |
 | `run-mtls-tests` | read | Test mutual TLS - in the mesh (sidecars) and in the Java applications (their own certificates). |
 | `run-keda-tests` | read | Test event-driven autoscaling - KEDA is installed, its metrics API answers, the scaler of a Deployment is ready and nothing competes with it. |
+| `run-image-upgrade-tests` | change | Test the image upgrade from end to end on a TEST cluster - upgrade a service with two lanes, go back in the middle, upgrade completely and return to the first version. |
 | `run-all-tests` | read | Run the test suites in order - always the ones without a cluster, and with --with-cluster also the ones for an installed demonstration. |
 | `generate-test-report` | local | Print the recorded test results - one line per suite, or with --details one line per test. |
 | `list-scripts` | local | List the scripts of the toolkit with their purpose - all of them or one category. |
@@ -1416,6 +1418,24 @@ Total: 1028 scripts in 49 categories, each as `.sh` (Linux, macOS), `.ps1` and `
 | `get-openldap-status` | read | Show the state of OpenLDAP (directory server) - Helm release, pods, images and Services. |
 | `verify-openldap` | read | Verify that OpenLDAP (directory server) is installed correctly - release deployed, pods ready, nothing crashing, not exposed by accident. |
 | `get-openldap-errors` | read | Collect signs of trouble in OpenLDAP (directory server) - unready pods, blocked containers, restarts and warning events. |
+
+### 49-image-upgrades - Image List and Upgrades
+
+| Script | Kind | Purpose |
+|---|---|---|
+| `list-images` | local | Show the global image list - every service with its current and previous version, and every image and chart version the platform is pinned to. |
+| `get-running-images` | read | List every container image that pods run right now, per workload - in all namespaces, or in one. |
+| `compare-images` | read | Compare the image list with the cluster - does every service run the version the list says? |
+| `set-image-version` | local | Write a version into the image list without rolling anything out (for example after a deployment made in another way). |
+| `check-image-upgrade-prerequisites` | read | Check that a service can be upgraded with two lanes - list entry, running Helm release, Istio, routes, test pod and room for high availability. |
+| `start-image-upgrade` | change | Start the new version of a service next to the running one (step 1 of an upgrade) - it gets no requests yet. |
+| `test-image-candidate` | read | Test the new version of a service before it gets any requests (step 2 of an upgrade) - pods, restarts, health endpoint and a smoke request. |
+| `set-image-traffic` | change | Send a share of the requests for a service to its new version and the rest to the current one - on every Istio route to the service. |
+| `shift-image-traffic` | change | Move the requests to the new version step by step (step 3 of an upgrade), watch its health after every step, and go back by itself when it is unhealthy. |
+| `get-image-upgrade-status` | read | Show where an upgrade stands - the version of each lane, ready pods, the share of requests on every route and the health of the new version. |
+| `promote-image-upgrade` | change | Make the new version the current one (step 4 of an upgrade) - all requests go to it, the main release is upgraded, the extra lane is removed and the image list is updated. |
+| `rollback-image-upgrade` | change | Go back to the version before - in seconds while an upgrade is in progress, and by rolling out the previous version again after it was finished. |
+| `upgrade-image` | change | Upgrade one service to a new image version in one command - new version next to the old one, tests, requests moved with Istio, made permanent - and back by itself when a check fails. |
 
 ## 11. Explanation of every command
 

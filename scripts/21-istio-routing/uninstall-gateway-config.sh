@@ -90,7 +90,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: Every public host stops answering at once: without a
-  Gateway resource the gateway pods accept no host..
+  Gateway resource the gateway pods accept no host.
   Administrator permissions: not required.
 
 REQUIRED DEPENDENCIES

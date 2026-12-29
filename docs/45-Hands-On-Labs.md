@@ -1,6 +1,6 @@
 # Hands-On Labs
 
-> Twenty-two exercises, from looking at a cluster to the complete security demonstration - each with a goal, steps and a question.
+> Twenty-three exercises, from looking at a cluster to the complete security demonstration and an upgrade without downtime - each with a goal, steps and a question.
 
 This guide has 18 parts, always in the same order. New to the topic? Read parts 1 to 6. In a hurry? Go to part 10.
 
@@ -25,7 +25,7 @@ Reading is quick to forget. Doing it yourself - and breaking it, and fixing it -
 
 Every lab has the same five steps: check what you need, set up, verify, test, clean up. A step is a short list of toolkit scripts, so nothing in a lab is magic: you can run each line by itself and read its help.
 
-The labs build on each other. Labs 01 to 04 need only a cluster; 05 to 07 add Istio; 08 to 10 add the database and Keycloak; 11 to 15 add the applications and their security; 16 and 17 add scaling and monitoring; 18 to 21 stand alone; 22 does everything.
+The labs build on each other. Labs 01 to 04 need only a cluster; 05 to 07 add Istio; 08 to 10 add the database and Keycloak; 11 to 15 add the applications and their security; 16 and 17 add scaling and monitoring; 18 to 21 stand alone; 22 does everything; 23 upgrades one of the applications to a new image version and brings it back.
 
 ## 4. Grocery store analogy
 
@@ -590,6 +590,28 @@ Each lab is one folder in `examples/`. Do them in order; every lab says what it 
 
 **If it fails:** `diagnose-sso`, `diagnose-istio`, `diagnose-keycloak`, `get-deployment-inventory`
 
+#### Lab 23: Upgrade an image without downtime, and go back
+
+**Goal:** How one list holds the image version of every service, how a new version is started next to the old one and tested before any user reaches it, how Istio moves the requests over step by step - and how to go back.
+
+**Picture it:** New till software is tried in one extra checkout lane first. A staff member tests it, then one of ten customers is sent there, then all. If it misbehaves, everybody goes back to the old lanes, which never closed.
+
+**Folder:** [`examples/23-image-upgrade`](../examples/23-image-upgrade/README.md)
+
+**Do this:**
+
+1. Check what the example needs: `./01-check-prerequisites.sh --profile kind --namespace demo`
+2. Set up: `./02-setup.sh --profile kind --namespace demo`
+3. Verify: `./03-verify.sh --profile kind --namespace demo`
+4. Test: `./04-test.sh --profile kind --namespace demo`
+5. Clean up: `./05-cleanup.sh --profile kind --namespace demo --yes`
+
+**You should see:** Setup ends with all requests on the new version 1.0.1 while version 1.0.0 still runs. The first test line goes back in seconds; the second upgrades completely, and compare-images says SAME. Cleanup rolls version 1.0.0 out again. The image list then shows 1.0.0 as current and 1.0.1 as previous.
+
+**Check yourself:** While the upgrade was held, going back took seconds. After it was finished, going back took minutes. What was still there the first time?
+
+**If it fails:** `get-image-upgrade-status`, `diagnose-image-pull`, `diagnose-503`, `get-virtual-services`
+
 ## 11. Explanation of every command
 
 ### `run-basic-demo`
@@ -824,4 +846,4 @@ Deleting asks for `--yes`. Look first with `--dry-run`. Only what the toolkit cr
 
 ---
 
-Next: [Getting Started](01-Getting-Started.md) - Back to the [list of guides](README.md).
+Next: [Image List and Upgrades](46-Image-List-and-Upgrades.md) - Back to the [list of guides](README.md).

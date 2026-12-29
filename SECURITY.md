@@ -35,7 +35,15 @@ knocked down, someone asks twice which wall.
   `PREVIEW ONLY`.
 - **Bypass a PodDisruptionBudget** or delete local workload data when draining.
 - **Use `latest`.** Component versions and images are pinned in
-  `config/versions.yaml`.
+  `config/versions.yaml`, the versions of your services in
+  `config/images.yaml`. The upgrade scripts refuse the tag `latest`.
+- **Send users to a version that was not looked at.** `upgrade-image` starts a
+  new version next to the running one, tests it, and moves requests to it
+  only afterwards, in steps. At the first problem every request goes back.
+- **Send requests back to a version that cannot answer.** Before requests
+  return to the main lane the scripts count its Ready pods. With none, while
+  the new lane still answers, they stop and change nothing - unless you say
+  `--force`.
 
 ## Secrets
 
@@ -71,6 +79,10 @@ knocked down, someone asks twice which wall.
   numbers, enumerations, file paths.
 - Arguments are always quoted. Nothing from input or from a configuration file
   is evaluated as shell code. Profile files are read as data.
+- The image list (`config/images.yaml`) is read as data as well. Its values
+  are checked before use - a version, a number, a `PORT/PATH` - and a broken
+  entry stops the script with exit code 14 before the cluster is asked. The
+  list holds names and versions only, never a password.
 - Temporary files are created with private permissions and removed when the
   script ends, also after Ctrl+C.
 - Network calls have connection and operation timeouts; retries are bounded.
@@ -103,6 +115,7 @@ the gateway by default; reach them with the `port-forward-*` scripts.
 ./scripts/41-security/check-namespace-security.sh --namespace demo
 ./scripts/41-security/generate-security-report.sh --output html --output-file ./reports/security-report.html
 ./scripts/42-testing/run-security-tests.sh --namespace demo
+./scripts/49-image-upgrades/compare-images.sh          # does every service run the version the image list says?
 ```
 
 ## Reporting a problem

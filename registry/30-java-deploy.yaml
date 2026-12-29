@@ -90,13 +90,20 @@ families:
       "deploy-<<app>>":
         p: "Deploy <<app>> (<<title>>) with the toolkit's Helm chart, or upgrade it to another image tag."
         a:
-          - tag+
+          - "tag|name|Image tag to deploy (default: the version of <<app>> in the image list, config/images.yaml)"
           - "image|str|Image repository (default: REGISTRY_HOST/<<app>> from the configuration, or just <<app>>)"
           - "replicas|posint|Number of pods (default: the chart value for the profile)"
           - no-wait
           - rollback-on-failure
         op: change
         b: |
+          let? listed = fn tk_images_get <<app>> current
+          if !tag
+            set tag = ${listed}
+          end
+          if !tag
+            fail 2 "No version to deploy: give --tag, or write the version into the image list (set-image-version --name <<app>> --tag 1.0.0)."
+          end
           if tag == latest
             fail 2 "The tag 'latest' is not a version. Deploy a fixed tag such as 1.0.0, so that you always know which build is running."
           end
@@ -113,21 +120,26 @@ families:
           helm-install <<app>> ${ROOT}/helm/java-application ${NS} "" [--values=${pv}] --set=image.repository=${repo} --set=image.tag=${tag} --set=image.pullPolicy=${CFG.IMAGE_PULL_POLICY} --set=springProfiles=${sp} [--set=replicaCount=${replicas}] <<sets>>
           if !dry-run
             note "Deployed <<app>> with the image ${repo}:${tag}. Check it: get-java-application-status --name <<app>> --namespace ${NS}; then <<try>> --namespace ${NS}."
+            if listed and listed != ${tag}
+              note "The image list still says version ${listed} for <<app>>. Record what runs now: set-image-version --name <<app>> --tag ${tag}"
+            end
           end
         ex:
           - "--namespace demo --tag 1.0.0 --profile kind --dry-run"
           - "--namespace demo --tag 1.0.0 --profile kind"
           - "--namespace demo --image registry.example.com/<<app>> --tag 1.0.0 --replicas 2 --profile aks"
+          - "--namespace demo --profile kind"
         noauto_ex: true
         w: ["First installation of <<app>>.", "A new image tag was built (the same command upgrades the release).", "The configuration profile changed."]
         notes:
           - "Needs: <<needs>>"
           - "The image must be reachable for the cluster: on Kind run load-java-image-kind first; with a registry run push-java-docker-image."
           - "Running it again is safe: Helm upgrades the release in place (a rolling update, no downtime with two or more replicas)."
+          - "Without --tag the version of the image list is deployed (list-images shows it). For a new version of a running application prefer upgrade-image: it tests the new version first and moves the requests step by step."
           - "--dry-run lets Helm render the chart and the API server check it; nothing is changed."
           - "More Helm values: --values FILE (repeatable). The values this script sets win over the files of the profile; your --values files are applied after the profile file."
           - "The pod runs as a non-root user with a read-only file system; settings are documented in applications/<<app>>/README.md."
-        rel: [build-java-docker-image, load-java-image-kind, push-java-docker-image, get-java-application-status, get-java-application-logs, upgrade-java-application, delete-java-application]
+        rel: [build-java-docker-image, load-java-image-kind, push-java-docker-image, get-java-application-status, get-java-application-logs, upgrade-image, upgrade-java-application, delete-java-application]
 
 tasks:
   upgrade-java-application:
@@ -147,12 +159,16 @@ tasks:
       helm-install ${name} ${ROOT}/helm/java-application ${NS} "" --reuse-values [--set=image.tag=${tag}] [--set=image.repository=${image}] [--set=replicaCount=${replicas}]
       if !dry-run
         note "Upgraded ${name}. Undo with rollback-java-application --name ${name} --namespace ${NS}."
+        let? listed = fn tk_images_get ${name} current
+        if tag and listed and listed != ${tag}
+          note "The image list still says version ${listed} for ${name}. Record what runs now: set-image-version --name ${name} --tag ${tag}"
+        end
       end
     ex: ["--namespace demo --name java-api-server --tag 1.0.1 --dry-run", "--namespace demo --name java-api-server --tag 1.0.1", "--namespace demo --name java-api-server --replicas 3"]
     noauto_ex: true
     downtime: "None with two or more replicas (rolling update). With one replica the application is unreachable for a few seconds while the new pod starts."
     notes: ["All other values of the release are kept (helm upgrade --reuse-values). To change settings that the deploy script sets, run deploy-NAME again.", "The new image must be reachable for the cluster (load-java-image-kind or push-java-docker-image).", "Do not set --replicas for an application that an HPA or a KEDA ScaledObject scales: the autoscaler decides."]
-    rel: [deploy-java-api-server, rollback-java-application, get-java-application-status, check-scaling-target]
+    rel: [upgrade-image, deploy-java-api-server, rollback-java-application, get-java-application-status, check-scaling-target]
 
   restart-java-application:
     p: Restart the pods of one application one after the other (for example after a Secret changed).

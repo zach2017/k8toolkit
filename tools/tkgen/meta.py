@@ -394,8 +394,12 @@ def expected(t):
                 'Failed checks show the observed evidence, what it means and which scripts to run next.',
                 'The last lines give the overall result and state that no resources were changed.']
     if t.op in ('change', 'destroy'):
+        # Name the dry run only where the script offers one.
+        if any(a.name == 'dry-run' for a in t.args):
+            return ['A banner on standard error that names the action, context, cluster and namespace.',
+                    'Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used.']
         return ['A banner on standard error that names the action, context, cluster and namespace.',
-                'Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used.']
+                'Then the tool output and a "Done:" line. This script has no dry run.']
     return ['The requested information on standard output. Progress and hints go to standard error.']
 
 
@@ -445,7 +449,7 @@ def help_text(t, common):
     L.append('')
     L += ['SAFETY'] + wrap(OP_TEXT[t.op])
     L += wrap('Changes cluster resources: %s.' % ('yes' if t.op in ('change', 'destroy') else 'no'))
-    L += wrap('Possible downtime: %s.' % t.downtime)
+    L += wrap('Possible downtime: %s.' % t.downtime.rstrip('.'))      # the text may end with a period of its own
     L += wrap('Administrator permissions: %s.' % ADMIN_TEXT[t.admin])
     for n in as_list(t.spec.get('notes')):
         L += wrap(n)

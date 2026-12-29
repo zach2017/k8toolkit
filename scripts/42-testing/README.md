@@ -22,6 +22,11 @@ run-integration-tests, run-security-tests, run-sso-tests, run-mtls-tests,
 run-keda-tests. run-all-tests runs them in order; generate-test-report
 prints what was recorded in output/test-results/.
 
+One suite changes the cluster on purpose and is never part of
+run-all-tests: run-image-upgrade-tests upgrades a service to another image
+version with two lanes and brings it back (a drill for upgrade and
+rollback).
+
 Never point the cluster suites at a production cluster: use Kind, Docker
 Desktop or a dedicated test cluster.
 
@@ -40,6 +45,7 @@ Run any script with `--help` (or `/?` on Windows) to see its full help screen.
 | `run-sso-tests` | Test sign-in from end to end - discovery, issuer, keys, public page, protected page, login, single sign-on, logout, session end, API tokens, service accounts. | No | `./run-sso-tests.sh --namespace demo` |
 | `run-mtls-tests` | Test mutual TLS - in the mesh (sidecars) and in the Java applications (their own certificates). | No | `./run-mtls-tests.sh --namespace demo` |
 | `run-keda-tests` | Test event-driven autoscaling - KEDA is installed, its metrics API answers, the scaler of a Deployment is ready and nothing competes with it. | No | `./run-keda-tests.sh --namespace demo` |
+| `run-image-upgrade-tests` | Test the image upgrade from end to end on a TEST cluster - upgrade a service with two lanes, go back in the middle, upgrade completely and return to the first version. | Yes | `./run-image-upgrade-tests.sh --namespace demo --tag 1.0.1 --dry-run` |
 | `run-all-tests` | Run the test suites in order - always the ones without a cluster, and with --with-cluster also the ones for an installed demonstration. | No | `./run-all-tests.sh --category 07-pods` |
 | `generate-test-report` | Print the recorded test results - one line per suite, or with --details one line per test. | No | `./generate-test-report.sh ` |
 | `list-scripts` | List the scripts of the toolkit with their purpose - all of them or one category. | No | `./list-scripts.sh --category pods` |

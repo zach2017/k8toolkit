@@ -129,6 +129,7 @@ Run the commands from the toolkit folder. Every script has `--help`; add `--prof
 | **Helm chart** |  | A Helm chart is like the setup package for one kind of counter: instructions plus blanks (values) you fill in for your store. |
 | **Helm release** |  | Helm is like a store setup package: one box that contains the shelves, the signs and the instructions, installed in one go. |
 | **ID token** | A signed note that tells the application who signed in. |  |
+| **image version** |  | A container image is like a sealed, labelled box of one product: the label says exactly which version is inside. The image list is the stock book of the store: one line per product, with the version that stands on the shelf. |
 | **ingress rule** |  | An Ingress or Gateway is like the main entrance of the store with a greeter who sends each customer to the right department. |
 | **issuer** | The field in a token that says who issued it: the address of the realm. |  |
 | **Istio component** |  | Istio is like the internal traffic and security system of the store: it guides every trolley and checks every badge between departments. |

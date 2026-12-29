@@ -223,12 +223,14 @@ toolkit runs</h3>
 <h3 id="helm-get"><code>helm get</code></h3>
 <p>Reads something from a release: its values, its manifest or its
 notes.</p>
-<p>Used by 3 script(s). Typical forms:</p>
+<p>Used by 4 script(s). Typical forms:</p>
 <ul>
 <li><code>helm get manifest &lt;release&gt; --namespace=&lt;ns&gt;</code>
 - for example in <code>get-helm-release-status</code></li>
 <li><code>helm get manifest &lt;release&gt; --namespace=&lt;ns&gt; [--revision=&lt;revision&gt;]</code>
 - for example in <code>get-helm-release-manifest</code></li>
+<li><code>helm get values &lt;name&gt; --namespace=&lt;ns&gt; -o yaml</code>
+- for example in <code>start-image-upgrade</code></li>
 <li><code>helm get values &lt;release&gt; --namespace=&lt;ns&gt; [--all] [--revision=&lt;revision&gt;]</code>
 - for example in <code>get-helm-release-values</code></li>
 </ul>
@@ -330,18 +332,19 @@ example in <code>search-helm-chart</code></li>
 </ul>
 <h3 id="helm-status"><code>helm status</code></h3>
 <p>Shows the state of one release.</p>
-<p>Used by 34 script(s). Typical forms:</p>
+<p>Used by 38 script(s). Typical forms:</p>
 <ul>
 <li><code>helm status &lt;release&gt; --namespace=&lt;namespace&gt;</code>
 - for example in <code>upgrade-argocd</code> and 9 more</li>
 <li><code>helm status &lt;release&gt; --namespace=&lt;ns&gt;</code> -
 for example in <code>check-helm-errors</code> and 7 more</li>
 <li><code>helm status &lt;name&gt; --namespace=&lt;ns&gt;</code> - for
-example in <code>delete-java-application</code> and 2 more</li>
+example in <code>check-image-upgrade-prerequisites</code> and 3
+more</li>
+<li><code>helm status &lt;name&gt;-candidate --namespace=&lt;ns&gt;</code>
+- for example in <code>promote-image-upgrade</code> and 2 more</li>
 <li><code>helm status &lt;release&gt; --namespace=&lt;istio_namespace&gt;</code>
 - for example in <code>configure-kiali</code> and 2 more</li>
-<li><code>helm status &lt;release&gt; --namespace=&lt;monitoring_namespace&gt; --output=json</code>
-- for example in <code>install-grafana</code> and 1 more</li>
 </ul>
 <h3 id="helm-template"><code>helm template</code></h3>
 <p>Renders a chart on this computer without talking to the cluster.</p>
@@ -364,7 +367,7 @@ example in <code>delete-java-application</code> and 2 more</li>
 <h3 id="helm-uninstall"><code>helm uninstall</code></h3>
 <p>Removes a release and the objects it created. Asks for
 <code>--yes</code>.</p>
-<p>Used by 31 script(s). Typical forms:</p>
+<p>Used by 33 script(s). Typical forms:</p>
 <ul>
 <li><code>helm uninstall &lt;release&gt; --namespace &lt;namespace&gt; --wait</code>
 - for example in <code>uninstall-argocd</code> and 9 more</li>
@@ -374,14 +377,14 @@ example in <code>delete-java-application</code> and 2 more</li>
 - for example in <code>uninstall-grafana</code> and 3 more</li>
 <li><code>helm uninstall &lt;release&gt; --namespace &lt;istio_namespace&gt; --wait</code>
 - for example in <code>uninstall-istio-base</code> and 2 more</li>
-<li><code>helm uninstall &lt;_v&gt; --namespace &lt;_k&gt; --wait</code>
-- for example in <code>cleanup-demo</code></li>
+<li><code>helm uninstall &lt;name&gt;-candidate --namespace=&lt;ns&gt; --wait --timeout=&lt;timeout&gt;s</code>
+- for example in <code>promote-image-upgrade</code> and 1 more</li>
 </ul>
 <h3 id="helm-upgrade"><code>helm upgrade</code></h3>
 <p>Installs a chart, or upgrades the release when it exists
 (<code>upgrade --install</code>). The toolkit always pins the chart
 version and waits until the workload is ready.</p>
-<p>Used by 59 script(s). Typical forms:</p>
+<p>Used by 61 script(s). Typical forms:</p>
 <ul>
 <li><code>helm upgrade --install &lt;pinned argocd chart from config/versions.yaml&gt; --wait</code>
 - for example in <code>install-argocd</code> and 1 more</li>

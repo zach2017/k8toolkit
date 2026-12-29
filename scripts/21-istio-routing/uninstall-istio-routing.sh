@@ -89,7 +89,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: The applications stay up but are no longer reachable
-  through the gateway (HTTP 404)..
+  through the gateway (HTTP 404).
   Administrator permissions: not required.
 
 REQUIRED DEPENDENCIES

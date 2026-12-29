@@ -1,6 +1,6 @@
 # Guides
 
-Forty-five guides, written in plain language. Every guide has the same 18 parts: what, why, how, two pictures (a grocery store and a school), a diagram, prerequisites, installation, configuration, commands, what every command does, expected output, verification, common mistakes, troubleshooting, security, cleanup and official links.
+Forty-six guides, written in plain language. Every guide has the same 18 parts: what, why, how, two pictures (a grocery store and a school), a diagram, prerequisites, installation, configuration, commands, what every command does, expected output, verification, common mistakes, troubleshooting, security, cleanup and official links.
 
 | Guide | In one sentence |
 |---|---|
@@ -48,7 +48,8 @@ Forty-five guides, written in plain language. Every guide has the same 18 parts:
 | [Azure Cost Considerations](42-Azure-Cost-Considerations.md) | What costs money on Azure when you run the demonstration, how to see it, and how not to leave it running. |
 | [Disaster Recovery](43-Disaster-Recovery.md) | What to do when a namespace, a database or a whole cluster is lost - and how to be ready before it happens. |
 | [Operational Runbook](44-Operational-Runbook.md) | The routine work of running the platform: daily checks, weekly checks, and what to do for the usual requests. |
-| [Hands-On Labs](45-Hands-On-Labs.md) | Twenty-two exercises, from looking at a cluster to the complete security demonstration - each with a goal, steps and a question. |
+| [Hands-On Labs](45-Hands-On-Labs.md) | Twenty-three exercises, from looking at a cluster to the complete security demonstration and an upgrade without downtime - each with a goal, steps and a question. |
+| [Image List and Upgrades](46-Image-List-and-Upgrades.md) | One list of the image versions in use, and one safe way to change a version: the new version starts next to the old one, is tested, gets the requests step by step - and there is always a way back. |
 
 Also here: [prometheus/Prometheus-Queries-and-Troubleshooting.md](prometheus/Prometheus-Queries-and-Troubleshooting.md) (every query explained) and `diagrams/` (the Mermaid source of every diagram).
 

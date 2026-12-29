@@ -423,13 +423,16 @@ KUBE_VERBS = {'k', 'kn', 'kstream', 'knstream', 'klong', 'knlong', 'k-try', 'kn-
               'destroy-preview', 'cdestroy-preview', 'apply', 'capply', 'delete-rendered',
               'cdelete-rendered', 'wait', 'cwait', 'rollout-wait', 'report', 'helm', 'helm-try',
               'helm-install', 'helm-component', 'helm-uninstall', 'istioctl', 'steps-begin', 'banner',
-              'ensure', 'censure', 'logs', 'logs-export', 'kdiff'}
+              'ensure', 'censure', 'logs', 'logs-export', 'kdiff',
+              'lane-start', 'lane-weights', 'lane-rollout', 'lane-remove', 'lane-promote'}
 NS_VERBS = {'kn', 'knstream', 'knlong', 'kn-try', 'list', 'mutate', 'destroy', 'mutate-preview',
-            'destroy-preview', 'apply', 'delete-rendered', 'wait', 'rollout-wait', 'ensure', 'logs', 'logs-export', 'kdiff'}
+            'destroy-preview', 'apply', 'delete-rendered', 'wait', 'rollout-wait', 'ensure', 'logs', 'logs-export', 'kdiff',
+            'lane-start', 'lane-weights', 'lane-rollout', 'lane-remove', 'lane-promote'}
 CHANGE_VERBS = {'mutate', 'cmutate', 'mutate-preview', 'cmutate-preview', 'apply', 'capply', 'helm-install',
                 'helm-component', 'exec', 'ensure', 'censure', 'kc-run', 'kc-secret', 'kc-file', 'pg-run',
                 'pg-password', 'cert-ca', 'cert-leaf', 'p12-keystore', 'p12-truststore', 'secret-copy', 'pg-dump', 'pg-restore',
-                'restore-run', 'rabbit-connection-secret'}
+                'restore-run', 'rabbit-connection-secret',
+                'images-set', 'lane-start', 'lane-weights', 'lane-rollout', 'lane-remove', 'lane-promote'}
 PLATFORM_KUBE_VERBS = {'need-secret', 'kc-run', 'kc-secret', 'kc-file', 'pg-run', 'pg-password', 'secret-copy', 'pg-dump', 'pg-restore',
                        'backup-run', 'backup-helm', 'restore-run', 'rabbit-connection-secret'}
 DESTROY_VERBS = {'destroy', 'cdestroy', 'destroy-preview', 'cdestroy-preview', 'delete-rendered',
@@ -437,7 +440,8 @@ DESTROY_VERBS = {'destroy', 'cdestroy', 'destroy-preview', 'cdestroy-preview', '
 STREAM_VERBS = {'kstream', 'knstream', 'stream'}
 TABLE_VERBS = {'list', 'clist', 'table'}
 REPORT_VERBS = {'report', 'lreport'}
-TIMEOUT_VERBS = {'wait', 'cwait', 'rollout-wait', 'helm-install', 'helm-component', 'helm-uninstall', 'logs'}
+TIMEOUT_VERBS = {'wait', 'cwait', 'rollout-wait', 'helm-install', 'helm-component', 'helm-uninstall', 'logs',
+                 'lane-start', 'lane-remove', 'lane-promote'}
 LOG_VERBS = {'logs', 'logs-export'}
 LOG_ARGS = ['since', 'since-time', 'tail', 'previous', 'timestamps', 'container', 'all-containers',
             'search', 'exclude', 'severity', 'max-pods', 'no-mask']

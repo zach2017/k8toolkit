@@ -68,8 +68,7 @@ EXAMPLES
 EXPECTED OUTPUT
   A banner on standard error that names the action, context, cluster and
   namespace.
-  Then the tool output and a "Done:" line, or the dry-run result when
-  --dry-run is used.
+  Then the tool output and a "Done:" line. This script has no dry run.
 
 WHAT IT RUNS
   kubectl exec <pod> [--container=<container>] [-it] -- -- <command>

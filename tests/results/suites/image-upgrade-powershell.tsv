@@ -1,0 +1,11 @@
+image-upgrade	The image list can be read	PASS	
+image-upgrade	java-api-server can be upgraded	PASS	
+image-upgrade	Upgrade to 1.0.1 and hold: all requests on the new lane, old version still running	PASS	
+image-upgrade	While it is held, the new lane is running and passes its tests	PASS	
+image-upgrade	The status can be read during the upgrade	PASS	
+image-upgrade	Go back while the old version still runs	PASS	
+image-upgrade	Upgrade to 1.0.1 completely	PASS	
+image-upgrade	List and cluster agree after the upgrade	PASS	
+image-upgrade	Return to the first version after the upgrade was finished	PASS	
+image-upgrade	The service runs its first version again	PASS	
+image-upgrade	No lane and no route to a lane is left behind	PASS	

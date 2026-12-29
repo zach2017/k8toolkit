@@ -89,7 +89,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: With one replica: sign-in is unavailable until the new
   pod is ready (one to three minutes). With several replicas: none, sessions
-  are kept in the shared cache and the database..
+  are kept in the shared cache and the database.
   Administrator permissions: not required.
   Needed after changing a Secret that Keycloak reads through environment
   variables (database password).

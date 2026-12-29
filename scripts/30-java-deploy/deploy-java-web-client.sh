@@ -41,15 +41,17 @@ WHEN TO USE
   - The configuration profile changed.
 
 USAGE
-  Linux/macOS   ./deploy-java-web-client.sh --tag VALUE [OPTIONS]
-  Windows       deploy-java-web-client.bat --tag VALUE [OPTIONS]
-  PowerShell    .\deploy-java-web-client.ps1 --tag VALUE [OPTIONS]
+  Linux/macOS   ./deploy-java-web-client.sh [OPTIONS]
+  Windows       deploy-java-web-client.bat [OPTIONS]
+  PowerShell    .\deploy-java-web-client.ps1 [OPTIONS]
 
 REQUIRED ARGUMENTS
-  --tag VALUE           Container image tag (never 'latest' for real
-                        deployments)
+  (none)
 
 OPTIONAL ARGUMENTS
+  --tag VALUE           Image tag to deploy (default: the version of
+                        java-web-client in the image list,
+                        config/images.yaml)
   --image VALUE         Image repository (default:
                         REGISTRY_HOST/java-web-client from the
                         configuration, or just java-web-client)
@@ -84,10 +86,12 @@ EXAMPLES
     ./deploy-java-web-client.sh --namespace demo --tag 1.0.0 --profile kind --dry-run
     ./deploy-java-web-client.sh --namespace demo --tag 1.0.0 --profile kind
     ./deploy-java-web-client.sh --namespace demo --image registry.example.com/java-web-client --tag 1.0.0 --replicas 2 --profile aks
+    ./deploy-java-web-client.sh --namespace demo --profile kind
   Windows
     deploy-java-web-client.bat --namespace demo --tag 1.0.0 --profile kind --dry-run
     deploy-java-web-client.bat --namespace demo --tag 1.0.0 --profile kind
     deploy-java-web-client.bat --namespace demo --image registry.example.com/java-web-client --tag 1.0.0 --replicas 2 --profile aks
+    deploy-java-web-client.bat --namespace demo --profile kind
 
 EXPECTED OUTPUT
   A banner on standard error that names the action, context, cluster and
@@ -110,6 +114,9 @@ SAFETY
   load-java-image-kind first; with a registry run push-java-docker-image.
   Running it again is safe: Helm upgrades the release in place (a rolling
   update, no downtime with two or more replicas).
+  Without --tag the version of the image list is deployed (list-images shows
+  it). For a new version of a running application prefer upgrade-image: it
+  tests the new version first and moves the requests step by step.
   --dry-run lets Helm render the chart and the API server check it; nothing
   is changed.
   More Helm values: --values FILE (repeatable). The values this script sets
@@ -134,7 +141,6 @@ COMMON ERRORS
     kubeconfig is wrong.
   - Permission denied (exit 5): your account lacks a permission listed
     above.
-  - Resource missing (exit 6): no resource with that name in the namespace.
   - Helm failure (exit 13): the chart or release operation failed.
 
 TROUBLESHOOTING
@@ -148,7 +154,7 @@ TROUBLESHOOTING
 
 RELATED SCRIPTS
   build-java-docker-image, load-java-image-kind, push-java-docker-image,
-  get-java-application-status, get-java-application-logs,
+  get-java-application-status, get-java-application-logs, upgrade-image,
   upgrade-java-application, delete-java-application
 
 EXIT CODES
@@ -184,7 +190,7 @@ DOCUMENTATION
 TK_HELP_EOF
 
 tk_begin
-tk_arg tag value '' 'name' 1 'Container image tag (never '\''latest'\'' for real deployments)'
+tk_arg tag value '' 'name' 0 'Image tag to deploy (default: the version of java-web-client in the image list, config/images.yaml)'
 tk_arg image value '' 'str' 0 'Image repository (default: REGISTRY_HOST/java-web-client from the configuration, or just java-web-client)'
 tk_arg replicas value '' 'posint' 0 'Number of pods (default: the chart value for the profile)'
 tk_arg no-wait flag '' '' 0 'Return right away instead of waiting for readiness'
@@ -200,6 +206,13 @@ tk_parse "$@"
 
 main() {
   local a _i _k _v
+  OPT_LISTED="$(tk_get_try fn tk_images_get java-web-client current)"
+  if [ -z "${OPT_TAG}" ]; then
+    OPT_TAG="${OPT_LISTED}"
+  fi
+  if [ -z "${OPT_TAG}" ]; then
+    tk_fail 2 'No version to deploy: give --tag, or write the version into the image list (set-image-version --name java-web-client --tag 1.0.0).'
+  fi
   if [ "${OPT_TAG}" = latest ]; then
     tk_fail 2 'The tag '\''latest'\'' is not a version. Deploy a fixed tag such as 1.0.0, so that you always know which build is running.'
   fi
@@ -232,6 +245,9 @@ main() {
   tk_helm_install "${a[@]}"
   if [ -z "${OPT_DRY_RUN}" ]; then
     tk_note "Deployed java-web-client with the image ${OPT_REPO}:${OPT_TAG}. Check it: get-java-application-status --name java-web-client --namespace $(tk_value 'NS'); then test-sso-login --namespace $(tk_value 'NS')."
+    if [ -n "${OPT_LISTED}" ] && [ "${OPT_LISTED}" != "${OPT_TAG}" ]; then
+      tk_note "The image list still says version ${OPT_LISTED} for java-web-client. Record what runs now: set-image-version --name java-web-client --tag ${OPT_TAG}"
+    fi
   fi
 }
 

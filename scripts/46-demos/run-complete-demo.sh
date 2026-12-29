@@ -133,7 +133,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: None for existing workloads: only the demonstration's
   own namespaces and releases are touched. With --with-mtls the namespace
-  ends in STRICT mutual TLS; callers without a sidecar are then refused..
+  ends in STRICT mutual TLS; callers without a sidecar are then refused.
   Administrator permissions: not required.
   Stopped by an error? Fix it and run the same command with --resume.
   --start-at ID, --stop-after ID and --skip ID,ID choose steps; the step IDs

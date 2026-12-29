@@ -9,6 +9,6 @@
 $global:TkLibDir = $PSScriptRoot
 $global:TkRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..'))
 $global:TkCommonDir = [IO.Path]::Combine($global:TkRoot, 'lib', 'common')
-foreach ($part in 'Core', 'Config', 'Args', 'Output', 'Kube', 'Check', 'Tools', 'Logs', 'Secrets', 'Domain', 'Platform', 'Backup') {
+foreach ($part in 'Core', 'Config', 'Args', 'Output', 'Kube', 'Check', 'Tools', 'Logs', 'Secrets', 'Domain', 'Platform', 'Backup', 'Images') {
     . ([IO.Path]::Combine($PSScriptRoot, "Tk.$part.ps1"))
 }

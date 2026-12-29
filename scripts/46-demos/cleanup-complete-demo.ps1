@@ -89,7 +89,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: The demonstration stops. With --include-platform the
   service mesh, Keycloak, PostgreSQL, KEDA and monitoring installed by the
-  demonstration are removed as well..
+  demonstration are removed as well.
   Administrator permissions: not required.
   Only releases recorded for the demonstration 'complete' and objects
   labelled by the toolkit are removed. Components that existed before are

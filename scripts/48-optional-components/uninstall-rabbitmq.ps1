@@ -91,7 +91,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: Workloads that use the queue fail to connect; KEDA
-  rules with a rabbitmq trigger fall back or stop scaling..
+  rules with a rabbitmq trigger fall back or stop scaling.
   Administrator permissions: not required.
   The namespace itself is kept.
   Delete ScaledObjects that watch the queue first (delete-scaled-object), or

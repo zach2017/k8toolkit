@@ -88,7 +88,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: With one replica Keycloak is away while the pod
   restarts and migrates the database (minutes). Signed-in users keep their
-  application sessions; new sign-ins wait..
+  application sessions; new sign-ins wait.
   Administrator permissions: not required.
   Upgrade ONE major version at a time and read the Keycloak upgrading guide
   for that version first.

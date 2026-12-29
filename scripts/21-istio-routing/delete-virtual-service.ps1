@@ -80,7 +80,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: The hosts and paths of this route stop working
-  immediately..
+  immediately.
   Administrator permissions: not required.
 
 REQUIRED DEPENDENCIES

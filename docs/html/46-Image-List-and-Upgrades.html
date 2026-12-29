@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Image List and Upgrades - Kubernetes Platform Toolkit</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
+<h1 id="image-list-and-upgrades">Image List and Upgrades</h1>
+<blockquote>
+<p>One list of the image versions in use, and one safe way to change a
+version: the new version starts next to the old one, is tested, gets the
+requests step by step - and there is always a way back.</p>
+</blockquote>
+<p>This guide has 18 parts, always in the same order. New to the topic?
+Read parts 1 to 6. In a hurry? Go to part 10.</p>
+<table>
+<tbody>
+<tr class="odd">
+<td><a href="#1-what-it-is">1. What it is</a></td>
+<td><a href="#2-why-it-matters">2. Why it matters</a></td>
+<td><a href="#3-how-it-works">3. How it works</a></td>
+</tr>
+<tr class="even">
+<td><a href="#4-grocery-store-analogy">4. Grocery store analogy</a></td>
+<td><a href="#5-school-analogy">5. School analogy</a></td>
+<td><a href="#6-architecture-diagram">6. Architecture diagram</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#7-prerequisites">7. Prerequisites</a></td>
+<td><a href="#8-installation-steps">8. Installation steps</a></td>
+<td><a href="#9-configuration">9. Configuration</a></td>
+</tr>
+<tr class="even">
+<td><a href="#10-commands">10. Commands</a></td>
+<td><a href="#11-explanation-of-every-command">11. Explanation of every
+command</a></td>
+<td><a href="#12-expected-output">12. Expected output</a></td>
+</tr>
+<tr class="odd">
+<td><a href="#13-verification">13. Verification</a></td>
+<td><a href="#14-common-mistakes">14. Common mistakes</a></td>
+<td><a href="#15-troubleshooting">15. Troubleshooting</a></td>
+</tr>
+<tr class="even">
+<td><a href="#16-security-considerations">16. Security
+considerations</a></td>
+<td><a href="#17-cleanup">17. Cleanup</a></td>
+<td><a href="#18-official-links">18. Official links</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="1-what-it-is">1. What it is</h2>
+<p>Every service runs from a <strong>container image</strong>, and every
+image has a <strong>version</strong> (its tag, for example
+<code>1.0.0</code>). This guide is about two things.</p>
+<p><strong>The image list.</strong> One file,
+<code>config/images.yaml</code>, says which version every service runs.
+It is the one place to look, and the one place that changes when a
+version changes.</p>
+<p><strong>The upgrade.</strong> One command,
+<code>upgrade-image</code>, brings a service to a new version without
+downtime. It starts the new version next to the running one, tests it,
+lets Istio move the requests over in steps, and goes back by itself when
+something is wrong.</p>
+<h2 id="2-why-it-matters">2. Why it matters</h2>
+<p>Without a list, the answer to "which version is live?" is spread over
+many commands and many heads. With a list, it is one line - and
+<code>compare-images</code> tells you whether the cluster agrees with
+it.</p>
+<p>A plain upgrade replaces the running version. If the new version is
+broken, users notice first. Here the new version must prove itself
+<strong>before</strong> it gets a single user, then with a small share
+of the requests, and the old version stays ready the whole time.</p>
+<p>Going back must be easy, because it is needed at the worst moment.
+While an upgrade is running, going back is one command and takes
+seconds: the old version never stopped.</p>
+<h2 id="3-how-it-works">3. How it works</h2>
+<p><strong>The list.</strong> An entry in
+<code>config/images.yaml</code> has the image (<code>repository</code>),
+the version in use (<code>current</code>), the version before
+(<code>previous</code>) and how to roll out (<code>strategy</code>,
+<code>steps</code>). <code>list-images</code> shows the entries together
+with the versions the platform itself is pinned to (Keycloak,
+PostgreSQL, the Istio and KEDA charts ...), which live in
+<code>config/versions.yaml</code>. So no version is written in two
+places.</p>
+<p><strong>Two lanes.</strong> During an upgrade a service has two
+lanes. The <strong>main lane</strong> is the Deployment and Service with
+the name of the service; it runs the version in use. The <strong>new
+lane</strong> is a second copy called NAME-candidate with the new
+version. The pods of the new lane are <strong>not</strong> behind the
+Service of the main lane. So a caller that nobody told about the new
+lane can never reach it by accident.</p>
+<p><strong>Step 1 - start.</strong> <code>start-image-upgrade</code>
+installs the new lane as its own Helm release. It copies every setting
+of the running release and changes only the image version. It starts at
+least two pods, on different nodes when the cluster has them, and waits
+until they are Ready. No request goes there yet.</p>
+<p><strong>Step 2 - test.</strong> <code>test-image-candidate</code>
+looks at the new lane before any user does: every pod Ready, no
+container restarted, the health address answers 200, and a harmless
+"smoke" request gets the same HTTP status from the new version as from
+the current one. The test requests come from a test pod inside the
+cluster and go straight to the new lane.</p>
+<p><strong>Step 3 - move the requests.</strong>
+<code>shift-image-traffic</code> tells Istio to send a share of the
+requests to the new lane: first 10 of 100, then 50, then all. After
+every step it waits and looks at the new lane again. At the first
+problem it sends every request back to the main lane and stops. Istio
+keeps the shares in <strong>VirtualServices</strong>; the script changes
+the weights there.</p>
+<p><strong>Step 4 - make it permanent.</strong>
+<code>promote-image-upgrade</code> upgrades the main lane to the new
+version while all requests are on the new lane, moves the requests back
+to the main lane, waits a moment, removes the new lane and writes the
+new version into the image list (<code>current</code>), with the old one
+as <code>previous</code>.</p>
+<p><strong>One command.</strong> <code>upgrade-image</code> runs the
+check and the four steps in order. Each step is also a script of its
+own, so you can drive by hand and stop where you like.</p>
+<p><strong>Which routes are changed.</strong> Requests reach a service
+on two ways: from outside through the <strong>gateway</strong>, and from
+other pods <strong>inside the mesh</strong>. Istio applies a route where
+the request starts - at the gateway, or at the sidecar of the calling
+pod. So the script changes every plain route to the service that it
+finds, in all namespaces. If no route for callers inside the mesh
+exists, it writes one (called NAME-lanes) and removes it at the end. A
+route with subsets or with several destinations is left alone and named
+in a warning.</p>
+<p><strong>Canary or blue-green.</strong> Steps like
+<code>10,50,100</code> are a <strong>canary</strong>: a small share goes
+first, as a test bird goes first into the mine. One step
+<code>100</code> is <strong>blue-green</strong>: everything switches at
+once, after the tests. A share is a share of requests, not of users. A
+user whose session lives in one pod should not jump between two
+versions, so <code>java-web-client</code> and <code>java-admin</code>
+switch in one step.</p>
+<p><strong>High availability.</strong> No pod of the version in use is
+stopped before the new version has taken over. Each lane has at least
+two pods, spread over the nodes, and a PodDisruptionBudget, so that node
+maintenance cannot take all of them at once. Pods are replaced "new one
+first, then the old one goes".</p>
+<p><strong>Going back.</strong> While the new lane exists,
+<code>rollback-image-upgrade</code> puts every route back to the main
+lane at once and then removes the new lane. The main lane was never
+changed, so this takes seconds. After <code>promote-image-upgrade</code>
+the old version is gone; the same script then rolls the previous version
+out again with the same safe process. <code>upgrade-image --hold</code>
+stops before step 4, so that the fast way back stays open as long as you
+want.</p>
+<p><strong>A look before going back.</strong> Requests are only sent
+back to a lane that can answer them. Before a script moves requests to
+the main lane it counts the Ready pods there. If there is none -
+somebody or an autoscaler scaled the main lane to zero - while the new
+lane still answers, the script stops with exit code 15 and changes
+nothing, because every request would fail. Start the main lane
+(<code>scale-deployment</code>, or its autoscaler) and run the script
+again. <code>--force</code> on <code>rollback-image-upgrade</code> and
+<code>set-image-traffic</code> sends the requests back anyway, for the
+rare case that the new version must not get another request, whatever
+the cost.</p>
+<p><strong>Services with an autoscaler.</strong> An autoscaler (a
+HorizontalPodAutoscaler, or KEDA, which makes one for every
+ScaledObject) sets the number of pods of the main lane by its load.
+During an upgrade that has two effects. The new lane is not autoscaled:
+it keeps the pods it started with (as many as the main lane had at that
+moment, at least two, or <code>--replicas</code>). And while the new
+lane takes the requests, the main lane has none, so its autoscaler makes
+it smaller; when the requests come back - at the end, or when you go
+back - it has to grow again first.
+<code>check-image-upgrade-prerequisites</code> names such an autoscaler
+in a warning. For the time of the upgrade hold the size:
+<code>pause-scaled-object</code>, afterwards
+<code>resume-scaled-object</code>, or a higher minimum for a plain
+autoscaler (<code>update-hpa</code>). Short upgrades of a service with a
+steady load need nothing; a long <code>--hold</code> does.</p>
+<p><strong>Services without requests to move.</strong> Some services
+have no HTTP requests that Istio could split: a program that only calls
+others, or a server whose TLS connection passes through the mesh unread.
+Their entry says <code>strategy: rolling</code>.
+<code>upgrade-image</code> then lets Kubernetes replace the pods one by
+one, and Helm puts the old version back when the new pods do not become
+Ready.</p>
+<p><strong>What this does not do.</strong> It does not build or push
+images, and it does not undo database changes. A new version that
+changes the database must still work with the old one for a while - no
+route can fix that.</p>
+<p><strong>How far it was tested.</strong> The scripts were run from end
+to end against the Kubernetes API of a simulated cluster with the real
+Istio resource definitions: lanes, tests, route changes, promotion and
+rollback, in Bash and in PowerShell. No Istio proxy carried requests
+there. Before you rely on it, run <code>run-image-upgrade-tests</code>
+on a test cluster with your own mesh.</p>
+<h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
+<p>The store wants new till software. It does not switch every till at
+once.</p>
+<p>It opens <strong>one extra checkout lane</strong> with the new
+software, right next to the old lanes. First a staff member takes a
+basket through it. Then the person at the entrance sends one of ten
+customers there, then half, then all - and the manager watches after
+every change.</p>
+<p>If the new till misbehaves, everybody is sent back to the old lanes.
+They never closed, so nobody waits. Only when the new lane has proven
+itself are the other tills updated and the extra lane closed.</p>
+<p>And the <strong>stock book</strong> in the office has one line for
+the till software: the version in use, and the one before.</p>
+<h2 id="5-school-analogy">5. School analogy</h2>
+<p>The school wants to use a new edition of a textbook. It does not hand
+it to every class at once.</p>
+<p>It sets up <strong>one extra classroom</strong> with the new edition.
+First a teacher works through a lesson alone. Then one of ten pupils is
+sent to that room, then half, then all - and the head teacher looks in
+after every change.</p>
+<p>If the new edition has mistakes, the pupils go back to the rooms with
+the old books. Those rooms were never cleared. Only when the new edition
+has proven itself do all rooms get it.</p>
+<p>And the <strong>book list</strong> in the office has one line per
+subject: the edition in use, and the one before.</p>
+<h2 id="6-architecture-diagram">6. Architecture diagram</h2>
+<p><strong>Two lanes: the version in use and the version on
+trial</strong></p>
+<figure><img src="img/image-upgrade-lanes.png" alt="Diagram: Two lanes: the version in use and the version on trial"><figcaption>Two lanes: the version in use and the version on trial</figcaption></figure>
+
+<p><strong>What upgrade-image does, step by step</strong></p>
+<figure><img src="img/image-upgrade-sequence.png" alt="Diagram: What upgrade-image does, step by step"><figcaption>What upgrade-image does, step by step</figcaption></figure>
+
+<p><strong>Where an upgrade can stand, and the way back from each
+place</strong></p>
+<figure><img src="img/image-upgrade-states.png" alt="Diagram: Where an upgrade can stand, and the way back from each place"><figcaption>Where an upgrade can stand, and the way back from each place</figcaption></figure>
+
+<p>All diagrams of the toolkit are collected in <a
+href="39-Architecture-Diagrams.html">39-Architecture-Diagrams.md</a>.</p>
+<h2 id="7-prerequisites">7. Prerequisites</h2>
+<ul>
+<li><code>kubectl</code> and <code>helm</code>.</li>
+<li>The service was installed with the chart
+<code>helm/java-application</code> (every <code>deploy-java-*</code>
+script uses it).</li>
+<li>Istio with sidecars, and the routes of the service (see the Istio
+guides). Not needed for services with
+<code>strategy: rolling</code>.</li>
+<li>A test pod inside the cluster: <code>deploy-curl-test-pod</code>, or
+in a mesh with STRICT mutual TLS <code>deploy-mesh-test-pod</code>.</li>
+<li>The new image is reachable for the cluster
+(<code>load-java-image-kind</code> on Kind,
+<code>push-java-docker-image</code> with a registry).</li>
+<li>Room for twice the pods of the service while an upgrade runs.</li>
+<li>Optional: Prometheus, so that the share of failed requests is
+watched too.</li>
+</ul>
+<p>Check them without changing anything:
+<code>./scripts/00-prerequisites/check-prerequisites.sh</code> (Windows:
+<code>scripts\00-prerequisites\check-prerequisites.bat</code>).</p>
+<h2 id="8-installation-steps">8. Installation steps</h2>
+<ol type="1">
+<li>See what the list says: <code>list-images</code>.</li>
+<li>See what the cluster runs: <code>get-running-images</code>, and both
+side by side: <code>compare-images</code>.</li>
+<li>Check one service: <code>check-image-upgrade-prerequisites</code>
+with <code>--name java-api-server</code>.</li>
+<li>Look before you change anything: <code>upgrade-image</code> with
+<code>--name java-api-server --tag 1.0.1 --dry-run</code>.</li>
+<li>Upgrade: <code>upgrade-image</code> with
+<code>--name java-api-server --tag 1.0.1</code>. In a second terminal
+<code>get-image-upgrade-status</code> shows the lanes and the
+shares.</li>
+<li>Changed your mind, or something looks wrong:
+<code>rollback-image-upgrade</code> with
+<code>--name java-api-server</code>.</li>
+<li>Afterwards <code>compare-images</code> says SAME again, and
+<code>list-images</code> shows the new version with the old one as
+PREVIOUS. Commit <code>config/images.yaml</code> to version
+control.</li>
+<li>To drive by hand instead: <code>start-image-upgrade</code>,
+<code>test-image-candidate</code>, <code>shift-image-traffic</code> (or
+<code>set-image-traffic</code> for one share),
+<code>promote-image-upgrade</code>.</li>
+<li>Once, on a test cluster, prove the whole thing with your own mesh:
+<code>run-image-upgrade-tests</code>.</li>
+</ol>
+<p>Nothing is installed on your computer or in the cluster unless you
+start a script that says so. Scripts that change something accept
+<code>--dry-run</code>.</p>
+<h2 id="9-configuration">9. Configuration</h2>
+<p>Settings live in a profile file (<code>config/NAME.env</code>). An
+option on the command line always wins over the profile; the profile
+wins over the built-in default.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Built-in default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>IMAGE_LIST_FILE</code></td>
+<td><code>(empty)</code></td>
+<td>The image list to use. Empty means <code>config/images.yaml</code>.
+Useful when each environment keeps its own list.</td>
+</tr>
+<tr class="even">
+<td><code>REGISTRY_HOST</code></td>
+<td><code>(empty)</code></td>
+<td>Registry that is put in front of image names without a
+registry.</td>
+</tr>
+<tr class="odd">
+<td><code>DEMO_NAMESPACE</code></td>
+<td><code>demo</code></td>
+<td>Namespace of entries that say
+<code>namespace: DEMO_NAMESPACE</code>.</td>
+</tr>
+<tr class="even">
+<td><code>TEST_POD_NAME</code></td>
+<td><code>tk-curl-test</code></td>
+<td>Test pod that sends the health and smoke requests.</td>
+</tr>
+<tr class="odd">
+<td><code>PROMETHEUS_URL</code></td>
+<td><code>(empty)</code></td>
+<td>Prometheus address for the share of failed requests. Empty means the
+service proxy of the cluster.</td>
+</tr>
+<tr class="even">
+<td><code>DEFAULT_TIMEOUT</code></td>
+<td><code>300</code></td>
+<td>How long Helm waits for the pods of a lane to become Ready.</td>
+</tr>
+</tbody>
+</table>
+<p>Show what is in effect, with secrets masked:
+<code>./scripts/01-configuration/display-config.sh --profile NAME</code>.</p>
+<h2 id="10-commands">10. Commands</h2>
+<p>Run the commands from the toolkit folder. Every script has
+<code>--help</code>; add <code>--profile NAME</code> to use one of your
+profiles.</p>
+<table>
+<thead>
+<tr class="header">
+<th>What you want</th>
+<th>Linux and macOS</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Show the global image list - every service with its current and
+previous version, and every image and chart version the platform is
+pinned to</td>
+<td><code>./scripts/49-image-upgrades/list-images.sh</code></td>
+<td><code>scripts\49-image-upgrades\list-images.bat</code></td>
+</tr>
+<tr class="even">
+<td>List every container image that pods run right now, per workload -
+in all namespaces, or in one</td>
+<td><code>./scripts/49-image-upgrades/get-running-images.sh</code></td>
+<td><code>scripts\49-image-upgrades\get-running-images.bat</code></td>
+</tr>
+<tr class="odd">
+<td>Compare the image list with the cluster - does every service run the
+version the list says?</td>
+<td><code>./scripts/49-image-upgrades/compare-images.sh</code></td>
+<td><code>scripts\49-image-upgrades\compare-images.bat</code></td>
+</tr>
+<tr class="even">
+<td>Write a version into the image list without rolling anything out
+(for example after a deployment made in another way)</td>
+<td><code>./scripts/49-image-upgrades/set-image-version.sh --name java-api-server --tag 1.0.1 --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\set-image-version.bat --name java-api-server --tag 1.0.1 --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Check that a service can be upgraded with two lanes - list entry,
+running Helm release, Istio, routes, test pod and room for high
+availability</td>
+<td><code>./scripts/49-image-upgrades/check-image-upgrade-prerequisites.sh --name java-api-server</code></td>
+<td><code>scripts\49-image-upgrades\check-image-upgrade-prerequisites.bat --name java-api-server</code></td>
+</tr>
+<tr class="even">
+<td>Upgrade one service to a new image version in one command - new
+version next to the old one, tests, requests moved with Istio, made
+permanent - and back by itself when a check fails</td>
+<td><code>./scripts/49-image-upgrades/upgrade-image.sh --name java-api-server --tag 1.0.1 --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\upgrade-image.bat --name java-api-server --tag 1.0.1 --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Go back to the version before - in seconds while an upgrade is in
+progress, and by rolling out the previous version again after it was
+finished</td>
+<td><code>./scripts/49-image-upgrades/rollback-image-upgrade.sh --name java-api-server --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\rollback-image-upgrade.bat --name java-api-server --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Show where an upgrade stands - the version of each lane, ready pods,
+the share of requests on every route and the health of the new
+version</td>
+<td><code>./scripts/49-image-upgrades/get-image-upgrade-status.sh --name java-api-server</code></td>
+<td><code>scripts\49-image-upgrades\get-image-upgrade-status.bat --name java-api-server</code></td>
+</tr>
+<tr class="odd">
+<td>Start the new version of a service next to the running one (step 1
+of an upgrade) - it gets no requests yet</td>
+<td><code>./scripts/49-image-upgrades/start-image-upgrade.sh --name java-api-server --tag 1.0.1 --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\start-image-upgrade.bat --name java-api-server --tag 1.0.1 --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Test the new version of a service before it gets any requests (step
+2 of an upgrade) - pods, restarts, health endpoint and a smoke
+request</td>
+<td><code>./scripts/49-image-upgrades/test-image-candidate.sh --name java-api-server</code></td>
+<td><code>scripts\49-image-upgrades\test-image-candidate.bat --name java-api-server</code></td>
+</tr>
+<tr class="odd">
+<td>Move the requests to the new version step by step (step 3 of an
+upgrade), watch its health after every step, and go back by itself when
+it is unhealthy</td>
+<td><code>./scripts/49-image-upgrades/shift-image-traffic.sh --name java-api-server --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\shift-image-traffic.bat --name java-api-server --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Send a share of the requests for a service to its new version and
+the rest to the current one - on every Istio route to the service</td>
+<td><code>./scripts/49-image-upgrades/set-image-traffic.sh --name java-api-server --percent 10 --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\set-image-traffic.bat --name java-api-server --percent 10 --dry-run</code></td>
+</tr>
+<tr class="odd">
+<td>Make the new version the current one (step 4 of an upgrade) - all
+requests go to it, the main release is upgraded, the extra lane is
+removed and the image list is updated</td>
+<td><code>./scripts/49-image-upgrades/promote-image-upgrade.sh --name java-api-server --dry-run</code></td>
+<td><code>scripts\49-image-upgrades\promote-image-upgrade.bat --name java-api-server --dry-run</code></td>
+</tr>
+<tr class="even">
+<td>Test the image upgrade from end to end on a TEST cluster - upgrade a
+service with two lanes, go back in the middle, upgrade completely and
+return to the first version</td>
+<td><code>./scripts/42-testing/run-image-upgrade-tests.sh --namespace demo --tag 1.0.1 --dry-run</code></td>
+<td><code>scripts\42-testing\run-image-upgrade-tests.bat --namespace demo --tag 1.0.1 --dry-run</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-explanation-of-every-command">11. Explanation of every
+command</h2>
+<h3 id="list-images"><code>list-images</code></h3>
+<p>Show the global image list - every service with its current and
+previous version, and every image and chart version the platform is
+pinned to.</p>
+<p>The image list is the stock book of the store: one line per product,
+with the version that stands on the shelf now and the one that stood
+there before. This script reads the stock book aloud. It does not look
+at the shelves - compare-images does that.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>No tool is started. The script reads config/images.yaml (or --image-list) and config/versions.yaml.</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/list-images.sh --kind application</code></li>
+</ul>
+<h3 id="get-running-images"><code>get-running-images</code></h3>
+<p>List every container image that pods run right now, per workload - in
+all namespaces, or in one.</p>
+<p>This script walks along every shelf of the store and writes down what
+really stands there - every product, in every aisle. The stock book
+(list-images) says what should be there; this is what is there.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get pods --all-namespaces -o go-template=&lt;workload, containers, images&gt;   (with --namespace: only that namespace)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/get-running-images.sh --namespace demo</code></li>
+</ul>
+<h3 id="compare-images"><code>compare-images</code></h3>
+<p>Compare the image list with the cluster - does every service run the
+version the list says?</p>
+<p>Stock-taking: the stock book says what should stand on the shelf, the
+shelf shows what stands there. This script lays both side by side and
+marks every line that differs.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>The image list (config/images.yaml or --image-list) is read; no tool is started for that.</code></li>
+<li><code>kubectl get deployments --all-namespaces -o go-template=&lt;name, containers, images&gt;   (with --namespace: only that namespace)</code></li>
+<li><code>kubectl get pods --all-namespaces -o go-template=&lt;workload, containers, images&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/compare-images.sh --namespace demo</code></li>
+</ul>
+<h3 id="set-image-version"><code>set-image-version</code></h3>
+<p>Write a version into the image list without rolling anything out (for
+example after a deployment made in another way).</p>
+<p>Correcting one line in the stock book by hand. Nothing on the shelves
+moves: this script only writes down which version counts as the current
+one.</p>
+<ul>
+<li><strong>Kind of operation:</strong> works on this computer only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>No tool is started. The script rewrites one entry of config/images.yaml (or --image-list); every other line stays as it is.</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/set-image-version.sh --name java-api-server --tag 1.0.1</code></li>
+</ul>
+<h3
+id="check-image-upgrade-prerequisites"><code>check-image-upgrade-prerequisites</code></h3>
+<p>Check that a service can be upgraded with two lanes - list entry,
+running Helm release, Istio, routes, test pod and room for high
+availability.</p>
+<p>Before a second checkout lane is opened, the manager checks a few
+things: is the lane on the plan, is there staff for it, do the signs at
+the entrance work, and is somebody free to try the new till first?</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;name&gt; -o name</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>helm status &lt;name&gt; --namespace=&lt;ns&gt;</code></li>
+<li><code>kubectl get crd virtualservices.networking.istio.io -o name</code></li>
+<li><code>kubectl get pods --selector=app.kubernetes.io/instance=&lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get service &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/check-image-upgrade-prerequisites.sh --name java-api-server --from-pod tk-mesh-test</code></li>
+</ul>
+<h3 id="upgrade-image"><code>upgrade-image</code></h3>
+<p>Upgrade one service to a new image version in one command - new
+version next to the old one, tests, requests moved with Istio, made
+permanent - and back by itself when a check fails.</p>
+<p>The store wants new till software. It does not switch every till at
+once. It opens one extra lane with the new software, lets a staff member
+try it, then sends one of ten customers there, then half, then all - and
+watches. If anything looks wrong, everybody goes back to the old lane,
+which never closed. Only when the new lane has proven itself are the
+other tills updated and the extra lane closed.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>toolkit script: check-image-upgrade-prerequisites --name &lt;name&gt; --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt; [--image-list=&lt;image-list&gt;] [--skip-http-tests]</code></li>
+<li><code>toolkit script: start-image-upgrade --name &lt;name&gt; --tag &lt;tag&gt; --namespace &lt;ns&gt; [--replicas=&lt;replicas&gt;] [--timeout=&lt;timeout&gt;] [--image-list=&lt;image-list&gt;]</code></li>
+<li><code>toolkit script: test-image-candidate --name &lt;name&gt; --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt; --max-time &lt;max-time&gt; [--image-list=&lt;image-list&gt;] [--skip-http-tests]</code></li>
+<li><code>toolkit script: rollback-image-upgrade --name &lt;name&gt; --namespace &lt;ns&gt; --drain-seconds 0 [--image-list=&lt;image-list&gt;]</code></li>
+<li><code>toolkit script: shift-image-traffic --name &lt;name&gt; --steps &lt;steps&gt; --pause &lt;pause&gt; --max-error-rate &lt;max-error-rate&gt; --namespace &lt;ns&gt; [--image-list=&lt;image-list&gt;]</code></li>
+<li><code>toolkit script: rollback-image-upgrade --name &lt;name&gt; --namespace &lt;ns&gt; --drain-seconds &lt;drain-seconds&gt; [--image-list=&lt;image-list&gt;]</code></li>
+<li>... and 1 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/upgrade-image.sh --name java-api-server --tag 1.0.1</code></li>
+</ul>
+<h3 id="rollback-image-upgrade"><code>rollback-image-upgrade</code></h3>
+<p>Go back to the version before - in seconds while an upgrade is in
+progress, and by rolling out the previous version again after it was
+finished.</p>
+<p>Everybody back to the old checkout lane - it never closed, so nobody
+has to wait. If the temporary lane is gone already, going back means
+opening a lane with the previous software once more and moving the
+customers over.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>The image list (config/images.yaml or --image-list) is read; no tool is started for that.</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>helm status &lt;name&gt;-candidate --namespace=&lt;ns&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt;-candidate -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>kubectl get virtualservices.networking.istio.io --all-namespaces -o go-template=&lt;routes to the service&gt;</code></li>
+<li><code>kubectl patch virtualservices.networking.istio.io &lt;route&gt; --namespace=&lt;its namespace&gt; --type=json --patch-file=&lt;destinations and weights&gt;   (adds --dry-run=server with --dry-run)</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/rollback-image-upgrade.sh --name java-api-server</code></li>
+</ul>
+<h3
+id="get-image-upgrade-status"><code>get-image-upgrade-status</code></h3>
+<p>Show where an upgrade stands - the version of each lane, ready pods,
+the share of requests on every route and the health of the new
+version.</p>
+<p>A look at both checkout lanes: which software runs on each, are they
+staffed, and how many customers are sent where.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;fields&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt;-candidate -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/get-image-upgrade-status.sh --name java-api-server --output json</code></li>
+</ul>
+<h3 id="start-image-upgrade"><code>start-image-upgrade</code></h3>
+<p>Start the new version of a service next to the running one (step 1 of
+an upgrade) - it gets no requests yet.</p>
+<p>The store opens a second checkout lane with the new till software,
+right next to the old lane. No customer is sent there yet: the lane is
+only switched on and staffed.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>The image list (config/images.yaml or --image-list) is read; no tool is started for that.</code></li>
+<li><code>helm status &lt;name&gt;-candidate --namespace=&lt;ns&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;chart, labels, service account, wanted pods&gt;</code></li>
+<li><code>helm get values &lt;name&gt; --namespace=&lt;ns&gt; -o yaml</code></li>
+<li><code>helm upgrade --install &lt;name&gt;-candidate helm/java-application --namespace=&lt;ns&gt; --values=&lt;values of the release &lt;name&gt;&gt; --values=&lt;settings of the new lane&gt; --wait --timeout=&lt;timeout&gt;s   (adds --dry-run=server with --dry-run)</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/start-image-upgrade.sh --name java-api-server --tag 1.0.1</code></li>
+</ul>
+<h3 id="test-image-candidate"><code>test-image-candidate</code></h3>
+<p>Test the new version of a service before it gets any requests (step 2
+of an upgrade) - pods, restarts, health endpoint and a smoke
+request.</p>
+<p>A staff member takes a basket through the new lane before any
+customer does: does the till start, does it scan, does a receipt come
+out? Only a lane that passes this trial gets customers.</p>
+<ul>
+<li><strong>Kind of operation:</strong> reads only</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>kubectl get deployment &lt;name&gt;-candidate -o name</code></li>
+<li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code></li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/test-image-candidate.sh --name java-api-server --from-pod tk-mesh-test</code></li>
+</ul>
+<h3 id="shift-image-traffic"><code>shift-image-traffic</code></h3>
+<p>Move the requests to the new version step by step (step 3 of an
+upgrade), watch its health after every step, and go back by itself when
+it is unhealthy.</p>
+<p>First one of ten customers goes to the new checkout lane, then half
+of them, then all. After every change the manager watches the lane for a
+moment. At the first sign of trouble everybody is sent back to the old
+lane, which never closed.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>The image list (config/images.yaml or --image-list) is read; no tool is started for that.</code></li>
+<li><code>For every step:</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt;-candidate -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>kubectl get virtualservices.networking.istio.io --all-namespaces -o go-template=&lt;routes to the service&gt;</code></li>
+<li><code>kubectl get service &lt;name&gt;-candidate -o name</code></li>
+<li>... and 7 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/shift-image-traffic.sh --name java-api-server</code></li>
+</ul>
+<h3 id="set-image-traffic"><code>set-image-traffic</code></h3>
+<p>Send a share of the requests for a service to its new version and the
+rest to the current one - on every Istio route to the service.</p>
+<p>The person at the entrance sends, say, one of every ten customers to
+the new checkout lane and the others to the old one. This script tells
+that person the number.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>The image list (config/images.yaml or --image-list) is read; no tool is started for that.</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt;-candidate -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>kubectl get virtualservices.networking.istio.io --all-namespaces -o go-template=&lt;routes to the service&gt;</code></li>
+<li><code>kubectl get service &lt;name&gt;-candidate -o name</code></li>
+<li><code>kubectl get service &lt;name&gt; -o go-template=&lt;ports&gt;   (only when the route for callers inside the mesh is written)</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/set-image-traffic.sh --name java-api-server --percent 10</code></li>
+</ul>
+<h3 id="promote-image-upgrade"><code>promote-image-upgrade</code></h3>
+<p>Make the new version the current one (step 4 of an upgrade) - all
+requests go to it, the main release is upgraded, the extra lane is
+removed and the image list is updated.</p>
+<p>The new checkout lane has proven itself. Now the old lane gets the
+new till software too, the customers go back to the main lane, and the
+temporary lane is closed. Last, the stock book is corrected: new version
+in, old version noted as the one before.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>The image list (config/images.yaml or --image-list) is read; no tool is started for that.</code></li>
+<li><code>helm status &lt;name&gt;-candidate --namespace=&lt;ns&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt;-candidate -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>kubectl get deployment &lt;name&gt; -o go-template=&lt;wanted and Ready pods, image&gt;</code></li>
+<li><code>kubectl get pods --selector=app.kubernetes.io/instance=&lt;name&gt;-candidate -o go-template=&lt;restarts&gt;</code></li>
+<li><code>Prometheus query (PROMETHEUS_URL, or the service proxy of the monitoring namespace): share of HTTP 5xx answers of &lt;name&gt;-candidate in the last minute (istio_requests_total); skipped with --max-error-rate off</code></li>
+<li>... and 9 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/49-image-upgrades/promote-image-upgrade.sh --name java-api-server</code></li>
+</ul>
+<h3
+id="run-image-upgrade-tests"><code>run-image-upgrade-tests</code></h3>
+<p>Test the image upgrade from end to end on a TEST cluster - upgrade a
+service with two lanes, go back in the middle, upgrade completely and
+return to the first version.</p>
+<p>A fire drill for upgrades: the store opens the extra checkout lane,
+moves the customers over, sends them back, does it once more for real
+and then returns to the old tills - on a quiet day, to be sure that
+everybody knows the way before it matters.</p>
+<ul>
+<li><strong>Kind of operation:</strong> changes the cluster (preview
+with <code>--dry-run</code>)</li>
+<li><strong>What it runs for you:</strong>
+<ul>
+<li><code>test: list-images --kind application --image-list &lt;work&gt;</code></li>
+<li><code>test: check-image-upgrade-prerequisites --name &lt;name&gt; --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt; --image-list &lt;work&gt; [--skip-http-tests]</code></li>
+<li><code>test: upgrade-image --name &lt;name&gt; --tag &lt;tag&gt; --hold --pause &lt;pause&gt; --drain-seconds 5 --from-pod &lt;from-pod&gt; --namespace &lt;ns&gt; --image-list &lt;work&gt; [--skip-http-tests]</code></li>
+<li><code>test: test-image-candidate --name &lt;name&gt; --namespace &lt;ns&gt; --from-pod &lt;from-pod&gt; --image-list &lt;work&gt; [--skip-http-tests]</code></li>
+<li><code>test: get-image-upgrade-status --name &lt;name&gt; --namespace &lt;ns&gt; --image-list &lt;work&gt;</code></li>
+<li><code>test: rollback-image-upgrade --name &lt;name&gt; --drain-seconds 5 --namespace &lt;ns&gt; --image-list &lt;work&gt;</code></li>
+<li>... and 3 more (see <code>--help</code>)</li>
+</ul></li>
+<li><strong>Another example:</strong>
+<code>./scripts/42-testing/run-image-upgrade-tests.sh --namespace demo --tag 1.0.1 --yes</code></li>
+</ul>
+<h2 id="12-expected-output">12. Expected output</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>What you should see</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>list-images</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>get-running-images</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>compare-images</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="even">
+<td><code>set-image-version</code></td>
+<td>The requested information on standard output. Progress and hints go
+to standard error.</td>
+</tr>
+<tr class="odd">
+<td><code>check-image-upgrade-prerequisites</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="even">
+<td><code>upgrade-image</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>rollback-image-upgrade</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>get-image-upgrade-status</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>start-image-upgrade</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>test-image-candidate</code></td>
+<td>A report with one line per check: [PASS], [FAIL], [WARN], [SKIP],
+[UNKNOWN] or [INFO]. Failed checks show the observed evidence, what it
+means and which scripts to run next. The last lines give the overall
+result and state that no resources were changed.</td>
+</tr>
+<tr class="odd">
+<td><code>shift-image-traffic</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>set-image-traffic</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="odd">
+<td><code>promote-image-upgrade</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+<tr class="even">
+<td><code>run-image-upgrade-tests</code></td>
+<td>A banner on standard error that names the action, context, cluster
+and namespace. Then the tool output and a "Done:" line, or the dry-run
+result when --dry-run is used.</td>
+</tr>
+</tbody>
+</table>
+<p>Every script ends with an exit code: <code>0</code> means success,
+anything else is explained in its <code>--help</code> under EXIT CODES.
+Messages and progress go to the error stream, so the normal output can
+be saved or piped.</p>
+<h2 id="13-verification">13. Verification</h2>
+<p>These scripts only read. Run them after every change; each one says
+PASS, WARN or FAIL and what to do next.</p>
+<ul>
+<li><code>./scripts/49-image-upgrades/compare-images.sh</code> - Compare
+the image list with the cluster - does every service run the version the
+list says?</li>
+<li><code>./scripts/49-image-upgrades/get-image-upgrade-status.sh --name java-api-server</code>
+- Show where an upgrade stands - the version of each lane, ready pods,
+the share of requests on every route and the health of the new
+version.</li>
+<li><code>./scripts/49-image-upgrades/test-image-candidate.sh --name java-api-server</code>
+- Test the new version of a service before it gets any requests (step 2
+of an upgrade) - pods, restarts, health endpoint and a smoke
+request.</li>
+<li><code>./scripts/49-image-upgrades/check-image-upgrade-prerequisites.sh --name java-api-server</code>
+- Check that a service can be upgraded with two lanes - list entry,
+running Helm release, Istio, routes, test pod and room for high
+availability.</li>
+<li><code>./scripts/49-image-upgrades/get-running-images.sh</code> -
+List every container image that pods run right now, per workload - in
+all namespaces, or in one.</li>
+</ul>
+<h2 id="14-common-mistakes">14. Common mistakes</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Mistake</th>
+<th>What to do instead</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Deploying the tag <code>latest</code>.</td>
+<td>Nobody can say which build <code>latest</code> is, and going back to
+"the latest before" is impossible. Every script here refuses it. Use a
+fixed tag such as <code>1.0.1</code>.</td>
+</tr>
+<tr class="even">
+<td>Changing a version by hand and forgetting the list.</td>
+<td><code>compare-images</code> shows DIFFERENT. Either roll out what
+the list says with <code>upgrade-image</code>, or record what runs with
+<code>set-image-version</code>.</td>
+</tr>
+<tr class="odd">
+<td>Sending users to a version that was never tested in the
+cluster.</td>
+<td>Let <code>test-image-candidate</code> pass first.
+<code>upgrade-image</code> does this by itself and stops when a test
+fails.</td>
+</tr>
+<tr class="even">
+<td>Splitting requests for an application that keeps a session in the
+pod.</td>
+<td>A user would jump between two versions. Use one step:
+<code>steps: "100"</code> in the list (the web applications have
+it).</td>
+</tr>
+<tr class="odd">
+<td>Removing the new lane by hand while routes still point to it.</td>
+<td>Requests to the lane would fail. Use
+<code>rollback-image-upgrade</code>: it puts the routes back first,
+waits, and removes the lane last. It also repairs routes that still name
+a lane that is gone.</td>
+</tr>
+<tr class="even">
+<td>Believing a share is moved for callers that are not in the
+mesh.</td>
+<td>Only requests that pass an Istio proxy are split. A pod without a
+sidecar always reaches the main lane.
+<code>check-image-upgrade-prerequisites</code> warns about this.</td>
+</tr>
+<tr class="odd">
+<td>Letting an autoscaler shrink the main lane during a long
+upgrade.</td>
+<td>The fast way back then leads to too few pods - or, with KEDA and a
+minimum of 0, to none; the scripts refuse to send requests to a lane
+without a Ready pod. Hold the size with <code>pause-scaled-object</code>
+before a long <code>--hold</code> and run
+<code>resume-scaled-object</code> afterwards.</td>
+</tr>
+<tr class="even">
+<td>Upgrading while a GitOps tool heals the routes.</td>
+<td>The scripts change the weights in the cluster. A tool that keeps
+VirtualServices equal to a repository (Argo CD, Flux) puts them back by
+itself, in the middle of the upgrade. Pause its sync for these routes
+first, or let that tool do the rollout.</td>
+</tr>
+<tr class="odd">
+<td>Making it permanent at once and losing the fast way back.</td>
+<td>Use <code>upgrade-image --hold</code>, watch the new version under
+real load, and run <code>promote-image-upgrade</code> when you are
+sure.</td>
+</tr>
+<tr class="even">
+<td>A new version that changes the database so that the old one
+breaks.</td>
+<td>Then going back is not safe any more. Change the database in a way
+both versions can live with, and remove the old columns one release
+later.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="15-troubleshooting">15. Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>What you see</th>
+<th>Run this</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The new lane does not become Ready.</td>
+<td><code>get-image-upgrade-status</code></td>
+</tr>
+<tr class="even">
+<td>The image cannot be pulled.</td>
+<td><code>diagnose-image-pull</code></td>
+</tr>
+<tr class="odd">
+<td>A test of the new version fails.</td>
+<td><code>test-image-candidate</code></td>
+</tr>
+<tr class="even">
+<td>Requests fail with 503 during an upgrade.</td>
+<td><code>diagnose-503</code></td>
+</tr>
+<tr class="odd">
+<td>You do not know where an interrupted upgrade stands.</td>
+<td><code>get-image-upgrade-status</code></td>
+</tr>
+<tr class="even">
+<td>Going back stops with exit code 15: the main lane has no Ready
+pod.</td>
+<td><code>scale-deployment</code></td>
+</tr>
+<tr class="odd">
+<td>List and cluster disagree.</td>
+<td><code>compare-images</code></td>
+</tr>
+<tr class="even">
+<td>A route is not changed.</td>
+<td><code>get-virtual-services</code></td>
+</tr>
+<tr class="odd">
+<td>Callers inside the mesh still reach only the old version.</td>
+<td><code>check-sidecar-injection</code></td>
+</tr>
+</tbody>
+</table>
+<p>The diagnose scripts never change anything. They separate what they
+confirmed from what are only possible causes. More: <a
+href="33-Troubleshooting.html">33-Troubleshooting.md</a> and <a
+href="34-Common-Errors.html">34-Common-Errors.md</a>.</p>
+<h2 id="16-security-considerations">16. Security considerations</h2>
+<ul>
+<li>The image list holds names and versions only - never a password.
+Registry sign-in stays where it is: in image pull secrets and in your
+Docker login.</li>
+<li>Values from the list are checked before they are used (a version, a
+number, a path) and are never run as shell code.</li>
+<li>The new lane runs under the same service account as the main lane,
+so Istio sees the same identity and your authorization rules apply to
+both lanes without change.</li>
+<li>Keep the list in version control. Then every version change has an
+author, a date and a review - and a way back.</li>
+<li>Every change script shows the target context and namespace first and
+has <code>--dry-run</code>. Going back after a finished upgrade asks
+before it starts.</li>
+<li>Requests are never sent back to a main lane without a Ready pod
+unless you say <code>--force</code>.</li>
+<li>The scripts change only plain routes and only the weights in them.
+They remove only what they created: the new lane and the route
+NAME-lanes, both marked with labels. At the end a route has its one
+destination again, written without a weight; a line
+<code>weight: 100</code> on a single destination is not written back
+(the meaning is the same).</li>
+<li>Use fixed tags, and where your registry allows it, signed or scanned
+images. A tag can be moved to another build by whoever may push; a
+digest cannot.</li>
+</ul>
+<p>The rules for the whole toolkit are in <a
+href="32-Security-Best-Practices.html">32-Security-Best-Practices.md</a>
+and in <code>SECURITY.md</code>.</p>
+<h2 id="17-cleanup">17. Cleanup</h2>
+<p>An upgrade tidies up after itself: when it is finished or rolled
+back, no lane and no extra route is left. To undo an upgrade that is
+still running, or to return to the previous version afterwards:</p>
+<p>Deleting asks for <code>--yes</code>. Look first with
+<code>--dry-run</code>. Only what the toolkit created is removed.</p>
+<ul>
+<li><code>./scripts/49-image-upgrades/rollback-image-upgrade.sh --name java-api-server --dry-run</code>
+- Go back to the version before - in seconds while an upgrade is in
+progress, and by rolling out the previous version again after it was
+finished.</li>
+</ul>
+<h2 id="18-official-links">18. Official links</h2>
+<ul>
+<li><a
+href="https://kubernetes.io/docs/tasks/run-application/configure-pdb/">https://kubernetes.io/docs/tasks/run-application/configure-pdb/</a></li>
+<li><a
+href="https://istio.io/latest/docs/ops/configuration/traffic-management/protocol-selection/">https://istio.io/latest/docs/ops/configuration/traffic-management/protocol-selection/</a></li>
+<li><a
+href="https://istio.io/latest/docs/concepts/traffic-management/">https://istio.io/latest/docs/concepts/traffic-management/</a></li>
+<li><a
+href="https://istio.io/latest/docs/reference/config/networking/virtual-service/">https://istio.io/latest/docs/reference/config/networking/virtual-service/</a></li>
+<li><a
+href="https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/">https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/</a></li>
+<li><a
+href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">https://kubernetes.io/docs/concepts/workloads/controllers/deployment/</a></li>
+<li><a
+href="https://helm.sh/docs/helm/helm_upgrade/">https://helm.sh/docs/helm/helm_upgrade/</a></li>
+<li><a
+href="https://www.shellcheck.net/wiki/Home">https://www.shellcheck.net/wiki/Home</a></li>
+<li><a
+href="https://bats-core.readthedocs.io/en/stable/">https://bats-core.readthedocs.io/en/stable/</a></li>
+<li><a
+href="https://pester.dev/docs/quick-start">https://pester.dev/docs/quick-start</a></li>
+</ul>
+<hr />
+<p>Next: <a href="01-Getting-Started.html">Getting Started</a> - Back to
+the <a href="README.html">list of guides</a>.</p>
+</body>
+</html>

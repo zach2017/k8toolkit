@@ -3,6 +3,7 @@ Bash	5.2.21
 PowerShell	7.7.0 on Linux (Windows PowerShell 5.1 not available)
 kubectl	1.38.0
 Kubernetes API server (simulated cluster)	1.38.0, with etcd, controller manager and scheduler; two simulated nodes; no kubelet
+Istio in the simulated cluster	Only the resource definitions of Istio (15 CRDs with their schema and validation rules), so the API server accepts and checks VirtualServices. No Istio control plane, no gateway, no sidecar: no route ever carried a request
 Helm	4.3.3
 helm-unittest	standalone build, used for the chart unit tests
 ShellCheck	0.11.0

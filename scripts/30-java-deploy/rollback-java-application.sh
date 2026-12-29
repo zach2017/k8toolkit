@@ -92,7 +92,7 @@ WHAT IT RUNS
 SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
-  Possible downtime: Like an upgrade: none with two or more replicas..
+  Possible downtime: Like an upgrade: none with two or more replicas.
   Administrator permissions: not required.
   A rollback returns the image tag and every chart value of that revision.
   Data in Keycloak or PostgreSQL is not touched.

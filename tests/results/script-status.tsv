@@ -79,6 +79,7 @@ check-helm	UNIT TESTED
 check-helm-errors	UNIT TESTED
 check-http-endpoint	STATICALLY VALIDATED
 check-https-endpoint	STATICALLY VALIDATED
+check-image-upgrade-prerequisites	UNIT TESTED
 check-internal-registry	UNIT TESTED
 check-internal-repositories	UNIT TESTED
 check-internet-connectivity	STATICALLY VALIDATED
@@ -162,6 +163,7 @@ cleanup-demo-hosts	STATICALLY VALIDATED
 cleanup-load-tests	STATICALLY VALIDATED
 cleanup-test-pods	STATICALLY VALIDATED
 collect-support-bundle	UNIT TESTED
+compare-images	UNIT TESTED
 compile-java-project	STATICALLY VALIDATED
 configure-circuit-breaker	UNIT TESTED
 configure-connection-pool	UNIT TESTED
@@ -521,6 +523,7 @@ get-hpa	UNIT TESTED
 get-http-routes	UNIT TESTED
 get-image-digest	STATICALLY VALIDATED
 get-image-pull-errors	UNIT TESTED
+get-image-upgrade-status	UNIT TESTED
 get-ingress	UNIT TESTED
 get-ingress-classes	UNIT TESTED
 get-ingress-gateway-logs	UNIT TESTED
@@ -690,6 +693,7 @@ get-restart-history	UNIT TESTED
 get-role-bindings	UNIT TESTED
 get-roles	UNIT TESTED
 get-root-containers	UNIT TESTED
+get-running-images	UNIT TESTED
 get-running-pods	UNIT TESTED
 get-scaled-jobs	UNIT TESTED
 get-scaled-objects	UNIT TESTED
@@ -787,6 +791,7 @@ list-contexts	UNIT TESTED
 list-grafana-dashboards	UNIT TESTED
 list-helm-releases	UNIT TESTED
 list-helm-repositories	UNIT TESTED
+list-images	UNIT TESTED
 list-keycloak-clients	UNIT TESTED
 list-keycloak-groups	UNIT TESTED
 list-keycloak-realms	UNIT TESTED
@@ -820,6 +825,7 @@ port-forward-pod	STATICALLY VALIDATED
 port-forward-postgresql	STATICALLY VALIDATED
 port-forward-prometheus	STATICALLY VALIDATED
 port-forward-service	STATICALLY VALIDATED
+promote-image-upgrade	UNIT TESTED
 pull-docker-image	STATICALLY VALIDATED
 push-acr-image	STATICALLY VALIDATED
 push-docker-image	STATICALLY VALIDATED
@@ -859,6 +865,7 @@ resume-scaled-object	UNIT TESTED
 rewrite-image-references	UNIT TESTED
 rollback-deployment	UNIT TESTED
 rollback-helm-release	UNIT TESTED
+rollback-image-upgrade	UNIT TESTED
 rollback-java-application	UNIT TESTED
 rotate-certificate	UNIT TESTED
 rotate-keycloak-client-secret	UNIT TESTED
@@ -870,6 +877,7 @@ run-complete-demo	STATICALLY VALIDATED
 run-cronjob	UNIT TESTED
 run-cross-platform-tests	STATICALLY VALIDATED
 run-helm-tests	STATICALLY VALIDATED
+run-image-upgrade-tests	STATICALLY VALIDATED
 run-integration-tests	STATICALLY VALIDATED
 run-istio-demo	STATICALLY VALIDATED
 run-java-application	UNIT TESTED
@@ -892,8 +900,12 @@ search-logs	UNIT TESTED
 search-scripts	UNIT TESTED
 select-config-profile	STATICALLY VALIDATED
 set-azure-subscription	STATICALLY VALIDATED
+set-image-traffic	UNIT TESTED
+set-image-version	UNIT TESTED
 set-namespace-limit-range	UNIT TESTED
 set-namespace-quota	UNIT TESTED
+shift-image-traffic	UNIT TESTED
+start-image-upgrade	UNIT TESTED
 start-load-test	STATICALLY VALIDATED
 stop-load-test	STATICALLY VALIDATED
 summarize-errors	UNIT TESTED
@@ -911,6 +923,7 @@ test-client-credentials	UNIT TESTED
 test-expired-certificate	STATICALLY VALIDATED
 test-gateway-route	STATICALLY VALIDATED
 test-helm-release	STATICALLY VALIDATED
+test-image-candidate	UNIT TESTED
 test-invalid-certificate	STATICALLY VALIDATED
 test-java-api	UNIT TESTED
 test-java-mtls	UNIT TESTED
@@ -970,6 +983,7 @@ update-service	UNIT TESTED
 upgrade-argocd	STATICALLY VALIDATED
 upgrade-external-secrets	STATICALLY VALIDATED
 upgrade-helm-chart	UNIT TESTED
+upgrade-image	UNIT TESTED
 upgrade-istio-base	STATICALLY VALIDATED
 upgrade-istio-gateway	STATICALLY VALIDATED
 upgrade-istiod	STATICALLY VALIDATED

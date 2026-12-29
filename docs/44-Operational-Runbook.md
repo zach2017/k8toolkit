@@ -68,9 +68,10 @@ Check them without changing anything: `./scripts/00-prerequisites/check-prerequi
 1. Daily: `get-cluster-health`, `get-recent-errors`, `get-unhealthy-pods`.
 2. Weekly: `check-certificate-expiration`, `check-version-compatibility`, `get-cluster-capacity`, `validate-backup` on the newest backup.
 3. Restart safely: `restart-deployment`. Scale: `scale-deployment`. Roll back: `rollback-deployment` or `rollback-helm-release`.
-4. Node maintenance: `cordon-node`, `drain-node`, later `uncordon-node`.
-5. A user cannot sign in: `get-keycloak-user`, `get-keycloak-events`.
-6. Keep a record: `generate-full-platform-report`.
+4. A new version of a service: `list-images` and `compare-images` to see where you are, then `upgrade-image`; back with `rollback-image-upgrade` (see [46-Image-List-and-Upgrades.md](46-Image-List-and-Upgrades.md)).
+5. Node maintenance: `cordon-node`, `drain-node`, later `uncordon-node`.
+6. A user cannot sign in: `get-keycloak-user`, `get-keycloak-events`.
+7. Keep a record: `generate-full-platform-report`.
 
 Nothing is installed on your computer or in the cluster unless you start a script that says so. Scripts that change something accept `--dry-run`.
 
@@ -100,6 +101,9 @@ Run the commands from the toolkit folder. Every script has `--help`; add `--prof
 | Restart every pod of a Deployment one after another (rolling restart) | `./scripts/06-deployments/restart-deployment.sh --namespace demo --name grocery-api` | `scripts\06-deployments\restart-deployment.bat --namespace demo --name grocery-api` |
 | Set the number of replicas of a Deployment | `./scripts/06-deployments/scale-deployment.sh --namespace demo --name grocery-api --replicas 3` | `scripts\06-deployments\scale-deployment.bat --namespace demo --name grocery-api --replicas 3` |
 | Return a Deployment to its previous revision (or to a chosen one) | `./scripts/06-deployments/rollback-deployment.sh --namespace demo --name grocery-api` | `scripts\06-deployments\rollback-deployment.bat --namespace demo --name grocery-api` |
+| Compare the image list with the cluster - does every service run the version the list says? | `./scripts/49-image-upgrades/compare-images.sh` | `scripts\49-image-upgrades\compare-images.bat` |
+| Upgrade one service to a new image version in one command - new version next to the old one, tests, requests moved with Istio, made permanent - and back by itself when a check fails | `./scripts/49-image-upgrades/upgrade-image.sh --name java-api-server --tag 1.0.1 --dry-run` | `scripts\49-image-upgrades\upgrade-image.bat --name java-api-server --tag 1.0.1 --dry-run` |
+| Go back to the version before - in seconds while an upgrade is in progress, and by rolling out the previous version again after it was finished | `./scripts/49-image-upgrades/rollback-image-upgrade.sh --name java-api-server --dry-run` | `scripts\49-image-upgrades\rollback-image-upgrade.bat --name java-api-server --dry-run` |
 | Safely move pods off a node for maintenance, respecting PodDisruptionBudgets | `./scripts/05-nodes/drain-node.sh --node worker-1 --dry-run` | `scripts\05-nodes\drain-node.bat --node worker-1 --dry-run` |
 | List the latest stored sign-in events of a realm (logins, failed logins, token errors) | `./scripts/25-keycloak-realms/get-keycloak-events.sh` | `scripts\25-keycloak-realms\get-keycloak-events.bat` |
 | Replace the value of one key of a Secret with a new value from a file, a hidden prompt or a random generator | `./scripts/14-secrets/rotate-secret.sh --namespace demo --name demo-credentials --key password --value-file ./secrets/new-password.txt` | `scripts\14-secrets\rotate-secret.bat --namespace demo --name demo-credentials --key password --value-file .\secrets/new-password.txt` |
@@ -207,6 +211,53 @@ A Deployment is like the staffing plan for one counter: it says how many employe
   - `kubectl rollout status deployment/<name> --timeout=<timeout>s`
 - **Another example:** `./scripts/06-deployments/rollback-deployment.sh --namespace demo --name grocery-api --dry-run`
 
+### `compare-images`
+
+Compare the image list with the cluster - does every service run the version the list says?
+
+Stock-taking: the stock book says what should stand on the shelf, the shelf shows what stands there. This script lays both side by side and marks every line that differs.
+
+- **Kind of operation:** reads only
+- **What it runs for you:**
+  - `The image list (config/images.yaml or --image-list) is read; no tool is started for that.`
+  - `kubectl get deployments --all-namespaces -o go-template=<name, containers, images>   (with --namespace: only that namespace)`
+  - `kubectl get pods --all-namespaces -o go-template=<workload, containers, images>`
+- **Another example:** `./scripts/49-image-upgrades/compare-images.sh --namespace demo`
+
+### `upgrade-image`
+
+Upgrade one service to a new image version in one command - new version next to the old one, tests, requests moved with Istio, made permanent - and back by itself when a check fails.
+
+The store wants new till software. It does not switch every till at once. It opens one extra lane with the new software, lets a staff member try it, then sends one of ten customers there, then half, then all - and watches. If anything looks wrong, everybody goes back to the old lane, which never closed. Only when the new lane has proven itself are the other tills updated and the extra lane closed.
+
+- **Kind of operation:** changes the cluster (preview with `--dry-run`)
+- **What it runs for you:**
+  - `toolkit script: check-image-upgrade-prerequisites --name <name> --namespace <ns> --from-pod <from-pod> [--image-list=<image-list>] [--skip-http-tests]`
+  - `toolkit script: start-image-upgrade --name <name> --tag <tag> --namespace <ns> [--replicas=<replicas>] [--timeout=<timeout>] [--image-list=<image-list>]`
+  - `toolkit script: test-image-candidate --name <name> --namespace <ns> --from-pod <from-pod> --max-time <max-time> [--image-list=<image-list>] [--skip-http-tests]`
+  - `toolkit script: rollback-image-upgrade --name <name> --namespace <ns> --drain-seconds 0 [--image-list=<image-list>]`
+  - `toolkit script: shift-image-traffic --name <name> --steps <steps> --pause <pause> --max-error-rate <max-error-rate> --namespace <ns> [--image-list=<image-list>]`
+  - `toolkit script: rollback-image-upgrade --name <name> --namespace <ns> --drain-seconds <drain-seconds> [--image-list=<image-list>]`
+  - ... and 1 more (see `--help`)
+- **Another example:** `./scripts/49-image-upgrades/upgrade-image.sh --name java-api-server --tag 1.0.1`
+
+### `rollback-image-upgrade`
+
+Go back to the version before - in seconds while an upgrade is in progress, and by rolling out the previous version again after it was finished.
+
+Everybody back to the old checkout lane - it never closed, so nobody has to wait. If the temporary lane is gone already, going back means opening a lane with the previous software once more and moving the customers over.
+
+- **Kind of operation:** changes the cluster (preview with `--dry-run`)
+- **What it runs for you:**
+  - `The image list (config/images.yaml or --image-list) is read; no tool is started for that.`
+  - `kubectl get deployment <name> -o go-template=<wanted and Ready pods, image>`
+  - `helm status <name>-candidate --namespace=<ns>`
+  - `kubectl get deployment <name>-candidate -o go-template=<wanted and Ready pods, image>`
+  - `kubectl get virtualservices.networking.istio.io --all-namespaces -o go-template=<routes to the service>`
+  - `kubectl patch virtualservices.networking.istio.io <route> --namespace=<its namespace> --type=json --patch-file=<destinations and weights>   (adds --dry-run=server with --dry-run)`
+  - ... and 3 more (see `--help`)
+- **Another example:** `./scripts/49-image-upgrades/rollback-image-upgrade.sh --name java-api-server`
+
 ### `drain-node`
 
 Safely move pods off a node for maintenance, respecting PodDisruptionBudgets.
@@ -272,6 +323,9 @@ A report is like the end-of-day summary for the manager: the important numbers o
 | `restart-deployment` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
 | `scale-deployment` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
 | `rollback-deployment` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
+| `compare-images` | The requested information on standard output. Progress and hints go to standard error. |
+| `upgrade-image` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
+| `rollback-image-upgrade` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
 | `drain-node` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |
 | `get-keycloak-events` | The requested information on standard output. Progress and hints go to standard error. |
 | `rotate-secret` | A banner on standard error that names the action, context, cluster and namespace. Then the tool output and a "Done:" line, or the dry-run result when --dry-run is used. |

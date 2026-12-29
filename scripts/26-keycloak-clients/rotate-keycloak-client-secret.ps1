@@ -88,7 +88,7 @@ SAFETY
   Possible downtime: From the rotation until the application has restarted,
   the application's sign-ins and token requests fail (invalid_client). Users
   who are already signed in are not affected until their session needs the
-  client secret again..
+  client secret again.
   Administrator permissions: not required.
   Runs the helper kc-admin.sh inside the Keycloak pod (kubectl exec). Needs
   the pods/exec permission in the Keycloak namespace.

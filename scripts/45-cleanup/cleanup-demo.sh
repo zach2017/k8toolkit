@@ -118,7 +118,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: Everything the demonstration installed stops. With
   --include-platform the service mesh, the identity provider and monitoring
-  installed by the demonstration are removed too..
+  installed by the demonstration are removed too.
   Administrator permissions: not required.
   Releases in the demonstration's namespace are removed after ONE
   confirmation. With --include-platform every shared component asks again,

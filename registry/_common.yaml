@@ -269,6 +269,9 @@ verbs:
   pause:     {op: change, phrase: "This script puts changes to the {things} on hold.", when: ["You want to make several edits before anything rolls out."]}
   resume:    {op: change, phrase: "This script lets paused {things} continue.", when: ["Your edits are done."]}
   suspend:   {op: change, phrase: "This script stops scheduled runs without deleting the schedule.", when: ["A scheduled job must not run for a while."]}
+  promote:   {op: change, phrase: "This script makes a version that was on trial the regular one.", when: ["The trial went well."]}
+  shift:     {op: change, phrase: "This script moves requests from one version to another in steps.", when: ["A new version passed its tests."]}
+  compare:   {op: read, phrase: "This script lays two lists side by side and marks what differs.", when: ["You want to know whether plan and reality agree."]}
   rollback:  {op: change, downtime: possible, phrase: "This script goes back to an earlier version of the {things}.", when: ["A new version misbehaves."]}
   switch:    {op: local, phrase: "This script changes which {thing} your own tools use by default. It edits your local kubeconfig, not the cluster.", when: ["You are about to work on a different cluster or namespace."]}
   select:    {op: local, phrase: "This script remembers your choice on this computer.", when: ["You want every later command to use the same profile."]}
@@ -499,6 +502,10 @@ concepts:
     label: Keycloak user
     g: "A Keycloak user is like one entry in the staff register: a name, a way to prove identity, and the roles that person holds."
     s: "A Keycloak user is like one entry in the enrolment register: a name, a way to prove identity, and the groups the student belongs to."
+  images:
+    label: image version
+    g: "A container image is like a sealed, labelled box of one product: the label says exactly which version is inside. The image list is the stock book of the store: one line per product, with the version that stands on the shelf."
+    s: "A container image is like a printed textbook: the edition number on the cover says exactly what is inside. The image list is the book list of the school: one line per subject, with the edition in use."
   java:
     label: Java application
     g: "The Java applications are like the store's own software for the tills and the stock list: small programs that each do one job."

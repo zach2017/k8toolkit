@@ -1,0 +1,13 @@
+# example: 23-image-upgrade
+# step: 03-verify
+# title: Verify
+# about: Confirms that the setup of the example "upgrade an image without downtime, and go back" is in place. Reads only.
+#
+# One toolkit script per line: NAME, then its arguments (single spaces).
+# {NS} becomes "--namespace VALUE" when the step is started with --namespace;
+# {NS:option} becomes "--option VALUE" then; {LATEST:FOLDER} is the newest
+# sub-folder of FOLDER.
+# A line that starts with "? " is optional: a failure does not stop the example.
+get-image-upgrade-status {NS} --name java-api-server
+test-image-candidate {NS} --name java-api-server
+get-running-images {NS}

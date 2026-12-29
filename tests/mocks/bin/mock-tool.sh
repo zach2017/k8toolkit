@@ -16,6 +16,13 @@
 #                    timeout       the server did not answer in time
 #                    unauthorized  the sign-in is not valid
 #   TK_MOCK_STDOUT text printed by successful server calls (default: nothing)
+#   TK_MOCK_RULES  file with answers for certain calls, for tests in which
+#                  two calls must get different answers. One rule per line:
+#                  a piece of the call, a tab, the answer. The first rule
+#                  whose piece is found in the arguments (joined by single
+#                  spaces) answers the call; in the answer write \t for a
+#                  tab and \n for a new line. Calls that match no rule get
+#                  TK_MOCK_STDOUT. Only used in mode ok.
 #
 # Calls that only read local settings (kubectl config, any "version") always
 # succeed, like the real tools do without a server.
@@ -50,7 +57,21 @@ case "$tool" in
     esac ;;
 esac
 case "${TK_MOCK_MODE:-ok}" in
-  ok) [ -z "${TK_MOCK_STDOUT:-}" ] || printf '%s\n' "$TK_MOCK_STDOUT"; exit 0 ;;
+  ok)
+    if [ -n "${TK_MOCK_RULES:-}" ] && [ -r "${TK_MOCK_RULES}" ]; then
+      tab="$(printf '\t')"
+      while IFS= read -r rule || [ -n "$rule" ]; do
+        piece="${rule%%"$tab"*}"
+        if [ -z "$piece" ] || [ "$piece" = "$rule" ]; then continue; fi
+        case "$all" in
+          *"$piece"*)
+            answer="${rule#*"$tab"}"
+            [ -z "$answer" ] || printf '%s\n' "$answer" | awk '{ gsub(/\\t/, "\t"); gsub(/\\n/, "\n"); print }'
+            exit 0 ;;
+        esac
+      done < "$TK_MOCK_RULES"
+    fi
+    [ -z "${TK_MOCK_STDOUT:-}" ] || printf '%s\n' "$TK_MOCK_STDOUT"; exit 0 ;;
   refused) echo "The connection to the server mock.invalid:6443 was refused - did you specify the right host or port?" >&2; exit 1 ;;
   forbidden) echo 'Error from server (Forbidden): pods is forbidden: User "tester" cannot list resource "pods" in API group "" in the namespace "demo"' >&2; exit 1 ;;
   notfound) echo 'Error from server (NotFound): pods "missing" not found' >&2; exit 1 ;;

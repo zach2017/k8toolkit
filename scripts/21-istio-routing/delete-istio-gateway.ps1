@@ -79,7 +79,7 @@ SAFETY
   DESTRUCTIVE operation. It removes or replaces resources and asks for
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
-  Possible downtime: The hosts of this Gateway stop answering immediately..
+  Possible downtime: The hosts of this Gateway stop answering immediately.
   Administrator permissions: not required.
   VirtualServices that refer to the Gateway are not deleted;
   check-gateway-routes will report them as pointing to a missing gateway.

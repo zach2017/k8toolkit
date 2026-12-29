@@ -88,7 +88,7 @@ SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
   Possible downtime: The component's pods are replaced; what depends on it
-  pauses meanwhile..
+  pauses meanwhile.
   Administrator permissions: required (cluster-admin or equivalent).
   Read the component's release notes first: CRDs and stored data may need
   manual steps between major versions.

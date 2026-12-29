@@ -77,6 +77,7 @@ check-helm	scripts/00-prerequisites	local	Check that Helm is installed and new e
 check-helm-errors	scripts/16-helm	read	Find releases that are failed or stuck and explain how to recover.
 check-http-endpoint	scripts/11-networking	read	Request an HTTP or HTTPS URL, from this computer or from a test pod, and compare the status code with what you expect.
 check-https-endpoint	scripts/11-networking	read	Check that an HTTPS URL completes a TLS handshake with a trusted certificate and answers.
+check-image-upgrade-prerequisites	scripts/49-image-upgrades	read	Check that a service can be upgraded with two lanes - list entry, running Helm release, Istio, routes, test pod and room for high availability.
 check-internal-registry	scripts/47-airgap	local	Check that an internal registry is configured, that the toolkit's own test images point at it, and - optionally - that this computer can pull from it.
 check-internal-repositories	scripts/47-airgap	local	Check that charts and Java libraries come from internal sources - settings, files on disk and reachability.
 check-internet-connectivity	scripts/00-prerequisites	local	Check that this computer can reach the public registries and chart repositories the toolkit uses.
@@ -160,6 +161,7 @@ cleanup-demo-hosts	scripts/45-cleanup	read	Show the hosts-file lines of the demo
 cleanup-load-tests	scripts/45-cleanup	destroy	Delete every load test Job that start-load-test created in a namespace.
 cleanup-test-pods	scripts/45-cleanup	destroy	Delete the test pods that the toolkit's network, mesh and token tests created.
 collect-support-bundle	scripts/43-troubleshooting	read	Collect the reports that someone helping you will ask for - cluster, namespace, errors, events - into one folder, with secrets masked.
+compare-images	scripts/49-image-upgrades	read	Compare the image list with the cluster - does every service run the version the list says?
 compile-java-project	scripts/29-java-build	local	Compile the source code of one application (no tests, no jar).
 configure-circuit-breaker	scripts/21-istio-routing	change	Set a circuit breaker: small connection limits plus removal of failing pods (in the DestinationRule of that Service).
 configure-connection-pool	scripts/21-istio-routing	change	Set connection limits for calls to a Service (in the DestinationRule of that Service).
@@ -519,6 +521,7 @@ get-hpa	scripts/33-autoscaling	read	List HorizontalPodAutoscalers with target, c
 get-http-routes	scripts/11-networking	read	List Gateway API HTTPRoutes with hostnames, parent gateways and backends.
 get-image-digest	scripts/17-docker	local	Show the sha256 digest of an image, from the local copy or directly from the registry.
 get-image-pull-errors	scripts/07-pods	read	List containers that cannot pull their image (ImagePullBackOff, ErrImagePull, InvalidImageName).
+get-image-upgrade-status	scripts/49-image-upgrades	read	Show where an upgrade stands - the version of each lane, ready pods, the share of requests on every route and the health of the new version.
 get-ingress	scripts/11-networking	read	List Ingress objects with class, hosts, address and TLS secrets.
 get-ingress-classes	scripts/11-networking	read	List IngressClasses and which one is the default.
 get-ingress-gateway-logs	scripts/20-istio	read	Show the access and error log of the ingress gateway (every request that came in through the front door).
@@ -688,6 +691,7 @@ get-restart-history	scripts/09-errors	read	List containers that restarted, with 
 get-role-bindings	scripts/15-rbac	read	List RoleBindings with the role they grant and the users, groups and service accounts that receive it.
 get-roles	scripts/15-rbac	read	List Roles of a namespace, or show the rules of one Role.
 get-root-containers	scripts/41-security	read	List containers that are allowed to run as the root user.
+get-running-images	scripts/49-image-upgrades	read	List every container image that pods run right now, per workload - in all namespaces, or in one.
 get-running-pods	scripts/07-pods	read	List pods whose phase is Running.
 get-scaled-jobs	scripts/32-keda	read	List ScaledJobs with their trigger types and limits.
 get-scaled-objects	scripts/32-keda	read	List ScaledObjects with target, limits, trigger types and their state (ready, active, fallback, paused).
@@ -785,6 +789,7 @@ list-contexts	scripts/03-contexts	local	List every context in the kubeconfig and
 list-grafana-dashboards	scripts/35-grafana	read	List the dashboards that are provided to Grafana through ConfigMaps, with their folder.
 list-helm-releases	scripts/16-helm	read	List Helm releases with status, chart and app version, including failed and pending ones.
 list-helm-repositories	scripts/16-helm	local	List the chart repositories configured on this computer.
+list-images	scripts/49-image-upgrades	local	Show the global image list - every service with its current and previous version, and every image and chart version the platform is pinned to.
 list-keycloak-clients	scripts/26-keycloak-clients	read	List the clients of a realm with the sign-in flows they may use.
 list-keycloak-groups	scripts/25-keycloak-realms	read	List the groups of a realm.
 list-keycloak-realms	scripts/25-keycloak-realms	read	List the realms of this Keycloak with their state and display name.
@@ -818,6 +823,7 @@ port-forward-pod	scripts/07-pods	read	Open a temporary tunnel from a local port 
 port-forward-postgresql	scripts/28-postgresql	local	Forward a local port to PostgreSQL for a database tool on this computer (debugging only).
 port-forward-prometheus	scripts/34-prometheus	local	Forward a local port to the Prometheus user interface (for your eyes only).
 port-forward-service	scripts/10-services	read	Open a temporary tunnel from a local port to a port of a Service.
+promote-image-upgrade	scripts/49-image-upgrades	change	Make the new version the current one (step 4 of an upgrade) - all requests go to it, the main release is upgraded, the extra lane is removed and the image list is updated.
 pull-docker-image	scripts/17-docker	local	Download an image with a fixed tag or digest from its registry.
 push-acr-image	scripts/19-azure-aks	local	Push a locally built image to an Azure Container Registry (signs Docker in first).
 push-docker-image	scripts/17-docker	local	Upload a local image to its registry.
@@ -857,6 +863,7 @@ resume-scaled-object	scripts/32-keda	change	Resume a paused ScaledObject: KEDA s
 rewrite-image-references	scripts/47-airgap	local	Write the settings that make the toolkit use mirrored images - a table from public name to internal name and a profile snippet.
 rollback-deployment	scripts/06-deployments	change	Return a Deployment to its previous revision (or to a chosen one).
 rollback-helm-release	scripts/16-helm	change	Return a release to its previous revision (or to a chosen one).
+rollback-image-upgrade	scripts/49-image-upgrades	change	Go back to the version before - in seconds while an upgrade is in progress, and by rolling out the previous version again after it was finished.
 rollback-java-application	scripts/30-java-deploy	change	Return one application to an earlier Helm revision (by default the previous one).
 rotate-certificate	scripts/38-certificates	change	Replace a Certificate AND its private key now - sets the key rotation policy to Always, then asks cert-manager to issue again.
 rotate-keycloak-client-secret	scripts/26-keycloak-clients	change	Replace a client's secret with a new random value - in the Kubernetes Secrets and in Keycloak together.
@@ -868,6 +875,7 @@ run-complete-demo	scripts/46-demos	change	Run the complete demonstration in 36 s
 run-cronjob	scripts/06-deployments	change	Start a Job right now from the template of a CronJob.
 run-cross-platform-tests	scripts/42-testing	local	Check that every script prints complete help without a cluster and that the Bash and PowerShell versions agree.
 run-helm-tests	scripts/42-testing	local	Check every Helm chart of the toolkit - lint, rendering with default and example values, unit tests, schema validation - without a cluster.
+run-image-upgrade-tests	scripts/42-testing	change	Test the image upgrade from end to end on a TEST cluster - upgrade a service with two lanes, go back in the middle, upgrade completely and return to the first version.
 run-integration-tests	scripts/42-testing	read	Test an installed demonstration from the outside in - cluster, DNS, workloads, routing configuration, the applications - reading only.
 run-istio-demo	scripts/46-demos	change	Install the service mesh with a gateway and an HTTPS route to the home page (or reuse an existing Istio).
 run-java-application	scripts/29-java-build	local	Start one application on this computer from its built jar (stop it with Ctrl+C).
@@ -890,8 +898,12 @@ search-logs	scripts/08-logs	read	Search the logs of a pod, of pods matching a la
 search-scripts	scripts/42-testing	local	Find scripts by words in their name or purpose.
 select-config-profile	scripts/01-configuration	local	Remember a profile as the default for later commands on this computer.
 set-azure-subscription	scripts/19-azure-aks	local	Make another subscription the active one for the Azure CLI on this computer.
+set-image-traffic	scripts/49-image-upgrades	change	Send a share of the requests for a service to its new version and the rest to the current one - on every Istio route to the service.
+set-image-version	scripts/49-image-upgrades	local	Write a version into the image list without rolling anything out (for example after a deployment made in another way).
 set-namespace-limit-range	scripts/04-namespaces	change	Create or update a LimitRange that gives containers default CPU and memory requests and limits.
 set-namespace-quota	scripts/04-namespaces	change	Create or update a ResourceQuota that caps what a namespace may use.
+shift-image-traffic	scripts/49-image-upgrades	change	Move the requests to the new version step by step (step 3 of an upgrade), watch its health after every step, and go back by itself when it is unhealthy.
+start-image-upgrade	scripts/49-image-upgrades	change	Start the new version of a service next to the running one (step 1 of an upgrade) - it gets no requests yet.
 start-load-test	scripts/33-autoscaling	change	Start a bounded, rate-limited load test as a Kubernetes Job that ends by itself.
 stop-load-test	scripts/33-autoscaling	change	Stop a running load test at once - delete the load test Job and tell a foreground traffic generator to end.
 summarize-errors	scripts/09-errors	read	Count the well-known problems found in events and container states, or list every problem the toolkit can recognise.
@@ -909,6 +921,7 @@ test-client-credentials	scripts/31-sso	read	Test the sign-in of a program (OAuth
 test-expired-certificate	scripts/23-mtls	read	Negative test for Java mTLS: connect to a server with an EXPIRED client certificate from the trusted certificate authority and expect to be refused.
 test-gateway-route	scripts/21-istio-routing	read	Send one HTTPS request through the ingress gateway for a host and path, and report the answer.
 test-helm-release	scripts/16-helm	change	Run the test hooks of a release (the pods in the chart's tests folder).
+test-image-candidate	scripts/49-image-upgrades	read	Test the new version of a service before it gets any requests (step 2 of an upgrade) - pods, restarts, health endpoint and a smoke request.
 test-invalid-certificate	scripts/23-mtls	read	Negative test for Java mTLS: connect to a server with a client certificate from an UNTRUSTED certificate authority and expect to be refused.
 test-java-api	scripts/30-java-deploy	read	Test java-api-server from inside the cluster - public greeting, refusal without a token and (optionally) calls with a real token.
 test-java-mtls	scripts/30-java-deploy	read	Run the mutual TLS demonstrations of java-mtls-client against java-mtls-server - one call that must work and three that must be refused.
@@ -968,6 +981,7 @@ update-service	scripts/10-services	change	Change the type, pod selector, labels 
 upgrade-argocd	scripts/48-optional-components	change	Upgrade Argo CD (GitOps deployment) to the pinned (or given) chart version.
 upgrade-external-secrets	scripts/48-optional-components	change	Upgrade the External Secrets Operator to the pinned (or given) chart version.
 upgrade-helm-chart	scripts/16-helm	change	Upgrade an existing release to a new chart version or new values, pinned and with a wait.
+upgrade-image	scripts/49-image-upgrades	change	Upgrade one service to a new image version in one command - new version next to the old one, tests, requests moved with Istio, made permanent - and back by itself when a check fails.
 upgrade-istio-base	scripts/20-istio	change	Upgrade the Istio base chart (CRDs) release to the pinned (or given) chart version.
 upgrade-istio-gateway	scripts/20-istio	change	Upgrade the Istio ingress gateway release to the pinned (or given) chart version.
 upgrade-istiod	scripts/20-istio	change	Upgrade the Istio control plane release to the pinned (or given) chart version.

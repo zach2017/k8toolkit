@@ -85,7 +85,7 @@ SAFETY
   DESTRUCTIVE operation. It removes or replaces resources and asks for
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
-  Possible downtime: The application stops and its address stops answering..
+  Possible downtime: The application stops and its address stops answering.
   Administrator permissions: not required.
   Only the Helm release of this application is removed. Keycloak clients,
   Secrets, routes (istio-routing) and security policies are separate and

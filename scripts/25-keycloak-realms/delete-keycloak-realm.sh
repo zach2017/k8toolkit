@@ -87,7 +87,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: Every application of the realm loses sign-in at once;
   tokens that were already issued stop validating as soon as the
-  applications refresh the realm's keys..
+  applications refresh the realm's keys.
   Administrator permissions: not required.
   Runs the helper kc-admin.sh inside the Keycloak pod (kubectl exec). Needs
   the pods/exec permission in the Keycloak namespace.

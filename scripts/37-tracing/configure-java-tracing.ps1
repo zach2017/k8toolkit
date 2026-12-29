@@ -97,7 +97,7 @@ SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
   Possible downtime: The Deployment's pods are replaced one after another (a
-  rolling restart). With one replica there is a short interruption..
+  rolling restart). With one replica there is a short interruption.
   Administrator permissions: not required.
   How it works: an Instrumentation object says where spans go and how many
   to record; the annotation instrumentation.opentelemetry.io/inject-java on

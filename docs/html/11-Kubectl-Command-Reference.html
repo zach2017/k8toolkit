@@ -221,7 +221,7 @@ the toolkit runs</h3>
 <p>Creates an object or updates it to match a manifest. Running it twice
 is safe. With <code>--dry-run=server</code> the API server only checks
 the manifest.</p>
-<p>Used by 75 script(s). Typical forms:</p>
+<p>Used by 78 script(s). Typical forms:</p>
 <ul>
 <li><code>kubectl apply -f &lt;generated manifest: AuthorizationPolicy&gt;</code>
 - for example in <code>allow-http-method</code> and 9 more</li>
@@ -439,8 +439,10 @@ sent with <code>apply</code>.</p>
 <h3 id="kubectl-delete"><code>kubectl delete</code></h3>
 <p>Deletes objects. Every script that uses it asks for
 <code>--yes</code> and refuses protected namespaces.</p>
-<p>Used by 27 script(s). Typical forms:</p>
+<p>Used by 31 script(s). Typical forms:</p>
 <ul>
+<li><code>kubectl delete virtualservices.networking.istio.io --selector=tk.toolkit/image-upgrade=route,app.kubernetes.io/name=&lt;name&gt; --ignore-not-found   (at 0%: the route written for the upgrade)</code>
+- for example in <code>promote-image-upgrade</code> and 3 more</li>
 <li><code>kubectl delete pods --selector=tk.toolkit/test-pod=true --wait=false (adds --dry-run=server with --dry-run)</code>
 - for example in <code>cleanup-test-pods</code> and 1 more</li>
 <li><code>kubectl delete &lt;_&gt; (adds --dry-run=server with --dry-run)</code>
@@ -449,8 +451,6 @@ sent with <code>apply</code>.</p>
 - for example in <code>delete-authorization-policy</code></li>
 <li><code>kubectl delete configmap &lt;configmap&gt; (adds --dry-run=server with --dry-run)</code>
 - for example in <code>delete-configmap</code></li>
-<li><code>kubectl delete deployment &lt;name&gt; (adds --dry-run=server with --dry-run)</code>
-- for example in <code>delete-deployment</code></li>
 </ul>
 <h3 id="kubectl-describe"><code>kubectl describe</code></h3>
 <p>Prints the long, human-readable description of one object, including
@@ -495,12 +495,12 @@ for example in <code>check-dns-resolution</code></li>
 <p>Reads objects and prints them. It never changes anything. The toolkit
 asks for exactly the fields it shows (<code>-o go-template</code>), so
 the output is the same on every platform.</p>
-<p>Used by 502 script(s). Typical forms:</p>
+<p>Used by 512 script(s). Typical forms:</p>
 <ul>
 <li><code>kubectl get pods -o go-template=&lt;fields&gt;</code> - for
 example in <code>check-istio-injection</code> and 36 more</li>
 <li><code>kubectl get pod &lt;from-pod&gt; -o go-template=&lt;fields&gt;</code>
-- for example in <code>check-dns-resolution</code> and 25 more</li>
+- for example in <code>check-dns-resolution</code> and 27 more</li>
 <li><code>kubectl get services --namespace=&lt;namespace&gt; -o go-template=&lt;fields&gt;</code>
 - for example in <code>get-argocd-status</code> and 19 more</li>
 <li><code>kubectl get pods [--selector=&lt;selector&gt;] -o go-template=&lt;columns&gt;</code>
@@ -540,8 +540,10 @@ example in <code>check-istio-injection</code> and 36 more</li>
 </ul>
 <h3 id="kubectl-patch"><code>kubectl patch</code></h3>
 <p>Changes a few fields of an object.</p>
-<p>Used by 25 script(s). Typical forms:</p>
+<p>Used by 29 script(s). Typical forms:</p>
 <ul>
+<li><code>kubectl patch virtualservices.networking.istio.io &lt;route&gt; --namespace=&lt;its namespace&gt; --type=json --patch-file=&lt;destinations and weights&gt;   (adds --dry-run=server with --dry-run)</code>
+- for example in <code>promote-image-upgrade</code> and 3 more</li>
 <li><code>kubectl patch destinationrules.networking.istio.io &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/patch.json (adds --dry-run=server with --dry-run)</code>
 - for example in <code>configure-circuit-breaker</code> and 2 more</li>
 <li><code>kubectl patch certificates.cert-manager.io &lt;name&gt; --subresource=status --type=json --patch-file=&lt;tmp&gt;/renew.json (adds --dry-run=server with --dry-run)</code>
@@ -550,9 +552,6 @@ example in <code>check-istio-injection</code> and 36 more</li>
 - for example in <code>renew-certificate</code> and 1 more</li>
 <li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/admin-password.json (adds --dry-run=server with --dry-run)</code>
 - for example in <code>create-grafana-admin-secret</code> and 1
-more</li>
-<li><code>kubectl patch secret &lt;name&gt; --type=merge --patch-file=&lt;tmp&gt;/client-secret.json (adds --dry-run=server with --dry-run)</code>
-- for example in <code>create-keycloak-client-secret</code> and 1
 more</li>
 </ul>
 <h3 id="kubectl-port-forward"><code>kubectl port-forward</code></h3>

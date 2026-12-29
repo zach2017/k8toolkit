@@ -94,7 +94,7 @@ SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
   Possible downtime: Keycloak's open database connections keep working, but
-  new ones fail until Keycloak has been restarted with the new password..
+  new ones fail until Keycloak has been restarted with the new password.
   Administrator permissions: not required.
   Runs psql inside the database pod (kubectl exec) through the local socket.
   Needs the pods/exec permission in the database namespace.

@@ -83,7 +83,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: Monitoring, alerting and all dashboards stop. Collected
   metrics are deleted with the pods unless you configured persistent
-  storage..
+  storage.
   Administrator permissions: required (cluster-admin or equivalent).
   KEDA ScaledObjects with a prometheus trigger can no longer read their
   metric: they switch to their fallback replica count (or stay at their last

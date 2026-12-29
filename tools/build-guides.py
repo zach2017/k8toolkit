@@ -38,7 +38,9 @@ spec.loader.exec_module(BD)
 
 PARTS = [('Part 1 - Start here', 1, 9), ('Part 2 - The tools underneath', 10, 13), ('Part 3 - Network and service mesh', 14, 18),
          ('Part 4 - Sign-in and tokens', 19, 22), ('Part 5 - The Java applications', 23, 25), ('Part 6 - Scaling and watching', 26, 29),
-         ('Part 7 - Running the platform', 30, 38), ('Part 8 - Reference', 39, 45)]
+         ('Part 7 - Running the platform', 30, 38, (46,)), ('Part 8 - Reference', 39, 45)]
+# A part is (title, first guide, last guide[, more guide numbers]). A guide that is
+# in no part would silently be missing from the book, so that is checked below.
 OPS = {'read': 'reads only', 'local': 'this computer only', 'change': 'changes something', 'destroy': 'deletes (asks first)'}
 
 
@@ -112,11 +114,20 @@ def main_guide(b):
              ['Java applications', 'Written and checked for syntax; not compiled, tests not run.'],
              ['Browser tests, CI pipelines', 'Written; not run.']], [0.42, 0.58])
 
-    for title, first, last in PARTS:
+    in_a_part = set()
+    for part in PARTS:
+        in_a_part.update(range(part[1], part[2] + 1))
+        in_a_part.update(part[3] if len(part) > 3 else ())
+    missing = [d['file'] for d in C.DOCS if int(d['file'][:2]) not in in_a_part]
+    if missing:
+        raise SystemExit('build-guides: these guides are in no part of the book (see PARTS): ' + ', '.join(missing))
+    for part in PARTS:
+        title, first, last = part[:3]
+        more = part[3] if len(part) > 3 else ()
         k.add(t='part', text=title)
         for d in C.DOCS:
             n = int(d['file'][:2])
-            if not first <= n <= last:
+            if not (first <= n <= last or n in more):
                 continue
             concept = b.common['concepts'].get(d['concept'], {'g': '', 's': ''})
             k.h1(d['title'])
@@ -128,9 +139,17 @@ def main_guide(b):
             k.h2('How it works')
             k.p(d['how'])
             k.h2('Picture it')
-            k.bullets(['**In a grocery store:** ' + (d.get('grocery') or concept['g']), '**In a school:** ' + (d.get('school') or concept['s'])])
+            grocery, school = d.get('grocery') or concept['g'], d.get('school') or concept['s']
+            if isinstance(grocery, str) and isinstance(school, str):
+                k.bullets(['**In a grocery store:** ' + grocery, '**In a school:** ' + school])
+            else:
+                # A guide with its own, longer pictures: several paragraphs each.
+                for label, text in (('**In a grocery store:** ', grocery), ('**In a school:** ', school)):
+                    paras = [text] if isinstance(text, str) else list(text)
+                    k.p([label + paras[0]] + paras[1:])
             if d.get('extra_commands') != 'x_diagrams':
-                k.image(d['diagram'])
+                for key in (d['diagram'] if isinstance(d['diagram'], (list, tuple)) else [d['diagram']]):
+                    k.image(key)
             k.h2('Before you start')
             k.bullets(d['prereq'])
             k.h2('Steps')
@@ -194,7 +213,7 @@ def main_guide(b):
 AREAS = [('Cluster and nodes', ['02', '09', '44']), ('Pods, deployments and images', ['13', '23', '34']), ('Network and services', ['14']),
          ('Istio: installation, routing, policies', ['15', '16', '17']), ('Mutual TLS and certificates', ['18', '25', '30']),
          ('Keycloak, tokens and single sign-on', ['19', '20', '21', '22', '24']), ('Autoscaling with KEDA', ['26']),
-         ('Monitoring, dashboards and tracing', ['27', '28', '29']), ('Backup, restore and recovery', ['31', '43']),
+         ('Monitoring, dashboards and tracing', ['27', '28', '29']), ('Image versions and upgrades', ['46']), ('Backup, restore and recovery', ['31', '43']),
          ('Air gap, Kind and Azure AKS', ['35', '07', '08', '42']), ('The toolkit itself', ['01', '03', '04', '05', '06', '37', '38'])]
 
 
@@ -228,14 +247,15 @@ def troubleshooting_guide(b):
              ['16', 'Not supported here, or protected', 'Read the message'], ['17', 'Conflict', 'Read the object again before retrying'], ['18', 'Cancelled by you', '-'],
              ['19', 'Partly done; for tests: some could not run', 'Read which part is missing'], ['20', 'Finished with warnings', 'Read the WARN lines']], [0.10, 0.42, 0.48])
     k.h1('First aid: what you see, what to run')
-    k.p('The tables below collect the most common situations by area. Every script named here only reads.')
+    k.p('The tables below collect the most common situations by area. Almost every script named here only reads. The few that change something say so in bold in the last column: read their help (`--help`) first, and where the script offers `--dry-run`, use it.')
     for area, nos in AREAS:
         rows, seen = [], set()
         for no in nos:
             for a, s in by_no[no]['trouble']:
                 if s in b.by and (a, s) not in seen:
                     seen.add((a, s))
-                    rows.append([a, '`%s`' % s, b.by[s].purpose])
+                    changes = ' **This script changes something.**' if b.by[s].op in ('change', 'destroy') else ''
+                    rows.append([a, '`%s`' % s, b.by[s].purpose + changes])
         k.h2(area)
         k.table(['What you see', 'Run this', 'What that script does'], rows, [0.30, 0.28, 0.42])
     k.h1('HTTP status codes')

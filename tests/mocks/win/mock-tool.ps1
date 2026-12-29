@@ -2,7 +2,8 @@
 # mock-tool.ps1 - the Windows form of tests/mocks/bin/mock-tool.sh: a stand-in
 # for kubectl, helm, docker and az in the tests. kubectl.cmd, helm.cmd,
 # docker.cmd and az.cmd next to it start this script. The behaviour and the
-# settings (TK_MOCK_LOG, TK_MOCK_MODE, TK_MOCK_STDOUT) are the same as there.
+# settings (TK_MOCK_LOG, TK_MOCK_MODE, TK_MOCK_STDOUT, TK_MOCK_RULES) are the
+# same as there.
 # -----------------------------------------------------------------------------
 $tool = $env:TK_MOCK_TOOL
 $list = @($args | ForEach-Object { [string]$_ })
@@ -34,7 +35,21 @@ switch ($tool) {
 }
 $mode = if ($env:TK_MOCK_MODE) { $env:TK_MOCK_MODE } else { 'ok' }
 switch ($mode) {
-    'ok' { if ($env:TK_MOCK_STDOUT) { [Console]::Out.WriteLine($env:TK_MOCK_STDOUT) }; exit 0 }
+    'ok' {
+        if ($env:TK_MOCK_RULES -and (Test-Path -LiteralPath $env:TK_MOCK_RULES -PathType Leaf)) {
+            foreach ($rule in [IO.File]::ReadAllLines($env:TK_MOCK_RULES)) {
+                $at = $rule.IndexOf("`t")
+                if ($at -lt 1) { continue }
+                if ($all.Contains($rule.Substring(0, $at))) {
+                    $answer = $rule.Substring($at + 1)
+                    if ($answer -ne '') { [Console]::Out.WriteLine($answer.Replace('\t', "`t").Replace('\n', "`n")) }
+                    exit 0
+                }
+            }
+        }
+        if ($env:TK_MOCK_STDOUT) { [Console]::Out.WriteLine($env:TK_MOCK_STDOUT) }
+        exit 0
+    }
     'refused' { [Console]::Error.WriteLine('The connection to the server mock.invalid:6443 was refused - did you specify the right host or port?'); exit 1 }
     'forbidden' { [Console]::Error.WriteLine('Error from server (Forbidden): pods is forbidden: User "tester" cannot list resource "pods" in API group "" in the namespace "demo"'); exit 1 }
     'notfound' { [Console]::Error.WriteLine('Error from server (NotFound): pods "missing" not found'); exit 1 }

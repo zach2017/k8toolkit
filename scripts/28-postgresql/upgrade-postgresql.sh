@@ -91,7 +91,7 @@ SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
   Possible downtime: The database pod restarts: Keycloak loses its database
-  for up to a minute and recovers by itself..
+  for up to a minute and recovers by itself.
   Administrator permissions: not required.
   Take a backup first: backup-postgresql.
   The data lives on a PersistentVolume. Removing the Helm release keeps the

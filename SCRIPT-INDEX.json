@@ -1,7 +1,7 @@
 {
   "toolkit": "k8s-platform-toolkit",
   "version": "1.0.0",
-  "scriptCount": 1028,
+  "scriptCount": 1042,
   "categories": [
     {
       "id": "00-prerequisites",
@@ -216,7 +216,7 @@
     {
       "id": "42-testing",
       "title": "Testing and Script Catalog",
-      "count": 18
+      "count": 19
     },
     {
       "id": "43-troubleshooting",
@@ -247,6 +247,11 @@
       "id": "48-optional-components",
       "title": "Optional components",
       "count": 71
+    },
+    {
+      "id": "49-image-upgrades",
+      "title": "Image List and Upgrades",
+      "count": 13
     }
   ],
   "scripts": [
@@ -85510,6 +85515,7 @@
         ]
       },
       "relatedScripts": [
+        "upgrade-image",
         "deploy-java-api-server",
         "rollback-java-application",
         "get-java-application-status",
@@ -86970,10 +86976,10 @@
         {
           "name": "tag",
           "kind": "value",
-          "required": true,
+          "required": false,
           "default": "",
           "validator": "name",
-          "description": "Container image tag (never 'latest' for real deployments)"
+          "description": "Image tag to deploy (default: the version of java-home in the image list, config/images.yaml)"
         },
         {
           "name": "image",
@@ -87069,12 +87075,14 @@
         "unix": [
           "./deploy-java-home.sh --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "./deploy-java-home.sh --namespace demo --tag 1.0.0 --profile kind",
-          "./deploy-java-home.sh --namespace demo --image registry.example.com/java-home --tag 1.0.0 --replicas 2 --profile aks"
+          "./deploy-java-home.sh --namespace demo --image registry.example.com/java-home --tag 1.0.0 --replicas 2 --profile aks",
+          "./deploy-java-home.sh --namespace demo --profile kind"
         ],
         "windows": [
           "deploy-java-home.bat --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "deploy-java-home.bat --namespace demo --tag 1.0.0 --profile kind",
-          "deploy-java-home.bat --namespace demo --image registry.example.com/java-home --tag 1.0.0 --replicas 2 --profile aks"
+          "deploy-java-home.bat --namespace demo --image registry.example.com/java-home --tag 1.0.0 --replicas 2 --profile aks",
+          "deploy-java-home.bat --namespace demo --profile kind"
         ]
       },
       "relatedScripts": [
@@ -87083,6 +87091,7 @@
         "push-java-docker-image",
         "get-java-application-status",
         "get-java-application-logs",
+        "upgrade-image",
         "upgrade-java-application",
         "delete-java-application"
       ],
@@ -87136,10 +87145,10 @@
         {
           "name": "tag",
           "kind": "value",
-          "required": true,
+          "required": false,
           "default": "",
           "validator": "name",
-          "description": "Container image tag (never 'latest' for real deployments)"
+          "description": "Image tag to deploy (default: the version of java-web-client in the image list, config/images.yaml)"
         },
         {
           "name": "image",
@@ -87235,12 +87244,14 @@
         "unix": [
           "./deploy-java-web-client.sh --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "./deploy-java-web-client.sh --namespace demo --tag 1.0.0 --profile kind",
-          "./deploy-java-web-client.sh --namespace demo --image registry.example.com/java-web-client --tag 1.0.0 --replicas 2 --profile aks"
+          "./deploy-java-web-client.sh --namespace demo --image registry.example.com/java-web-client --tag 1.0.0 --replicas 2 --profile aks",
+          "./deploy-java-web-client.sh --namespace demo --profile kind"
         ],
         "windows": [
           "deploy-java-web-client.bat --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "deploy-java-web-client.bat --namespace demo --tag 1.0.0 --profile kind",
-          "deploy-java-web-client.bat --namespace demo --image registry.example.com/java-web-client --tag 1.0.0 --replicas 2 --profile aks"
+          "deploy-java-web-client.bat --namespace demo --image registry.example.com/java-web-client --tag 1.0.0 --replicas 2 --profile aks",
+          "deploy-java-web-client.bat --namespace demo --profile kind"
         ]
       },
       "relatedScripts": [
@@ -87249,6 +87260,7 @@
         "push-java-docker-image",
         "get-java-application-status",
         "get-java-application-logs",
+        "upgrade-image",
         "upgrade-java-application",
         "delete-java-application"
       ],
@@ -87302,10 +87314,10 @@
         {
           "name": "tag",
           "kind": "value",
-          "required": true,
+          "required": false,
           "default": "",
           "validator": "name",
-          "description": "Container image tag (never 'latest' for real deployments)"
+          "description": "Image tag to deploy (default: the version of java-api-server in the image list, config/images.yaml)"
         },
         {
           "name": "image",
@@ -87401,12 +87413,14 @@
         "unix": [
           "./deploy-java-api-server.sh --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "./deploy-java-api-server.sh --namespace demo --tag 1.0.0 --profile kind",
-          "./deploy-java-api-server.sh --namespace demo --image registry.example.com/java-api-server --tag 1.0.0 --replicas 2 --profile aks"
+          "./deploy-java-api-server.sh --namespace demo --image registry.example.com/java-api-server --tag 1.0.0 --replicas 2 --profile aks",
+          "./deploy-java-api-server.sh --namespace demo --profile kind"
         ],
         "windows": [
           "deploy-java-api-server.bat --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "deploy-java-api-server.bat --namespace demo --tag 1.0.0 --profile kind",
-          "deploy-java-api-server.bat --namespace demo --image registry.example.com/java-api-server --tag 1.0.0 --replicas 2 --profile aks"
+          "deploy-java-api-server.bat --namespace demo --image registry.example.com/java-api-server --tag 1.0.0 --replicas 2 --profile aks",
+          "deploy-java-api-server.bat --namespace demo --profile kind"
         ]
       },
       "relatedScripts": [
@@ -87415,6 +87429,7 @@
         "push-java-docker-image",
         "get-java-application-status",
         "get-java-application-logs",
+        "upgrade-image",
         "upgrade-java-application",
         "delete-java-application"
       ],
@@ -87468,10 +87483,10 @@
         {
           "name": "tag",
           "kind": "value",
-          "required": true,
+          "required": false,
           "default": "",
           "validator": "name",
-          "description": "Container image tag (never 'latest' for real deployments)"
+          "description": "Image tag to deploy (default: the version of java-service-client in the image list, config/images.yaml)"
         },
         {
           "name": "image",
@@ -87567,12 +87582,14 @@
         "unix": [
           "./deploy-java-service-client.sh --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "./deploy-java-service-client.sh --namespace demo --tag 1.0.0 --profile kind",
-          "./deploy-java-service-client.sh --namespace demo --image registry.example.com/java-service-client --tag 1.0.0 --replicas 2 --profile aks"
+          "./deploy-java-service-client.sh --namespace demo --image registry.example.com/java-service-client --tag 1.0.0 --replicas 2 --profile aks",
+          "./deploy-java-service-client.sh --namespace demo --profile kind"
         ],
         "windows": [
           "deploy-java-service-client.bat --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "deploy-java-service-client.bat --namespace demo --tag 1.0.0 --profile kind",
-          "deploy-java-service-client.bat --namespace demo --image registry.example.com/java-service-client --tag 1.0.0 --replicas 2 --profile aks"
+          "deploy-java-service-client.bat --namespace demo --image registry.example.com/java-service-client --tag 1.0.0 --replicas 2 --profile aks",
+          "deploy-java-service-client.bat --namespace demo --profile kind"
         ]
       },
       "relatedScripts": [
@@ -87581,6 +87598,7 @@
         "push-java-docker-image",
         "get-java-application-status",
         "get-java-application-logs",
+        "upgrade-image",
         "upgrade-java-application",
         "delete-java-application"
       ],
@@ -87634,10 +87652,10 @@
         {
           "name": "tag",
           "kind": "value",
-          "required": true,
+          "required": false,
           "default": "",
           "validator": "name",
-          "description": "Container image tag (never 'latest' for real deployments)"
+          "description": "Image tag to deploy (default: the version of java-admin in the image list, config/images.yaml)"
         },
         {
           "name": "image",
@@ -87733,12 +87751,14 @@
         "unix": [
           "./deploy-java-admin.sh --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "./deploy-java-admin.sh --namespace demo --tag 1.0.0 --profile kind",
-          "./deploy-java-admin.sh --namespace demo --image registry.example.com/java-admin --tag 1.0.0 --replicas 2 --profile aks"
+          "./deploy-java-admin.sh --namespace demo --image registry.example.com/java-admin --tag 1.0.0 --replicas 2 --profile aks",
+          "./deploy-java-admin.sh --namespace demo --profile kind"
         ],
         "windows": [
           "deploy-java-admin.bat --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "deploy-java-admin.bat --namespace demo --tag 1.0.0 --profile kind",
-          "deploy-java-admin.bat --namespace demo --image registry.example.com/java-admin --tag 1.0.0 --replicas 2 --profile aks"
+          "deploy-java-admin.bat --namespace demo --image registry.example.com/java-admin --tag 1.0.0 --replicas 2 --profile aks",
+          "deploy-java-admin.bat --namespace demo --profile kind"
         ]
       },
       "relatedScripts": [
@@ -87747,6 +87767,7 @@
         "push-java-docker-image",
         "get-java-application-status",
         "get-java-application-logs",
+        "upgrade-image",
         "upgrade-java-application",
         "delete-java-application"
       ],
@@ -87800,10 +87821,10 @@
         {
           "name": "tag",
           "kind": "value",
-          "required": true,
+          "required": false,
           "default": "",
           "validator": "name",
-          "description": "Container image tag (never 'latest' for real deployments)"
+          "description": "Image tag to deploy (default: the version of java-mtls-server in the image list, config/images.yaml)"
         },
         {
           "name": "image",
@@ -87899,12 +87920,14 @@
         "unix": [
           "./deploy-java-mtls-server.sh --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "./deploy-java-mtls-server.sh --namespace demo --tag 1.0.0 --profile kind",
-          "./deploy-java-mtls-server.sh --namespace demo --image registry.example.com/java-mtls-server --tag 1.0.0 --replicas 2 --profile aks"
+          "./deploy-java-mtls-server.sh --namespace demo --image registry.example.com/java-mtls-server --tag 1.0.0 --replicas 2 --profile aks",
+          "./deploy-java-mtls-server.sh --namespace demo --profile kind"
         ],
         "windows": [
           "deploy-java-mtls-server.bat --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "deploy-java-mtls-server.bat --namespace demo --tag 1.0.0 --profile kind",
-          "deploy-java-mtls-server.bat --namespace demo --image registry.example.com/java-mtls-server --tag 1.0.0 --replicas 2 --profile aks"
+          "deploy-java-mtls-server.bat --namespace demo --image registry.example.com/java-mtls-server --tag 1.0.0 --replicas 2 --profile aks",
+          "deploy-java-mtls-server.bat --namespace demo --profile kind"
         ]
       },
       "relatedScripts": [
@@ -87913,6 +87936,7 @@
         "push-java-docker-image",
         "get-java-application-status",
         "get-java-application-logs",
+        "upgrade-image",
         "upgrade-java-application",
         "delete-java-application"
       ],
@@ -87966,10 +87990,10 @@
         {
           "name": "tag",
           "kind": "value",
-          "required": true,
+          "required": false,
           "default": "",
           "validator": "name",
-          "description": "Container image tag (never 'latest' for real deployments)"
+          "description": "Image tag to deploy (default: the version of java-mtls-client in the image list, config/images.yaml)"
         },
         {
           "name": "image",
@@ -88065,12 +88089,14 @@
         "unix": [
           "./deploy-java-mtls-client.sh --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "./deploy-java-mtls-client.sh --namespace demo --tag 1.0.0 --profile kind",
-          "./deploy-java-mtls-client.sh --namespace demo --image registry.example.com/java-mtls-client --tag 1.0.0 --replicas 2 --profile aks"
+          "./deploy-java-mtls-client.sh --namespace demo --image registry.example.com/java-mtls-client --tag 1.0.0 --replicas 2 --profile aks",
+          "./deploy-java-mtls-client.sh --namespace demo --profile kind"
         ],
         "windows": [
           "deploy-java-mtls-client.bat --namespace demo --tag 1.0.0 --profile kind --dry-run",
           "deploy-java-mtls-client.bat --namespace demo --tag 1.0.0 --profile kind",
-          "deploy-java-mtls-client.bat --namespace demo --image registry.example.com/java-mtls-client --tag 1.0.0 --replicas 2 --profile aks"
+          "deploy-java-mtls-client.bat --namespace demo --image registry.example.com/java-mtls-client --tag 1.0.0 --replicas 2 --profile aks",
+          "deploy-java-mtls-client.bat --namespace demo --profile kind"
         ]
       },
       "relatedScripts": [
@@ -88079,6 +88105,7 @@
         "push-java-docker-image",
         "get-java-application-status",
         "get-java-application-logs",
+        "upgrade-image",
         "upgrade-java-application",
         "delete-java-application"
       ],
@@ -113220,6 +113247,190 @@
       "testStatus": "STATICALLY VALIDATED"
     },
     {
+      "name": "run-image-upgrade-tests",
+      "category": "42-testing",
+      "categoryTitle": "Testing and Script Catalog",
+      "purpose": "Test the image upgrade from end to end on a TEST cluster - upgrade a service with two lanes, go back in the middle, upgrade completely and return to the first version.",
+      "operation": "change",
+      "riskLevel": "medium",
+      "possibleDowntime": "None expected: that is what the suite proves. Still, never run it against production.",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "kubectl",
+        "helm"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Everything upgrade-image and rollback-image-upgrade need."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": false,
+          "default": "java-api-server",
+          "validator": "k8sname",
+          "description": "Service to upgrade and roll back: an entry of the image list, installed with the chart helm/java-application"
+        },
+        {
+          "name": "tag",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "name",
+          "description": "A second image version that the cluster can pull (for example the same build under another tag)"
+        },
+        {
+          "name": "pause",
+          "kind": "value",
+          "required": false,
+          "default": "5",
+          "validator": "int",
+          "description": "Seconds to watch the new version after every step"
+        },
+        {
+          "name": "from-pod",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:TEST_POD_NAME",
+          "validator": "k8sname",
+          "description": "Test pod that sends the test requests (inside a mesh: tk-mesh-test)"
+        },
+        {
+          "name": "skip-http-tests",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Send no test requests from a test pod; only look at the pods"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to start from (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEMO_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the component (default: profile value DEMO_NAMESPACE)"
+        },
+        {
+          "name": "fail-on-warning",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Return exit code 20 when warnings are found"
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Preview the change without applying it"
+        },
+        {
+          "name": "yes",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Confirm an authorized change without prompting"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        },
+        {
+          "name": "output",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:OUTPUT_FORMAT",
+          "validator": "enum:text",
+          "description": "Output format: text (default: profile value, else text)"
+        },
+        {
+          "name": "output-file",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "path",
+          "description": "Save the result to this file"
+        }
+      ],
+      "outputFormats": [
+        "text"
+      ],
+      "examples": {
+        "unix": [
+          "./run-image-upgrade-tests.sh --namespace demo --tag 1.0.1 --dry-run",
+          "./run-image-upgrade-tests.sh --namespace demo --tag 1.0.1 --yes",
+          "./run-image-upgrade-tests.sh --namespace demo --name java-web-client --tag 1.0.1 --from-pod tk-mesh-test --yes"
+        ],
+        "windows": [
+          "run-image-upgrade-tests.bat --namespace demo --tag 1.0.1 --dry-run",
+          "run-image-upgrade-tests.bat --namespace demo --tag 1.0.1 --yes",
+          "run-image-upgrade-tests.bat --namespace demo --name java-web-client --tag 1.0.1 --from-pod tk-mesh-test --yes"
+        ]
+      },
+      "relatedScripts": [
+        "upgrade-image",
+        "rollback-image-upgrade",
+        "get-image-upgrade-status",
+        "check-image-upgrade-prerequisites",
+        "run-integration-tests",
+        "run-all-tests"
+      ],
+      "documentation": "docs/37-Testing-Guide.md",
+      "links": [
+        "https://www.shellcheck.net/wiki/Home",
+        "https://bats-core.readthedocs.io/en/stable/",
+        "https://pester.dev/docs/quick-start",
+        "https://helm.sh/docs/helm/helm_lint/",
+        "https://playwright.dev/docs/intro"
+      ],
+      "files": {
+        "bash": "scripts/42-testing/run-image-upgrade-tests.sh",
+        "batch": "scripts/42-testing/run-image-upgrade-tests.bat",
+        "powershell": "scripts/42-testing/run-image-upgrade-tests.ps1"
+      },
+      "registry": "registry/42-testing.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "STATICALLY VALIDATED"
+    },
+    {
       "name": "run-all-tests",
       "category": "42-testing",
       "categoryTitle": "Testing and Script Catalog",
@@ -132506,6 +132717,1896 @@
         "powershell": "scripts/48-optional-components/get-openldap-errors.ps1"
       },
       "registry": "registry/48-optional-components.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "list-images",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Show the global image list - every service with its current and previous version, and every image and chart version the platform is pinned to.",
+      "operation": "local",
+      "riskLevel": "low",
+      "possibleDowntime": "none",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [],
+      "optionalDependencies": [],
+      "permissions": [
+        "None in the cluster. Reads config/images.yaml and config/versions.yaml."
+      ],
+      "arguments": [
+        {
+          "name": "kind",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "enum:application,platform,helper,base,chart",
+          "description": "Show one kind only"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "output",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:OUTPUT_FORMAT",
+          "validator": "enum:table,text,json,yaml,csv,markdown,html",
+          "description": "Output format: table, text, json, yaml, csv, markdown, html (default: profile value, else table)"
+        },
+        {
+          "name": "output-file",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "path",
+          "description": "Save the result to this file"
+        }
+      ],
+      "outputFormats": [
+        "table",
+        "text",
+        "json",
+        "yaml",
+        "csv",
+        "markdown",
+        "html"
+      ],
+      "examples": {
+        "unix": [
+          "./list-images.sh ",
+          "./list-images.sh --kind application",
+          "./list-images.sh --output markdown --output-file ./output/images.md",
+          "./list-images.sh --output json"
+        ],
+        "windows": [
+          "list-images.bat ",
+          "list-images.bat --kind application",
+          "list-images.bat --output markdown --output-file .\\output/images.md",
+          "list-images.bat --output json"
+        ]
+      },
+      "relatedScripts": [
+        "compare-images",
+        "get-running-images",
+        "upgrade-image",
+        "set-image-version",
+        "list-required-images"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/list-images.sh",
+        "batch": "scripts/49-image-upgrades/list-images.bat",
+        "powershell": "scripts/49-image-upgrades/list-images.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "get-running-images",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "List every container image that pods run right now, per workload - in all namespaces, or in one.",
+      "operation": "read-only",
+      "riskLevel": "low",
+      "possibleDowntime": "none",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Read pods in all namespaces (or in the one given with --namespace)."
+      ],
+      "arguments": [
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Only this namespace (default: all namespaces)"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        },
+        {
+          "name": "output",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:OUTPUT_FORMAT",
+          "validator": "enum:table,text,json,yaml,csv,markdown,html",
+          "description": "Output format: table, text, json, yaml, csv, markdown, html (default: profile value, else table)"
+        },
+        {
+          "name": "output-file",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "path",
+          "description": "Save the result to this file"
+        }
+      ],
+      "outputFormats": [
+        "table",
+        "text",
+        "json",
+        "yaml",
+        "csv",
+        "markdown",
+        "html"
+      ],
+      "examples": {
+        "unix": [
+          "./get-running-images.sh ",
+          "./get-running-images.sh --namespace demo",
+          "./get-running-images.sh --output csv --output-file ./output/running-images.csv"
+        ],
+        "windows": [
+          "get-running-images.bat ",
+          "get-running-images.bat --namespace demo",
+          "get-running-images.bat --output csv --output-file .\\output/running-images.csv"
+        ]
+      },
+      "relatedScripts": [
+        "list-images",
+        "compare-images",
+        "get-pod-images",
+        "get-image-pull-errors"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/get-running-images.sh",
+        "batch": "scripts/49-image-upgrades/get-running-images.bat",
+        "powershell": "scripts/49-image-upgrades/get-running-images.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "compare-images",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Compare the image list with the cluster - does every service run the version the list says?",
+      "operation": "read-only",
+      "riskLevel": "low",
+      "possibleDowntime": "none",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Read deployments and pods in all namespaces (or in the one given with --namespace)."
+      ],
+      "arguments": [
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Only this namespace (default: all namespaces)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        },
+        {
+          "name": "output",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:OUTPUT_FORMAT",
+          "validator": "enum:table,text,json,yaml,csv,markdown,html",
+          "description": "Output format: table, text, json, yaml, csv, markdown, html (default: profile value, else table)"
+        },
+        {
+          "name": "output-file",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "path",
+          "description": "Save the result to this file"
+        }
+      ],
+      "outputFormats": [
+        "table",
+        "text",
+        "json",
+        "yaml",
+        "csv",
+        "markdown",
+        "html"
+      ],
+      "examples": {
+        "unix": [
+          "./compare-images.sh ",
+          "./compare-images.sh --namespace demo",
+          "./compare-images.sh --output markdown"
+        ],
+        "windows": [
+          "compare-images.bat ",
+          "compare-images.bat --namespace demo",
+          "compare-images.bat --output markdown"
+        ]
+      },
+      "relatedScripts": [
+        "list-images",
+        "get-running-images",
+        "upgrade-image",
+        "set-image-version",
+        "get-image-upgrade-status"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/compare-images.sh",
+        "batch": "scripts/49-image-upgrades/compare-images.bat",
+        "powershell": "scripts/49-image-upgrades/compare-images.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "set-image-version",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Write a version into the image list without rolling anything out (for example after a deployment made in another way).",
+      "operation": "local",
+      "riskLevel": "low",
+      "possibleDowntime": "none",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [],
+      "optionalDependencies": [],
+      "permissions": [
+        "None in the cluster. Changes one entry in config/images.yaml (or the file given with --image-list)."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "tag",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "name",
+          "description": "Version (image tag) that is the current one from now on"
+        },
+        {
+          "name": "previous-version",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "name",
+          "description": "Record this version as the previous one (default: the version the list had until now)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Preview the change without applying it"
+        }
+      ],
+      "outputFormats": [],
+      "examples": {
+        "unix": [
+          "./set-image-version.sh --name java-api-server --tag 1.0.1 --dry-run",
+          "./set-image-version.sh --name java-api-server --tag 1.0.1",
+          "./set-image-version.sh --name java-api-server --tag 1.0.1 --previous-version 1.0.0"
+        ],
+        "windows": [
+          "set-image-version.bat --name java-api-server --tag 1.0.1 --dry-run",
+          "set-image-version.bat --name java-api-server --tag 1.0.1",
+          "set-image-version.bat --name java-api-server --tag 1.0.1 --previous-version 1.0.0"
+        ]
+      },
+      "relatedScripts": [
+        "list-images",
+        "compare-images",
+        "upgrade-image"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/set-image-version.sh",
+        "batch": "scripts/49-image-upgrades/set-image-version.bat",
+        "powershell": "scripts/49-image-upgrades/set-image-version.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "check-image-upgrade-prerequisites",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Check that a service can be upgraded with two lanes - list entry, running Helm release, Istio, routes, test pod and room for high availability.",
+      "operation": "read-only",
+      "riskLevel": "low",
+      "possibleDowntime": "none",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "helm",
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Read deployments, pods, services, horizontal pod autoscalers and custom resource definitions; read VirtualServices in all namespaces; read Helm releases (Secrets) in the namespace."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "from-pod",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:TEST_POD_NAME",
+          "validator": "k8sname",
+          "description": "Test pod that sends the test requests (deploy-curl-test-pod; inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)"
+        },
+        {
+          "name": "skip-http-tests",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Send no test requests from a test pod; only look at the pods (use it when no test pod can reach the service)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "fail-on-warning",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Return exit code 20 when warnings are found"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        },
+        {
+          "name": "output",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:OUTPUT_FORMAT",
+          "validator": "enum:text,json,yaml,csv,markdown,html",
+          "description": "Output format: text, json, yaml, csv, markdown, html (default: profile value, else text)"
+        },
+        {
+          "name": "output-file",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "path",
+          "description": "Save the result to this file"
+        }
+      ],
+      "outputFormats": [
+        "text",
+        "json",
+        "yaml",
+        "csv",
+        "markdown",
+        "html"
+      ],
+      "examples": {
+        "unix": [
+          "./check-image-upgrade-prerequisites.sh --name java-api-server",
+          "./check-image-upgrade-prerequisites.sh --name java-api-server --from-pod tk-mesh-test",
+          "./check-image-upgrade-prerequisites.sh --name java-web-client --namespace demo --output json"
+        ],
+        "windows": [
+          "check-image-upgrade-prerequisites.bat --name java-api-server",
+          "check-image-upgrade-prerequisites.bat --name java-api-server --from-pod tk-mesh-test",
+          "check-image-upgrade-prerequisites.bat --name java-web-client --namespace demo --output json"
+        ]
+      },
+      "relatedScripts": [
+        "upgrade-image",
+        "start-image-upgrade",
+        "deploy-mesh-test-pod",
+        "get-virtual-services",
+        "check-sidecar-injection",
+        "pause-scaled-object",
+        "resume-scaled-object"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/check-image-upgrade-prerequisites.sh",
+        "batch": "scripts/49-image-upgrades/check-image-upgrade-prerequisites.bat",
+        "powershell": "scripts/49-image-upgrades/check-image-upgrade-prerequisites.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "start-image-upgrade",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Start the new version of a service next to the running one (step 1 of an upgrade) - it gets no requests yet.",
+      "operation": "change",
+      "riskLevel": "medium",
+      "possibleDowntime": "None. The current version is not touched.",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "helm",
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Install a Helm release in the namespace (create deployments, services and what else the chart holds); read the current release."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "tag",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "name",
+          "description": "New version (image tag) to try"
+        },
+        {
+          "name": "replicas",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "posint",
+          "description": "Pods for the new version (default: as many as the current version wants, at least 2)"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "no-wait",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Return right away instead of waiting for readiness"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Preview the change without applying it"
+        },
+        {
+          "name": "timeout",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_TIMEOUT",
+          "validator": "duration",
+          "description": "Time limit, for example 120 or 5m"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        }
+      ],
+      "outputFormats": [],
+      "examples": {
+        "unix": [
+          "./start-image-upgrade.sh --name java-api-server --tag 1.0.1 --dry-run",
+          "./start-image-upgrade.sh --name java-api-server --tag 1.0.1",
+          "./start-image-upgrade.sh --name java-api-server --tag 1.0.1 --replicas 3 --timeout 10m"
+        ],
+        "windows": [
+          "start-image-upgrade.bat --name java-api-server --tag 1.0.1 --dry-run",
+          "start-image-upgrade.bat --name java-api-server --tag 1.0.1",
+          "start-image-upgrade.bat --name java-api-server --tag 1.0.1 --replicas 3 --timeout 10m"
+        ]
+      },
+      "relatedScripts": [
+        "test-image-candidate",
+        "shift-image-traffic",
+        "promote-image-upgrade",
+        "rollback-image-upgrade",
+        "upgrade-image",
+        "get-image-upgrade-status"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/start-image-upgrade.sh",
+        "batch": "scripts/49-image-upgrades/start-image-upgrade.bat",
+        "powershell": "scripts/49-image-upgrades/start-image-upgrade.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "test-image-candidate",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Test the new version of a service before it gets any requests (step 2 of an upgrade) - pods, restarts, health endpoint and a smoke request.",
+      "operation": "read-only",
+      "riskLevel": "low",
+      "possibleDowntime": "none",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Read deployments and pods; run a command in the test pod (pods/exec)."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "from-pod",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:TEST_POD_NAME",
+          "validator": "k8sname",
+          "description": "Test pod that sends the test requests (deploy-curl-test-pod; inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)"
+        },
+        {
+          "name": "max-time",
+          "kind": "value",
+          "required": false,
+          "default": "10",
+          "validator": "posint",
+          "description": "Seconds to wait for an answer to a test request"
+        },
+        {
+          "name": "skip-http-tests",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Send no test requests from a test pod; only look at the pods (use it when no test pod can reach the service)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "fail-on-warning",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Return exit code 20 when warnings are found"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        },
+        {
+          "name": "output",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:OUTPUT_FORMAT",
+          "validator": "enum:text,json,yaml,csv,markdown,html",
+          "description": "Output format: text, json, yaml, csv, markdown, html (default: profile value, else text)"
+        },
+        {
+          "name": "output-file",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "path",
+          "description": "Save the result to this file"
+        }
+      ],
+      "outputFormats": [
+        "text",
+        "json",
+        "yaml",
+        "csv",
+        "markdown",
+        "html"
+      ],
+      "examples": {
+        "unix": [
+          "./test-image-candidate.sh --name java-api-server",
+          "./test-image-candidate.sh --name java-api-server --from-pod tk-mesh-test",
+          "./test-image-candidate.sh --name java-api-server --skip-http-tests --output json"
+        ],
+        "windows": [
+          "test-image-candidate.bat --name java-api-server",
+          "test-image-candidate.bat --name java-api-server --from-pod tk-mesh-test",
+          "test-image-candidate.bat --name java-api-server --skip-http-tests --output json"
+        ]
+      },
+      "relatedScripts": [
+        "start-image-upgrade",
+        "shift-image-traffic",
+        "rollback-image-upgrade",
+        "deploy-mesh-test-pod",
+        "check-java-health"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/test-image-candidate.sh",
+        "batch": "scripts/49-image-upgrades/test-image-candidate.bat",
+        "powershell": "scripts/49-image-upgrades/test-image-candidate.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "set-image-traffic",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Send a share of the requests for a service to its new version and the rest to the current one - on every Istio route to the service.",
+      "operation": "change",
+      "riskLevel": "medium",
+      "possibleDowntime": "None. Both versions are running; only the share changes.",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Read deployments and services in the namespace and VirtualServices in all namespaces; patch the VirtualServices that route to the service; create and delete the VirtualService NAME-lanes in the namespace of the service."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "percent",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "int",
+          "description": "Share of the requests for the new version, 0 to 100 (0 puts every route back as it was)"
+        },
+        {
+          "name": "force",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Send the requests to the main lane even when it has no Ready pod (they fail until it has one)"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Preview the change without applying it"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        }
+      ],
+      "outputFormats": [],
+      "examples": {
+        "unix": [
+          "./set-image-traffic.sh --name java-api-server --percent 10 --dry-run",
+          "./set-image-traffic.sh --name java-api-server --percent 10",
+          "./set-image-traffic.sh --name java-api-server --percent 100",
+          "./set-image-traffic.sh --name java-api-server --percent 0"
+        ],
+        "windows": [
+          "set-image-traffic.bat --name java-api-server --percent 10 --dry-run",
+          "set-image-traffic.bat --name java-api-server --percent 10",
+          "set-image-traffic.bat --name java-api-server --percent 100",
+          "set-image-traffic.bat --name java-api-server --percent 0"
+        ]
+      },
+      "relatedScripts": [
+        "shift-image-traffic",
+        "get-image-upgrade-status",
+        "promote-image-upgrade",
+        "rollback-image-upgrade",
+        "get-virtual-services",
+        "create-traffic-split"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/set-image-traffic.sh",
+        "batch": "scripts/49-image-upgrades/set-image-traffic.bat",
+        "powershell": "scripts/49-image-upgrades/set-image-traffic.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "shift-image-traffic",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Move the requests to the new version step by step (step 3 of an upgrade), watch its health after every step, and go back by itself when it is unhealthy.",
+      "operation": "change",
+      "riskLevel": "medium",
+      "possibleDowntime": "None. When the new version turns out unhealthy, the requests that reached it in that step may have failed; everything else stays on the current version.",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Like set-image-traffic, and read deployments and pods. For the share of failed requests: read access to Prometheus (PROMETHEUS_URL, or the service proxy in the monitoring namespace)."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "steps",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "str",
+          "description": "Shares to walk through, for example 10,50,100 (default: the steps of the entry in the image list)"
+        },
+        {
+          "name": "pause",
+          "kind": "value",
+          "required": false,
+          "default": "30",
+          "validator": "int",
+          "description": "Seconds to watch the new version after every step before the next one"
+        },
+        {
+          "name": "max-error-rate",
+          "kind": "value",
+          "required": false,
+          "default": "5",
+          "validator": "str",
+          "description": "Highest share of failed requests (HTTP 5xx, in percent, measured by Prometheus) that still counts as healthy; off skips this check"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Preview the change without applying it"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        }
+      ],
+      "outputFormats": [],
+      "examples": {
+        "unix": [
+          "./shift-image-traffic.sh --name java-api-server --dry-run",
+          "./shift-image-traffic.sh --name java-api-server",
+          "./shift-image-traffic.sh --name java-api-server --steps 5,25,50,100 --pause 60",
+          "./shift-image-traffic.sh --name java-web-client --steps 100 --max-error-rate off"
+        ],
+        "windows": [
+          "shift-image-traffic.bat --name java-api-server --dry-run",
+          "shift-image-traffic.bat --name java-api-server",
+          "shift-image-traffic.bat --name java-api-server --steps 5,25,50,100 --pause 60",
+          "shift-image-traffic.bat --name java-web-client --steps 100 --max-error-rate off"
+        ]
+      },
+      "relatedScripts": [
+        "test-image-candidate",
+        "set-image-traffic",
+        "promote-image-upgrade",
+        "rollback-image-upgrade",
+        "get-image-upgrade-status",
+        "upgrade-image"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/shift-image-traffic.sh",
+        "batch": "scripts/49-image-upgrades/shift-image-traffic.bat",
+        "powershell": "scripts/49-image-upgrades/shift-image-traffic.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "get-image-upgrade-status",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Show where an upgrade stands - the version of each lane, ready pods, the share of requests on every route and the health of the new version.",
+      "operation": "read-only",
+      "riskLevel": "low",
+      "possibleDowntime": "none",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "helm",
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Read deployments and pods; read VirtualServices in all namespaces; read Helm releases (Secrets) in the namespace; read access to Prometheus for the share of failed requests."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "max-error-rate",
+          "kind": "value",
+          "required": false,
+          "default": "5",
+          "validator": "str",
+          "description": "Highest share of failed requests (HTTP 5xx, in percent, measured by Prometheus) that still counts as healthy; off skips this check"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "fail-on-warning",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Return exit code 20 when warnings are found"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        },
+        {
+          "name": "output",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:OUTPUT_FORMAT",
+          "validator": "enum:text,json,yaml,csv,markdown,html",
+          "description": "Output format: text, json, yaml, csv, markdown, html (default: profile value, else text)"
+        },
+        {
+          "name": "output-file",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "path",
+          "description": "Save the result to this file"
+        }
+      ],
+      "outputFormats": [
+        "text",
+        "json",
+        "yaml",
+        "csv",
+        "markdown",
+        "html"
+      ],
+      "examples": {
+        "unix": [
+          "./get-image-upgrade-status.sh --name java-api-server",
+          "./get-image-upgrade-status.sh --name java-api-server --output json",
+          "./get-image-upgrade-status.sh --name java-web-client --namespace demo"
+        ],
+        "windows": [
+          "get-image-upgrade-status.bat --name java-api-server",
+          "get-image-upgrade-status.bat --name java-api-server --output json",
+          "get-image-upgrade-status.bat --name java-web-client --namespace demo"
+        ]
+      },
+      "relatedScripts": [
+        "upgrade-image",
+        "shift-image-traffic",
+        "promote-image-upgrade",
+        "rollback-image-upgrade",
+        "compare-images",
+        "get-virtual-services"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/get-image-upgrade-status.sh",
+        "batch": "scripts/49-image-upgrades/get-image-upgrade-status.bat",
+        "powershell": "scripts/49-image-upgrades/get-image-upgrade-status.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "promote-image-upgrade",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Make the new version the current one (step 4 of an upgrade) - all requests go to it, the main release is upgraded, the extra lane is removed and the image list is updated.",
+      "operation": "change",
+      "riskLevel": "medium",
+      "possibleDowntime": "None. The main release is upgraded while all requests go to the new-version lane; they come back only when it is Ready.",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "helm",
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Like set-image-traffic; upgrade the Helm release of the service; uninstall the Helm release NAME-candidate."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "max-error-rate",
+          "kind": "value",
+          "required": false,
+          "default": "5",
+          "validator": "str",
+          "description": "Highest share of failed requests (HTTP 5xx, in percent, measured by Prometheus) that still counts as healthy; off skips this check"
+        },
+        {
+          "name": "drain-seconds",
+          "kind": "value",
+          "required": false,
+          "default": "20",
+          "validator": "int",
+          "description": "Seconds to wait before the lane without requests is removed, so that requests on their way can finish"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Preview the change without applying it"
+        },
+        {
+          "name": "timeout",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_TIMEOUT",
+          "validator": "duration",
+          "description": "Time limit, for example 120 or 5m"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        }
+      ],
+      "outputFormats": [],
+      "examples": {
+        "unix": [
+          "./promote-image-upgrade.sh --name java-api-server --dry-run",
+          "./promote-image-upgrade.sh --name java-api-server",
+          "./promote-image-upgrade.sh --name java-api-server --drain-seconds 60 --timeout 10m"
+        ],
+        "windows": [
+          "promote-image-upgrade.bat --name java-api-server --dry-run",
+          "promote-image-upgrade.bat --name java-api-server",
+          "promote-image-upgrade.bat --name java-api-server --drain-seconds 60 --timeout 10m"
+        ]
+      },
+      "relatedScripts": [
+        "upgrade-image",
+        "shift-image-traffic",
+        "rollback-image-upgrade",
+        "get-image-upgrade-status",
+        "compare-images",
+        "list-images"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/promote-image-upgrade.sh",
+        "batch": "scripts/49-image-upgrades/promote-image-upgrade.bat",
+        "powershell": "scripts/49-image-upgrades/promote-image-upgrade.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "rollback-image-upgrade",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Go back to the version before - in seconds while an upgrade is in progress, and by rolling out the previous version again after it was finished.",
+      "operation": "change",
+      "riskLevel": "medium",
+      "possibleDowntime": "None. While an upgrade is in progress the old version is still running and takes all requests at once.",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "helm",
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Like set-image-traffic; uninstall the Helm release NAME-candidate. After a finished upgrade: everything upgrade-image needs."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "drain-seconds",
+          "kind": "value",
+          "required": false,
+          "default": "20",
+          "validator": "int",
+          "description": "Seconds to wait before the lane without requests is removed, so that requests on their way can finish"
+        },
+        {
+          "name": "pause",
+          "kind": "value",
+          "required": false,
+          "default": "30",
+          "validator": "int",
+          "description": "Seconds to watch the new version after every step before the next one"
+        },
+        {
+          "name": "from-pod",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:TEST_POD_NAME",
+          "validator": "k8sname",
+          "description": "Test pod that sends the test requests (deploy-curl-test-pod; inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)"
+        },
+        {
+          "name": "skip-http-tests",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Send no test requests from a test pod; only look at the pods (use it when no test pod can reach the service)"
+        },
+        {
+          "name": "force",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Send the requests to the main lane even when it has no Ready pod (they fail until it has one)"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Preview the change without applying it"
+        },
+        {
+          "name": "yes",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Confirm an authorized change without prompting"
+        },
+        {
+          "name": "timeout",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_TIMEOUT",
+          "validator": "duration",
+          "description": "Time limit, for example 120 or 5m"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        }
+      ],
+      "outputFormats": [],
+      "examples": {
+        "unix": [
+          "./rollback-image-upgrade.sh --name java-api-server --dry-run",
+          "./rollback-image-upgrade.sh --name java-api-server",
+          "./rollback-image-upgrade.sh --name java-api-server --yes",
+          "./rollback-image-upgrade.sh --name java-api-server --drain-seconds 0"
+        ],
+        "windows": [
+          "rollback-image-upgrade.bat --name java-api-server --dry-run",
+          "rollback-image-upgrade.bat --name java-api-server",
+          "rollback-image-upgrade.bat --name java-api-server --yes",
+          "rollback-image-upgrade.bat --name java-api-server --drain-seconds 0"
+        ]
+      },
+      "relatedScripts": [
+        "upgrade-image",
+        "get-image-upgrade-status",
+        "promote-image-upgrade",
+        "set-image-traffic",
+        "compare-images",
+        "rollback-helm-release"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/rollback-image-upgrade.sh",
+        "batch": "scripts/49-image-upgrades/rollback-image-upgrade.bat",
+        "powershell": "scripts/49-image-upgrades/rollback-image-upgrade.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
+      "implementationStatus": "IMPLEMENTED",
+      "testStatus": "UNIT TESTED"
+    },
+    {
+      "name": "upgrade-image",
+      "category": "49-image-upgrades",
+      "categoryTitle": "Image List and Upgrades",
+      "purpose": "Upgrade one service to a new image version in one command - new version next to the old one, tests, requests moved with Istio, made permanent - and back by itself when a check fails.",
+      "operation": "change",
+      "riskLevel": "medium",
+      "possibleDowntime": "None for services with strategy route: the current version serves until the new one has proven itself. Strategy rolling: none with two or more pods.",
+      "administratorRequired": "no",
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "environments": [
+        "docker-desktop",
+        "kind",
+        "aks",
+        "generic",
+        "onprem",
+        "airgap"
+      ],
+      "dependencies": [
+        "helm",
+        "kubectl"
+      ],
+      "optionalDependencies": [],
+      "permissions": [
+        "Everything the single steps need: install, upgrade and uninstall Helm releases in the namespace; read deployments, pods, services; run a command in the test pod; read VirtualServices in all namespaces and patch those that route to the service."
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "kind": "value",
+          "required": true,
+          "default": "",
+          "validator": "k8sname",
+          "description": "Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+        },
+        {
+          "name": "tag",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "name",
+          "description": "New version (image tag). Default: the version written in the image list (roll out what the list says)"
+        },
+        {
+          "name": "steps",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "str",
+          "description": "Shares of requests for the new version, for example 10,50,100 (default: the steps of the entry in the image list)"
+        },
+        {
+          "name": "pause",
+          "kind": "value",
+          "required": false,
+          "default": "30",
+          "validator": "int",
+          "description": "Seconds to watch the new version after every step before the next one"
+        },
+        {
+          "name": "replicas",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "posint",
+          "description": "Pods for the new version (default: as many as the current version wants, at least 2)"
+        },
+        {
+          "name": "max-error-rate",
+          "kind": "value",
+          "required": false,
+          "default": "5",
+          "validator": "str",
+          "description": "Highest share of failed requests (HTTP 5xx, in percent, measured by Prometheus) that still counts as healthy; off skips this check"
+        },
+        {
+          "name": "drain-seconds",
+          "kind": "value",
+          "required": false,
+          "default": "20",
+          "validator": "int",
+          "description": "Seconds to wait before the lane without requests is removed, so that requests on their way can finish"
+        },
+        {
+          "name": "from-pod",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:TEST_POD_NAME",
+          "validator": "k8sname",
+          "description": "Test pod that sends the test requests (deploy-curl-test-pod; inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)"
+        },
+        {
+          "name": "max-time",
+          "kind": "value",
+          "required": false,
+          "default": "10",
+          "validator": "posint",
+          "description": "Seconds to wait for an answer to a test request"
+        },
+        {
+          "name": "skip-http-tests",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Send no test requests from a test pod; only look at the pods (use it when no test pod can reach the service)"
+        },
+        {
+          "name": "hold",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Stop when all requests go to the new version and keep the old version running, so that going back takes seconds. Finish later with promote-image-upgrade"
+        },
+        {
+          "name": "keep-on-failure",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "When a check fails, leave the new version running without requests so that you can look at it"
+        },
+        {
+          "name": "namespace",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_NAMESPACE",
+          "validator": "label",
+          "description": "Namespace of the service (default: the namespace of its entry in the image list)"
+        },
+        {
+          "name": "image-list",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "",
+          "validator": "",
+          "description": "Preview the change without applying it"
+        },
+        {
+          "name": "timeout",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:DEFAULT_TIMEOUT",
+          "validator": "duration",
+          "description": "Time limit, for example 120 or 5m"
+        },
+        {
+          "name": "context",
+          "kind": "value",
+          "required": false,
+          "default": "@CFG:KUBE_CONTEXT",
+          "validator": "ctx",
+          "description": "Kubernetes context (default: profile value, else the current context)"
+        },
+        {
+          "name": "kubeconfig",
+          "kind": "value",
+          "required": false,
+          "default": "",
+          "validator": "file",
+          "description": "Path to a kubeconfig file"
+        }
+      ],
+      "outputFormats": [],
+      "examples": {
+        "unix": [
+          "./upgrade-image.sh --name java-api-server --tag 1.0.1 --dry-run",
+          "./upgrade-image.sh --name java-api-server --tag 1.0.1",
+          "./upgrade-image.sh --name java-api-server --tag 1.0.1 --steps 5,25,50,100 --pause 60",
+          "./upgrade-image.sh --name java-web-client --tag 1.0.1 --from-pod tk-mesh-test --hold",
+          "./upgrade-image.sh --name java-mtls-server --tag 1.0.1",
+          "./upgrade-image.sh --name java-api-server"
+        ],
+        "windows": [
+          "upgrade-image.bat --name java-api-server --tag 1.0.1 --dry-run",
+          "upgrade-image.bat --name java-api-server --tag 1.0.1",
+          "upgrade-image.bat --name java-api-server --tag 1.0.1 --steps 5,25,50,100 --pause 60",
+          "upgrade-image.bat --name java-web-client --tag 1.0.1 --from-pod tk-mesh-test --hold",
+          "upgrade-image.bat --name java-mtls-server --tag 1.0.1",
+          "upgrade-image.bat --name java-api-server"
+        ]
+      },
+      "relatedScripts": [
+        "rollback-image-upgrade",
+        "get-image-upgrade-status",
+        "list-images",
+        "compare-images",
+        "check-image-upgrade-prerequisites",
+        "start-image-upgrade",
+        "test-image-candidate",
+        "shift-image-traffic",
+        "promote-image-upgrade"
+      ],
+      "documentation": "docs/46-Image-List-and-Upgrades.md",
+      "links": [
+        "https://istio.io/latest/docs/concepts/traffic-management/",
+        "https://istio.io/latest/docs/reference/config/networking/virtual-service/",
+        "https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+        "https://helm.sh/docs/helm/helm_upgrade/"
+      ],
+      "files": {
+        "bash": "scripts/49-image-upgrades/upgrade-image.sh",
+        "batch": "scripts/49-image-upgrades/upgrade-image.bat",
+        "powershell": "scripts/49-image-upgrades/upgrade-image.ps1"
+      },
+      "registry": "registry/49-image-upgrades.yaml",
       "implementationStatus": "IMPLEMENTED",
       "testStatus": "UNIT TESTED"
     }

@@ -28,8 +28,9 @@
 <nav class="top"><a href="index.html">All guides</a> - Kubernetes Platform Toolkit - offline pages</nav>
 <h1 id="hands-on-labs">Hands-On Labs</h1>
 <blockquote>
-<p>Twenty-two exercises, from looking at a cluster to the complete
-security demonstration - each with a goal, steps and a question.</p>
+<p>Twenty-three exercises, from looking at a cluster to the complete
+security demonstration and an upgrade without downtime - each with a
+goal, steps and a question.</p>
 </blockquote>
 <p>This guide has 18 parts, always in the same order. New to the topic?
 Read parts 1 to 6. In a hurry? Go to part 10.</p>
@@ -84,7 +85,8 @@ help.</p>
 <p>The labs build on each other. Labs 01 to 04 need only a cluster; 05
 to 07 add Istio; 08 to 10 add the database and Keycloak; 11 to 15 add
 the applications and their security; 16 and 17 add scaling and
-monitoring; 18 to 21 stand alone; 22 does everything.</p>
+monitoring; 18 to 21 stand alone; 22 does everything; 23 upgrades one of
+the applications to a new image version and brings it back.</p>
 <h2 id="4-grocery-store-analogy">4. Grocery store analogy</h2>
 <p>A demonstration is like a guided tour of the store for new employees:
 the same steps, in order, with someone explaining.</p>
@@ -852,6 +854,41 @@ without starting again from step 1?</p>
 <p><strong>If it fails:</strong> <code>diagnose-sso</code>,
 <code>diagnose-istio</code>, <code>diagnose-keycloak</code>,
 <code>get-deployment-inventory</code></p>
+<h4 id="lab-23-upgrade-an-image-without-downtime-and-go-back">Lab 23:
+Upgrade an image without downtime, and go back</h4>
+<p><strong>Goal:</strong> How one list holds the image version of every
+service, how a new version is started next to the old one and tested
+before any user reaches it, how Istio moves the requests over step by
+step - and how to go back.</p>
+<p><strong>Picture it:</strong> New till software is tried in one extra
+checkout lane first. A staff member tests it, then one of ten customers
+is sent there, then all. If it misbehaves, everybody goes back to the
+old lanes, which never closed.</p>
+<p><strong>Folder:</strong> <a
+href="../../examples/23-image-upgrade/README.md"><code>examples/23-image-upgrade</code></a></p>
+<p><strong>Do this:</strong></p>
+<ol type="1">
+<li>Check what the example needs:
+<code>./01-check-prerequisites.sh --profile kind --namespace demo</code></li>
+<li>Set up:
+<code>./02-setup.sh --profile kind --namespace demo</code></li>
+<li>Verify:
+<code>./03-verify.sh --profile kind --namespace demo</code></li>
+<li>Test: <code>./04-test.sh --profile kind --namespace demo</code></li>
+<li>Clean up:
+<code>./05-cleanup.sh --profile kind --namespace demo --yes</code></li>
+</ol>
+<p><strong>You should see:</strong> Setup ends with all requests on the
+new version 1.0.1 while version 1.0.0 still runs. The first test line
+goes back in seconds; the second upgrades completely, and compare-images
+says SAME. Cleanup rolls version 1.0.0 out again. The image list then
+shows 1.0.0 as current and 1.0.1 as previous.</p>
+<p><strong>Check yourself:</strong> While the upgrade was held, going
+back took seconds. After it was finished, going back took minutes. What
+was still there the first time?</p>
+<p><strong>If it fails:</strong> <code>get-image-upgrade-status</code>,
+<code>diagnose-image-pull</code>, <code>diagnose-503</code>,
+<code>get-virtual-services</code></p>
 <h2 id="11-explanation-of-every-command">11. Explanation of every
 command</h2>
 <h3 id="run-basic-demo"><code>run-basic-demo</code></h3>
@@ -1257,7 +1294,7 @@ href="https://helm.sh/docs/helm/helm_uninstall/">https://helm.sh/docs/helm/helm_
 href="https://kubernetes.io/docs/concepts/architecture/garbage-collection/">https://kubernetes.io/docs/concepts/architecture/garbage-collection/</a></li>
 </ul>
 <hr />
-<p>Next: <a href="01-Getting-Started.html">Getting Started</a> - Back to
-the <a href="README.html">list of guides</a>.</p>
+<p>Next: <a href="46-Image-List-and-Upgrades.html">Image List and
+Upgrades</a> - Back to the <a href="README.html">list of guides</a>.</p>
 </body>
 </html>

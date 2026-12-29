@@ -448,7 +448,7 @@ href="../../scripts/41-security/README.md"><code>scripts/41-security</code></a><
 <td><a
 href="../../scripts/42-testing/README.md"><code>scripts/42-testing</code></a></td>
 <td>Testing and Script Catalog</td>
-<td>18</td>
+<td>19</td>
 </tr>
 <tr class="even">
 <td><a
@@ -486,9 +486,15 @@ href="../../scripts/48-optional-components/README.md"><code>scripts/48-optional-
 <td>Optional components</td>
 <td>71</td>
 </tr>
+<tr class="even">
+<td><a
+href="../../scripts/49-image-upgrades/README.md"><code>scripts/49-image-upgrades</code></a></td>
+<td>Image List and Upgrades</td>
+<td>13</td>
+</tr>
 </tbody>
 </table>
-<p>Total: 1028 scripts in 49 categories, each as <code>.sh</code>
+<p>Total: 1042 scripts in 50 categories, each as <code>.sh</code>
 (Linux, macOS), <code>.ps1</code> and <code>.bat</code> (Windows).</p>
 <h3
 id="00-prerequisites---prerequisites-and-environment">00-prerequisites -
@@ -6056,54 +6062,61 @@ answers, the scaler of a Deployment is ready and nothing competes with
 it.</td>
 </tr>
 <tr class="even">
+<td><code>run-image-upgrade-tests</code></td>
+<td>change</td>
+<td>Test the image upgrade from end to end on a TEST cluster - upgrade a
+service with two lanes, go back in the middle, upgrade completely and
+return to the first version.</td>
+</tr>
+<tr class="odd">
 <td><code>run-all-tests</code></td>
 <td>read</td>
 <td>Run the test suites in order - always the ones without a cluster,
 and with --with-cluster also the ones for an installed
 demonstration.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>generate-test-report</code></td>
 <td>local</td>
 <td>Print the recorded test results - one line per suite, or with
 --details one line per test.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>list-scripts</code></td>
 <td>local</td>
 <td>List the scripts of the toolkit with their purpose - all of them or
 one category.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>search-scripts</code></td>
 <td>local</td>
 <td>Find scripts by words in their name or purpose.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>get-script-help</code></td>
 <td>local</td>
 <td>Show the help of any script without knowing its folder.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>generate-script-index</code></td>
 <td>local</td>
 <td>Regenerate the scripts and the catalog (SCRIPT-INDEX.md, .html,
 .json, .csv) from the registry.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>validate-script-index</code></td>
 <td>local</td>
 <td>Check the catalog - every script exists as .sh, .ps1 and .bat,
 nothing is missing from the catalog, and the files match the
 registry.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>validate-script-help</code></td>
 <td>local</td>
 <td>Check that every script prints complete help - all sections present
 - without a cluster, credentials or other tools.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>validate-script-parity</code></td>
 <td>local</td>
 <td>Check that the Bash and the PowerShell version of every script print
@@ -7130,6 +7143,105 @@ accident.</td>
 <td>read</td>
 <td>Collect signs of trouble in OpenLDAP (directory server) - unready
 pods, blocked containers, restarts and warning events.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="49-image-upgrades---image-list-and-upgrades">49-image-upgrades -
+Image List and Upgrades</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>Kind</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>list-images</code></td>
+<td>local</td>
+<td>Show the global image list - every service with its current and
+previous version, and every image and chart version the platform is
+pinned to.</td>
+</tr>
+<tr class="even">
+<td><code>get-running-images</code></td>
+<td>read</td>
+<td>List every container image that pods run right now, per workload -
+in all namespaces, or in one.</td>
+</tr>
+<tr class="odd">
+<td><code>compare-images</code></td>
+<td>read</td>
+<td>Compare the image list with the cluster - does every service run the
+version the list says?</td>
+</tr>
+<tr class="even">
+<td><code>set-image-version</code></td>
+<td>local</td>
+<td>Write a version into the image list without rolling anything out
+(for example after a deployment made in another way).</td>
+</tr>
+<tr class="odd">
+<td><code>check-image-upgrade-prerequisites</code></td>
+<td>read</td>
+<td>Check that a service can be upgraded with two lanes - list entry,
+running Helm release, Istio, routes, test pod and room for high
+availability.</td>
+</tr>
+<tr class="even">
+<td><code>start-image-upgrade</code></td>
+<td>change</td>
+<td>Start the new version of a service next to the running one (step 1
+of an upgrade) - it gets no requests yet.</td>
+</tr>
+<tr class="odd">
+<td><code>test-image-candidate</code></td>
+<td>read</td>
+<td>Test the new version of a service before it gets any requests (step
+2 of an upgrade) - pods, restarts, health endpoint and a smoke
+request.</td>
+</tr>
+<tr class="even">
+<td><code>set-image-traffic</code></td>
+<td>change</td>
+<td>Send a share of the requests for a service to its new version and
+the rest to the current one - on every Istio route to the service.</td>
+</tr>
+<tr class="odd">
+<td><code>shift-image-traffic</code></td>
+<td>change</td>
+<td>Move the requests to the new version step by step (step 3 of an
+upgrade), watch its health after every step, and go back by itself when
+it is unhealthy.</td>
+</tr>
+<tr class="even">
+<td><code>get-image-upgrade-status</code></td>
+<td>read</td>
+<td>Show where an upgrade stands - the version of each lane, ready pods,
+the share of requests on every route and the health of the new
+version.</td>
+</tr>
+<tr class="odd">
+<td><code>promote-image-upgrade</code></td>
+<td>change</td>
+<td>Make the new version the current one (step 4 of an upgrade) - all
+requests go to it, the main release is upgraded, the extra lane is
+removed and the image list is updated.</td>
+</tr>
+<tr class="even">
+<td><code>rollback-image-upgrade</code></td>
+<td>change</td>
+<td>Go back to the version before - in seconds while an upgrade is in
+progress, and by rolling out the previous version again after it was
+finished.</td>
+</tr>
+<tr class="odd">
+<td><code>upgrade-image</code></td>
+<td>change</td>
+<td>Upgrade one service to a new image version in one command - new
+version next to the old one, tests, requests moved with Istio, made
+permanent - and back by itself when a check fails.</td>
 </tr>
 </tbody>
 </table>

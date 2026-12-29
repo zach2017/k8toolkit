@@ -112,10 +112,11 @@ Used by 1 script(s). Typical forms:
 
 Reads something from a release: its values, its manifest or its notes.
 
-Used by 3 script(s). Typical forms:
+Used by 4 script(s). Typical forms:
 
 - `helm get manifest <release> --namespace=<ns>` - for example in `get-helm-release-status`
 - `helm get manifest <release> --namespace=<ns> [--revision=<revision>]` - for example in `get-helm-release-manifest`
+- `helm get values <name> --namespace=<ns> -o yaml` - for example in `start-image-upgrade`
 - `helm get values <release> --namespace=<ns> [--all] [--revision=<revision>]` - for example in `get-helm-release-values`
 
 ### `helm history`
@@ -210,13 +211,13 @@ Used by 1 script(s). Typical forms:
 
 Shows the state of one release.
 
-Used by 34 script(s). Typical forms:
+Used by 38 script(s). Typical forms:
 
 - `helm status <release> --namespace=<namespace>` - for example in `upgrade-argocd` and 9 more
 - `helm status <release> --namespace=<ns>` - for example in `check-helm-errors` and 7 more
-- `helm status <name> --namespace=<ns>` - for example in `delete-java-application` and 2 more
+- `helm status <name> --namespace=<ns>` - for example in `check-image-upgrade-prerequisites` and 3 more
+- `helm status <name>-candidate --namespace=<ns>` - for example in `promote-image-upgrade` and 2 more
 - `helm status <release> --namespace=<istio_namespace>` - for example in `configure-kiali` and 2 more
-- `helm status <release> --namespace=<monitoring_namespace> --output=json` - for example in `install-grafana` and 1 more
 
 ### `helm template`
 
@@ -240,19 +241,19 @@ Used by 1 script(s). Typical forms:
 
 Removes a release and the objects it created. Asks for `--yes`.
 
-Used by 31 script(s). Typical forms:
+Used by 33 script(s). Typical forms:
 
 - `helm uninstall <release> --namespace <namespace> --wait` - for example in `uninstall-argocd` and 9 more
 - `helm uninstall <release> --namespace <ns> --wait` - for example in `uninstall-gateway-config` and 8 more
 - `helm uninstall <release> --namespace <monitoring_namespace> --wait` - for example in `uninstall-grafana` and 3 more
 - `helm uninstall <release> --namespace <istio_namespace> --wait` - for example in `uninstall-istio-base` and 2 more
-- `helm uninstall <_v> --namespace <_k> --wait` - for example in `cleanup-demo`
+- `helm uninstall <name>-candidate --namespace=<ns> --wait --timeout=<timeout>s` - for example in `promote-image-upgrade` and 1 more
 
 ### `helm upgrade`
 
 Installs a chart, or upgrades the release when it exists (`upgrade --install`). The toolkit always pins the chart version and waits until the workload is ready.
 
-Used by 59 script(s). Typical forms:
+Used by 61 script(s). Typical forms:
 
 - `helm upgrade --install <pinned argocd chart from config/versions.yaml> --wait` - for example in `install-argocd` and 1 more
 - `helm upgrade --install <pinned external_secrets chart from config/versions.yaml> --wait` - for example in `install-external-secrets` and 1 more

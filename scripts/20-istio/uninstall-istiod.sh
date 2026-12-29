@@ -90,7 +90,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: Existing connections keep working for a while; new pods
   cannot join the mesh and certificates are no longer renewed. Mutual TLS
-  traffic fails once certificates expire..
+  traffic fails once certificates expire.
   Administrator permissions: required (cluster-admin or equivalent).
   Order for a full removal: routing and security policies,
   uninstall-istio-gateway, uninstall-istiod, uninstall-istio-base.

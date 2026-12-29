@@ -103,7 +103,7 @@ SAFETY
   CHANGE operation. It modifies resources in the target cluster or system.
   Changes cluster resources: yes.
   Possible downtime: None for other hosts. Visitors of the protected host
-  are sent to the sign-in page at their next request..
+  are sent to the sign-in page at their next request.
   Administrator permissions: not required.
   Two objects are created in the gateway namespace: a VirtualService with
   the sign-in route (/oauth2/) BEFORE the application route, and an

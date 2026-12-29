@@ -1,6 +1,6 @@
 # Kubernetes Platform Toolkit
 
-A toolkit of **1028 small scripts** for Kubernetes, Istio, KEDA, Keycloak,
+A toolkit of **1042 small scripts** for Kubernetes, Istio, KEDA, Keycloak,
 mutual TLS and Java 25 Spring Boot - one script per task, for Linux and macOS
 (`.sh`) and for Windows (`.bat` with PowerShell, no WSL or Git Bash needed).
 
@@ -21,10 +21,11 @@ goes back into the drawer.
 | try it in ten minutes on my laptop | [QUICKSTART.md](QUICKSTART.md) |
 | install the tools and set up a profile | [INSTALLATION.md](INSTALLATION.md) |
 | find a script | [SCRIPT-INDEX.html](SCRIPT-INDEX.html) (searchable, works offline) or [SCRIPT-INDEX.md](SCRIPT-INDEX.md) |
-| understand a topic | [docs/README.md](docs/README.md) - 45 guides in plain language |
-| learn by doing | [examples/README.md](examples/README.md) - 22 worked examples |
+| understand a topic | [docs/README.md](docs/README.md) - 46 guides in plain language |
+| learn by doing | [examples/README.md](examples/README.md) - 23 worked examples |
 | know what was tested | [TEST-RESULTS.md](TEST-RESULTS.md) and [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) |
-| know which versions are used | [VERSION-MATRIX.md](VERSION-MATRIX.md) |
+| know which versions are used | [VERSION-MATRIX.md](VERSION-MATRIX.md) (the platform) and [IMAGES.md](IMAGES.md) (every image, also of your services) |
+| bring a service to a new image version without downtime | [docs/46-Image-List-and-Upgrades.md](docs/46-Image-List-and-Upgrades.md) |
 | know the safety rules | [SECURITY.md](SECURITY.md) |
 
 ## A first look
@@ -50,13 +51,13 @@ The options are the same on every platform: `--namespace`, `--context`,
 
 | Folder | Content |
 |---|---|
-| `scripts/` | 49 categories (`00-prerequisites` to `48-optional-components`), 1028 tasks, each as `.sh`, `.ps1` and `.bat`, with a README per category |
+| `scripts/` | 50 categories (`00-prerequisites` to `49-image-upgrades`), 1042 tasks, each as `.sh`, `.ps1` and `.bat`, with a README per category |
 | `lib/` | The shared libraries the scripts use: `bash/`, `powershell/`, `common/` |
-| `config/` | Profiles (`kind`, `docker-desktop`, `aks`, `generic`, `onprem`, `airgap`), pinned versions, Helm values |
+| `config/` | Profiles (`kind`, `docker-desktop`, `aks`, `generic`, `onprem`, `airgap`), pinned versions (`versions.yaml`), the image list of your services (`images.yaml`), Helm values |
 | `helm/` | Nine charts: `java-application`, `keycloak`, `keycloak-realm`, `postgresql`, `istio-gateway-config`, `istio-routing`, `istio-security`, `keda-scaling`, `monitoring` |
 | `applications/` | Seven Java 25 Spring Boot applications: public home page, web client with login, protected API, service client, administration, and an mTLS server and client |
-| `examples/` | 22 examples, five steps each (check, setup, verify, test, cleanup) |
-| `docs/` | 45 guides, the Prometheus query guide, and all diagrams |
+| `examples/` | 23 examples, five steps each (check, setup, verify, test, cleanup) |
+| `docs/` | 46 guides, the Prometheus query guide, and all diagrams |
 | `manifests/` | Ready-made RBAC roles, a Kind cluster file, optional components |
 | `tests/` | Bats and PowerShell tests with stand-ins for kubectl, helm, docker and az; parity tests; browser tests |
 | `ci/` | Pipelines for GitHub Actions, Azure DevOps and Jenkins |
@@ -92,13 +93,48 @@ One command builds it step by step (preview first):
 If step 23 of 36 fails, fix the cause and continue with `--resume` - not from
 the beginning.
 
+## One image list, and upgrades without downtime
+
+`config/images.yaml` is the one list of the image versions your services run
+([IMAGES.md](IMAGES.md) is a copy for reading). Three scripts answer the
+everyday questions:
+
+```bash
+./scripts/49-image-upgrades/list-images.sh             # what the list says
+./scripts/49-image-upgrades/get-running-images.sh      # what the pods really run, in every namespace
+./scripts/49-image-upgrades/compare-images.sh          # do list and cluster agree?
+```
+
+One script brings a service to a new version. It starts the new version
+**next to** the running one, tests it before any user reaches it, lets Istio
+move the requests over in steps (10, 50, 100 percent), and only then makes it
+permanent. The old version keeps running until the new one has proven itself:
+
+```bash
+./scripts/49-image-upgrades/upgrade-image.sh --name java-api-server --tag 1.0.1 --dry-run
+./scripts/49-image-upgrades/upgrade-image.sh --name java-api-server --tag 1.0.1
+./scripts/49-image-upgrades/get-image-upgrade-status.sh --name java-api-server
+./scripts/49-image-upgrades/rollback-image-upgrade.sh --name java-api-server     # back, at any time
+```
+
+If a test fails or the new version turns unhealthy, every request goes back to
+the old version by itself. Requests are never sent back to a version that has
+no Ready pod (an autoscaler may have shrunk it): the script stops and says
+what to do. Each step is also a script of its own
+(`start-image-upgrade`, `test-image-candidate`, `shift-image-traffic`,
+`promote-image-upgrade`). How it works, with pictures:
+[docs/46-Image-List-and-Upgrades.md](docs/46-Image-List-and-Upgrades.md).
+The route switch was tested against the Kubernetes API of a simulated cluster,
+not with a real Istio mesh - run `run-image-upgrade-tests` on a test cluster
+before you rely on it.
+
 ## Safety, in five lines
 
 - Scripts never install software or change your computer by themselves.
 - Secret values are never printed and never belong on a command line.
 - Changes can be previewed with `--dry-run`; deletions need `--yes`.
 - System namespaces and the contexts you list as protected are never touched by destructive scripts.
-- Versions are pinned (`config/versions.yaml`); the tag `latest` is not used.
+- Versions are pinned (`config/versions.yaml`, `config/images.yaml`); the tag `latest` is not used.
 
 More in [SECURITY.md](SECURITY.md).
 
@@ -117,8 +153,8 @@ cluster with nodes, Windows, macOS or Azure. What ran there, what ran only
 against stand-ins, and what could not be run at all is written down per item
 in [TEST-RESULTS.md](TEST-RESULTS.md). In short:
 
-- **Run:** every Bash and PowerShell script parses; help of all scripts is identical in both shells; 31 Bash and 29 PowerShell behaviour tests pass against stand-in tools; all charts lint, render and pass their unit tests; many scripts ran against a real Kubernetes API server without nodes.
-- **Not run:** anything on Windows (`.bat`, Windows PowerShell 5.1), macOS, a live Istio, Keycloak, KEDA or Prometheus, Azure AKS, the Java build and its tests, the browser tests, the CI pipelines.
+- **Run:** every Bash and PowerShell script parses; help of all scripts is identical in both shells; 54 Bash and 52 PowerShell behaviour tests pass against stand-in tools; all charts lint, render and pass their unit tests; many scripts ran against a real Kubernetes API server without nodes - among them a complete image upgrade and rollback, in both shells.
+- **Not run:** anything on Windows (`.bat`, Windows PowerShell 5.1), macOS, a live Istio, Keycloak, KEDA or Prometheus, Azure AKS, the Java build and its tests, the browser tests, the CI pipelines. For the image upgrade this means: the route objects really changed, but no Istio proxy carried requests.
 
 Run `scripts/42-testing/run-all-tests` on your own system to see what holds there.
 
@@ -126,4 +162,3 @@ Run `scripts/42-testing/run-all-tests` on your own system to see what holds ther
 
 MIT - see [LICENSE](LICENSE). The licence was chosen as a default; replace it
 if your organisation needs another one.
-# k8toolkit

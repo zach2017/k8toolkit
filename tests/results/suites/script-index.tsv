@@ -1,2 +1,2 @@
-script-index	Every script exists as .sh, .ps1 and .bat and is in the catalog	PASS	1028 scripts
+script-index	Every script exists as .sh, .ps1 and .bat and is in the catalog	PASS	1042 scripts
 script-index	Scripts and catalog match the registry they are generated from	PASS	scripts, catalog and shared application files match the registry

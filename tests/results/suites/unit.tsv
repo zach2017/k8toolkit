@@ -1,10 +1,10 @@
-unit	Bash syntax of every .sh file	PASS	1164 files
-unit	PowerShell syntax of every .ps1 file	PASS	1047 files
+unit	Bash syntax of every .sh file	PASS	1184 files
+unit	PowerShell syntax of every .ps1 file	PASS	1063 files
 unit	ShellCheck finds no problems	PASS	libraries at level warning, generated scripts at level error
 unit	PSScriptAnalyzer finds no problems	NOT RUN	the PowerShell module PSScriptAnalyzer is not installed
-unit	Bash tests with mocked kubectl, helm, docker and az (Bats)	PASS	31 tests
-unit	PowerShell tests with mocked kubectl (Pester)	PASS	29 tests passed, 0 failed, 5 skipped (built-in runner; Pester 5 is not installed)
+unit	Bash tests with mocked kubectl, helm, docker and az (Bats)	PASS	54 tests
+unit	PowerShell tests with mocked kubectl (Pester)	PASS	52 tests passed, 0 failed, 5 skipped (built-in runner; Pester 5 is not installed)
 unit	Batch wrappers forward arguments and exit codes (Windows)	N/A	the .bat entry points can only run on Windows
-unit	Every script exists as .sh, .ps1 and .bat and is in the catalog	PASS	1028 scripts
+unit	Every script exists as .sh, .ps1 and .bat and is in the catalog	PASS	1042 scripts
 unit	No private key is stored in the project files	PASS	
 unit	No image uses the unpinned tag latest	PASS	

@@ -68,8 +68,7 @@ EXAMPLES
 EXPECTED OUTPUT
   A banner on standard error that names the action, context, cluster and
   namespace.
-  Then the tool output and a "Done:" line, or the dry-run result when
-  --dry-run is used.
+  Then the tool output and a "Done:" line. This script has no dry run.
 
 WHAT IT RUNS
   toolkit script: restore-keycloak --namespace <ns> --backup-file <backup-file> [--yes]
@@ -81,7 +80,7 @@ SAFETY
   Changes cluster resources: yes.
   Possible downtime: Keycloak is unavailable while the database is replaced
   and Keycloak restarts (minutes). Everyone is signed out; changes made
-  since the dump are lost..
+  since the dump are lost.
   Administrator permissions: not required.
   Everything in the current database is REPLACED: users, sessions, clients,
   realm settings.

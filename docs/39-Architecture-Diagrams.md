@@ -620,6 +620,75 @@ flowchart TB
   ISTIOD["istiod"] -. "certificates and rules" .-> GW
 ```
 
+#### Two lanes: the version in use and the version on trial
+
+```mermaid
+flowchart LR
+  U["User"] --> GW["Istio gateway"]
+  C["Caller inside the mesh"] --> SC["Sidecar of the caller"]
+  GW --> R{{"Route with shares (VirtualService)"}}
+  SC --> R
+  R -->|"90 of 100 requests"| S1
+  R -->|"10 of 100 requests"| S2
+  subgraph ML["Main lane: version in use"]
+    S1["Service NAME"] --> P1["Pod 1.0.0"]
+    S1 --> P2["Pod 1.0.0"]
+  end
+  subgraph NL["New lane: version on trial"]
+    S2["Service NAME-candidate"] --> P3["Pod 1.0.1"]
+    S2 --> P4["Pod 1.0.1"]
+  end
+  T["Test pod"] -->|"tests, before any user"| S2
+```
+
+#### What upgrade-image does, step by step
+
+```mermaid
+sequenceDiagram
+  participant Y as You
+  participant T as upgrade-image
+  participant K as Helm and Kubernetes
+  participant I as Istio routes
+  participant L as Image list
+  Y->>T: upgrade-image --name NAME --tag 1.0.1
+  T->>K: Step 1 - start the new lane NAME-candidate
+  K-->>T: its pods are Ready
+  T->>K: Step 2 - test the new lane (pods, health, smoke request)
+  K-->>T: all tests passed
+  loop Step 3 - for every share, for example 10, 50, 100
+    T->>I: send this share of the requests to the new lane
+    T->>K: wait, then look at the new lane
+    K-->>T: healthy
+  end
+  T->>K: Step 4 - upgrade the main release to 1.0.1
+  T->>I: all requests back to the main lane
+  T->>K: remove the new lane
+  T->>L: current is 1.0.1, previous is 1.0.0
+  T-->>Y: Done
+  Note over T,I: A failed test or an unhealthy lane sends every request back to the main lane
+```
+
+#### Where an upgrade can stand, and the way back from each place
+
+```mermaid
+stateDiagram-v2
+  [*] --> OneLane
+  OneLane: One lane. Version 1.0.0 serves everybody
+  TwoLanes: Two lanes. The new version runs and gets no requests
+  Moving: Requests move to the new lane in steps
+  Held: All requests on the new lane. The old version still runs
+  Finished: One lane. Version 1.0.1 serves everybody
+  OneLane --> TwoLanes: start-image-upgrade
+  TwoLanes --> Moving: test-image-candidate, then shift-image-traffic
+  Moving --> Held: last step reached
+  Held --> Finished: promote-image-upgrade
+  TwoLanes --> OneLane: rollback-image-upgrade
+  Moving --> OneLane: unhealthy, or rollback-image-upgrade
+  Held --> OneLane: rollback-image-upgrade, in seconds
+  Finished --> OneLane: rollback-image-upgrade rolls the previous version out again
+  Finished --> [*]
+```
+
 ## 11. Explanation of every command
 
 ### `get-cluster-inventory`

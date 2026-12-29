@@ -85,7 +85,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: Istio, Java, KEDA and Keycloak metrics are no longer
-  collected; KEDA rules that read them from Prometheus fall back..
+  collected; KEDA rules that read them from Prometheus fall back.
   Administrator permissions: not required.
 
 REQUIRED DEPENDENCIES

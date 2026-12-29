@@ -93,6 +93,7 @@ Main verbs:
 | files | `render-to FILE @block`, `export-table FILE HEADERS PROBE...`, `ensure` / `censure` (create-or-update) |
 | tools | `helm helm-install helm-component helm-uninstall az istioctl run try stream` |
 | orchestration | `call trycall steps-begin step steps-end` |
+| image list and upgrades | `images-use images-set` (the image list), `lane-start lane-weights lane-rollout lane-promote lane-remove` (the two lanes of an upgrade) |
 
 Complex tasks may supply `bash:` and `ps:` bodies instead of `b:`; both are required.
 
@@ -129,9 +130,10 @@ CI.
 |---|---|---|
 | `generate.py` | `scripts/`, `SCRIPT-INDEX.*`, `lib/common/script-map.tsv` | `registry/*.yaml` |
 | `build-examples.py` | `examples/NN-name/` (README, `.steps`, `.sh`, `.bat`) | the list in the tool itself; options are checked against `SCRIPT-INDEX.json` |
-| `build-docs.py` | `docs/*.md`, `docs/diagrams/*.mmd` | `docs_content.py`, `docs_content_a.py`, `docs_content_b.py`, the registry, `lib/common/error-catalog.tsv`, `config/versions.yaml` |
+| `build-docs.py` | `docs/*.md`, `docs/diagrams/*.mmd` | `docs_content.py`, `docs_content_a.py`, `docs_content_b.py`, `docs_content_c.py`, the registry, `lib/common/error-catalog.tsv`, `config/versions.yaml` |
 | `build-prometheus-doc.py` | `docs/prometheus/Prometheus-Queries-and-Troubleshooting.md` | the list in the tool itself; PromQL syntax is checked when the Python package `promql-parser` is installed |
 | `build-version-matrix.py` | `VERSION-MATRIX.md` | `config/versions.yaml` |
+| `build-images-doc.py` | `IMAGES.md`: the global image list as a page for reading | `config/images.yaml`, `config/versions.yaml` - through the script `list-images`, so the page cannot say something else than the script |
 | `build-guides.py` | `docs/Kubernetes-Platform-Toolkit-Guide.docx` and `.pdf`, `docs/Kubernetes-Troubleshooting-Guide.docx` | the same content as `build-docs.py`; needs Node.js with the package `docx`, LibreOffice, mermaid-cli and the Python package `pypdf` |
 | `build-dashboards.py` | the Grafana dashboards in `helm/monitoring` | the list in the tool itself |
 | `build-error-catalog.py` | `lib/common/error-catalog.tsv` | the list in the tool itself |
@@ -152,6 +154,7 @@ python3 tools/build-examples.py
 python3 tools/build-docs.py
 python3 tools/build-prometheus-doc.py
 python3 tools/build-version-matrix.py
+python3 tools/build-images-doc.py      # after a version in config/images.yaml changed
 python3 tools/build-html-docs.py     # optional: the offline HTML pages
 python3 tools/build-guides.py        # optional: the Word and PDF guides
 python3 tools/check-links.py

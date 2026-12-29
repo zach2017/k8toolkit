@@ -1,0 +1,707 @@
+category: 49-image-upgrades
+title: Image List and Upgrades
+concept: images
+doc: docs/46-Image-List-and-Upgrades.md
+traits: [kube, ns]
+about: |
+  One list of the image versions in use, and one safe way to change a version.
+
+  THE LIST. config/images.yaml has one entry per service: its image, the
+  version in use, the version before, and how a new version is rolled out.
+  Platform images (Keycloak, PostgreSQL, helper images) and chart versions
+  stay pinned in config/versions.yaml; list-images shows both together.
+
+    list-images          the whole list
+    get-running-images   what the pods really run, in every namespace
+    compare-images       the list next to the cluster
+    set-image-version    correct one entry by hand
+
+  THE UPGRADE. The new version is started NEXT TO the running one, as a
+  second "lane" with its own pods. It is tested before a single user reaches
+  it. Then Istio moves the requests from the old lane to the new one, in
+  steps. The old version keeps running until the new one has proven itself,
+  so going back takes seconds.
+
+    upgrade-image                      the whole process in one command
+    rollback-image-upgrade             go back, at any time
+
+  The single steps, when you want to drive by hand:
+
+    check-image-upgrade-prerequisites  can this service be upgraded this way?
+    start-image-upgrade                1. new version next to the old one
+    test-image-candidate               2. test it before it gets requests
+    shift-image-traffic                3. move the requests, step by step
+    set-image-traffic                     (or set one share yourself)
+    promote-image-upgrade              4. make it permanent, tidy up
+    get-image-upgrade-status           where does the upgrade stand?
+
+  A service fits this process when it was installed with the chart
+  helm/java-application (every deploy-java-* script uses it). Services
+  whose requests Istio cannot split (no HTTP port, or TLS passed through
+  unread) have "strategy: rolling" in the list: upgrade-image then replaces
+  their pods one by one and lets Helm undo the change when they do not
+  become Ready.
+docs:
+  - https://istio.io/latest/docs/concepts/traffic-management/
+  - https://istio.io/latest/docs/reference/config/networking/virtual-service/
+  - https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/
+  - https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  - https://helm.sh/docs/helm/helm_upgrade/
+
+shared:
+  svc: &svc "name+|k8sname|Service to work on: the name of its entry in the image list (also the name of its Helm release, Deployment and Service)"
+  ns: &ns "namespace|label|Namespace of the service (default: the namespace of its entry in the image list)"
+  list: &list "image-list|file|Image list to use (default: IMAGE_LIST_FILE of the profile, else config/images.yaml)"
+  frompod: &frompod "from-pod=@CFG:TEST_POD_NAME|k8sname|Test pod that sends the test requests (deploy-curl-test-pod; inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test)"
+  maxtime: &maxtime "max-time=10|posint|Seconds to wait for an answer to a test request"
+  maxerr: &maxerr "max-error-rate=5|str|Highest share of failed requests (HTTP 5xx, in percent, measured by Prometheus) that still counts as healthy; off skips this check"
+  drain: &drain "drain-seconds=20|int|Seconds to wait before the lane without requests is removed, so that requests on their way can finish"
+  pause: &pause "pause=30|int|Seconds to watch the new version after every step before the next one"
+  skiphttp: &skiphttp "skip-http-tests!|Send no test requests from a test pod; only look at the pods (use it when no test pod can reach the service)"
+  lanes: &lanes "Two lanes: the MAIN LANE is the Deployment and Service NAME with the version in use; the NEW LANE is NAME-candidate (its own Helm release) with the version on trial. The pods of the new lane are not behind the Service NAME, so a route nobody changed never reaches them."
+  routes: &routes "Requests are moved on EVERY route to the service: routes at a gateway and routes inside the mesh. When no route inside the mesh exists, the toolkit writes one (NAME-lanes) and removes it at the end."
+  plain: &plain "Only plain routes are changed: one destination, no subsets. A route with several destinations, subsets or settings per destination is left alone and named in a warning; set its weights by hand (create-traffic-split shows the form)."
+  backform: &backform "At 0% a route gets its one destination back, written without a weight (Istio sends every request to a single destination). If your route said 'weight: 100' there, that line is gone afterwards; the meaning is the same."
+  gitops: &gitops "The weights are changed in the cluster. A tool that keeps VirtualServices equal to a repository (Argo CD, Flux) puts them back by itself: pause its sync for these routes during an upgrade."
+  meshonly: &meshonly "Istio moves requests that pass one of its proxies: the ingress gateway, or the sidecar of the calling pod. A caller without a sidecar goes straight to the Service and always reaches the current version."
+  force: &force "force!|Send the requests to the main lane even when it has no Ready pod (they fail until it has one)"
+  guard: &guard "Before requests are sent back to the main lane the script looks at its pods. If the main lane has no Ready pod (somebody or an autoscaler scaled it to zero) while the new lane has, the script stops with exit code 15 and changes nothing: every request would fail. Start the main lane (scale-deployment, or its autoscaler), then run the script again."
+  r_main: &r_main "kubectl get deployment <name> -o go-template=<wanted and Ready pods, image>"
+  r_cand: &r_cand "kubectl get deployment <name>-candidate -o go-template=<wanted and Ready pods, image>"
+  r_lane: &r_lane "helm status <name>-candidate --namespace=<ns>"
+  r_routes: &r_routes "kubectl get virtualservices.networking.istio.io --all-namespaces -o go-template=<routes to the service>"
+  r_svc: &r_svc "kubectl get service <name>-candidate -o name"
+  r_ports: &r_ports "kubectl get service <name> -o go-template=<ports>   (only when the route for callers inside the mesh is written)"
+  r_patch: &r_patch "kubectl patch virtualservices.networking.istio.io <route> --namespace=<its namespace> --type=json --patch-file=<destinations and weights>   (adds --dry-run=server with --dry-run)"
+  r_apply: &r_apply "kubectl apply -f <generated manifest: VirtualService <name>-lanes>   (only when no route inside the mesh exists yet)"
+  r_delete: &r_delete "kubectl delete virtualservices.networking.istio.io --selector=tk.toolkit/image-upgrade=route,app.kubernetes.io/name=<name> --ignore-not-found   (at 0%: the route written for the upgrade)"
+  r_pods: &r_pods "kubectl get pods --selector=app.kubernetes.io/instance=<name>-candidate -o go-template=<restarts>"
+  r_prom: &r_prom "Prometheus query (PROMETHEUS_URL, or the service proxy of the monitoring namespace): share of HTTP 5xx answers of <name>-candidate in the last minute (istio_requests_total); skipped with --max-error-rate off"
+  r_helm_new: &r_helm_new "helm upgrade --install <name>-candidate helm/java-application --namespace=<ns> --values=<values of the release <name>> --values=<settings of the new lane> --wait --timeout=<timeout>s   (adds --dry-run=server with --dry-run)"
+  r_helm_main: &r_helm_main "helm upgrade --install <name> helm/java-application --namespace=<ns> --reuse-values --set-string=image.repository=<image> --set-string=image.tag=<tag> --set-string=image.digest= --wait --timeout=<timeout>s --rollback-on-failure   (Helm 3: --atomic; adds --dry-run=server with --dry-run)"
+  r_helm_rm: &r_helm_rm "helm uninstall <name>-candidate --namespace=<ns> --wait --timeout=<timeout>s"
+  r_list: &r_list "The image list (config/images.yaml or --image-list) is read; no tool is started for that."
+  nottested: &nottested "Tested with the Kubernetes API of a simulated cluster (the route objects really change). The effect on live traffic was not tested with a real Istio mesh - see TEST-RESULTS.md."
+
+tasks:
+  list-images:
+    p: Show the global image list - every service with its current and previous version, and every image and chart version the platform is pinned to.
+    a: ["kind|enum:application,platform,helper,base,chart|Show one kind only", *list]
+    op: local
+    traits: []
+    nokubectl: true
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "SERVICE,KIND,IMAGE,VERSION,PREVIOUS,SET IN,UPGRADE WITH" fn tk_images_rows ${kind}
+    runs:
+      - "No tool is started. The script reads config/images.yaml (or --image-list) and config/versions.yaml."
+    ex: ["", "--kind application", "--output markdown --output-file ./output/images.md", "--output json"]
+    noauto_ex: true
+    x: "The image list is the stock book of the store: one line per product, with the version that stands on the shelf now and the one that stood there before. This script reads the stock book aloud. It does not look at the shelves - compare-images does that."
+    w: ["You want to know which version of each service is in use.", "You plan an upgrade and need the name of the entry and the script that upgrades it.", "You need the list as a file for a change record (--output markdown, csv or json)."]
+    perms: ["None in the cluster. Reads config/images.yaml and config/versions.yaml."]
+    notes:
+      - "KIND application: your services, from config/images.yaml - the one place where their version is written. upgrade-image changes it."
+      - "KIND platform, helper, base: images pinned in config/versions.yaml (Keycloak, PostgreSQL, test pods, Java base images)."
+      - "KIND chart: components whose images are chosen by a Helm chart (Istio, KEDA, Prometheus and others). The chart version is the pin; get-running-images shows the images that result."
+      - "The column UPGRADE WITH names the script that moves the entry to a new version."
+      - "The image column shows the registry of the profile in front of names without a registry (REGISTRY_HOST)."
+    rel: [compare-images, get-running-images, upgrade-image, set-image-version, list-required-images]
+
+  get-running-images:
+    p: List every container image that pods run right now, per workload - in all namespaces, or in one.
+    a: ["namespace|label|Only this namespace (default: all namespaces)"]
+    op: read
+    traits: [kube, nons]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "NAMESPACE,WORKLOAD,CONTAINER,IMAGE,PODS" fn tk_images_running ${namespace}
+    runs:
+      - "kubectl get pods --all-namespaces -o go-template=<workload, containers, images>   (with --namespace: only that namespace)"
+    ex: ["", "--namespace demo", "--output csv --output-file ./output/running-images.csv"]
+    noauto_ex: true
+    x: "This script walks along every shelf of the store and writes down what really stands there - every product, in every aisle. The stock book (list-images) says what should be there; this is what is there."
+    w: ["You want the full picture of what runs in the cluster, also parts that other people installed.", "A security notice names an image and you need to know where it runs.", "After an upgrade, to see that no pod still runs the old image."]
+    perms: ["Read pods in all namespaces (or in the one given with --namespace)."]
+    notes:
+      - "One line per workload, container and image; PODS counts the pods that run it. During an upgrade one workload can show two lines for a moment."
+      - "Init containers and sidecars are listed too (for example istio-proxy)."
+      - "The image is shown as the pod spec names it. To see the exact digest a node pulled, use get-pod-images."
+    rel: [list-images, compare-images, get-pod-images, get-image-pull-errors]
+
+  compare-images:
+    p: Compare the image list with the cluster - does every service run the version the list says?
+    a: ["namespace|label|Only this namespace (default: all namespaces)", *list]
+    op: read
+    traits: [kube, nons]
+    fmt: table,text,json,yaml,csv,markdown,html
+    b: |
+      table "SERVICE,NAMESPACE,LISTED,RUNNING,STATE" fn tk_images_compare ${namespace}
+      let? different = count grep DIFFERENT fn tk_images_compare ${namespace}
+      if different and different != 0
+        fail 20 "${different} line(s) differ from the image list. Roll out the listed version with upgrade-image --name SERVICE, or record what runs with set-image-version."
+      end
+    runs:
+      - *r_list
+      - "kubectl get deployments --all-namespaces -o go-template=<name, containers, images>   (with --namespace: only that namespace)"
+      - "kubectl get pods --all-namespaces -o go-template=<workload, containers, images>"
+    ex: ["", "--namespace demo", "--output markdown"]
+    noauto_ex: true
+    x: "Stock-taking: the stock book says what should stand on the shelf, the shelf shows what stands there. This script lays both side by side and marks every line that differs."
+    w: ["Before an upgrade, to see where you start from.", "After an upgrade or a rollback, to see that list and cluster agree.", "As a regular check (for example in a pipeline): exit code 20 means something differs."]
+    perms: ["Read deployments and pods in all namespaces (or in the one given with --namespace)."]
+    notes:
+      - "SAME: the service runs the listed version. DIFFERENT: it runs another one. NOT DEPLOYED: the list has the service, the cluster has no Deployment of that name. UPGRADE IN PROGRESS: a new-version lane exists (get-image-upgrade-status)."
+      - "Services are compared with their Deployment. Pinned platform images are compared with every pod that runs the same image name; NOT RUNNING there only means that the component is not installed."
+      - "Images are compared by name and version; the registry in front is ignored, so a copy in your own registry counts as the same image."
+      - "Components installed by a chart of another project (Istio, KEDA and others) are not compared: their chart version is the pin. get-running-images shows their images."
+      - "Exit code 0: nothing differs. Exit code 20: at least one line says DIFFERENT."
+    rel: [list-images, get-running-images, upgrade-image, set-image-version, get-image-upgrade-status]
+
+  set-image-version:
+    p: Write a version into the image list without rolling anything out (for example after a deployment made in another way).
+    a: [*svc, "tag+|name|Version (image tag) that is the current one from now on", "previous-version|name|Record this version as the previous one (default: the version the list had until now)", *list, dry-run]
+    op: local
+    traits: []
+    nokubectl: true
+    b: |
+      if tag == latest
+        fail 2 "The tag 'latest' is not a version. Give a fixed tag such as 1.0.1, so that the list always says which build is meant."
+      end
+      if !ok fn tk_images_has ${name}
+        fail 6 "The image list has no entry '${name}'. Run list-images to see the entries. To add a service, copy an entry in config/images.yaml."
+      end
+      let? old = fn tk_images_get ${name} current
+      if previous-version
+        images-set ${name} previous ${previous-version}
+      elif old and old != ${tag}
+        images-set ${name} previous ${old}
+      end
+      images-set ${name} current ${tag}
+    runs:
+      - "No tool is started. The script rewrites one entry of config/images.yaml (or --image-list); every other line stays as it is."
+    ex: ["--name java-api-server --tag 1.0.1 --dry-run", "--name java-api-server --tag 1.0.1", "--name java-api-server --tag 1.0.1 --previous-version 1.0.0"]
+    noauto_ex: true
+    x: "Correcting one line in the stock book by hand. Nothing on the shelves moves: this script only writes down which version counts as the current one."
+    w: ["compare-images says DIFFERENT because a version was deployed in another way, and the list must follow.", "You want upgrade-image to roll out a version later: write it into the list now, then run upgrade-image --name SERVICE without --tag."]
+    perms: ["None in the cluster. Changes one entry in config/images.yaml (or the file given with --image-list)."]
+    notes:
+      - "Only the lines of this entry change; comments and all other entries stay exactly as they are."
+      - "--dry-run shows what would be written. It is a preview: nothing is sent to a cluster, because this script never talks to one."
+      - "upgrade-image and promote-image-upgrade update the list by themselves. You only need this script for corrections."
+      - "Keep the list in version control (Git): then every version change has an author, a date and a way back."
+    rel: [list-images, compare-images, upgrade-image]
+
+  check-image-upgrade-prerequisites:
+    p: Check that a service can be upgraded with two lanes - list entry, running Helm release, Istio, routes, test pod and room for high availability.
+    a: [*svc, *ns, *frompod, *skiphttp, *list]
+    op: read
+    deps: [helm]
+    b: |
+      images-use ${name}
+      let strategy = fn tk_images_get ${name} strategy
+      let listed = fn tk_images_get ${name} current
+      let image = fn tk_images_get ${name} image
+      report "Can ${name} be upgraded?"
+      field "Service" "${name} in namespace ${NS}"
+      field "Image list" "${image}, version ${listed}, strategy ${strategy}"
+      check "The service is deployed (Deployment ${name})" ok "" 6 "There is no Deployment ${name} in this namespace. Deploy the service first; an upgrade needs a running version." "list-helm-releases get-deployment-status" kn get deployment ${name} -o name
+      check "It was installed with the chart helm/java-application" match '^java-application-' 16 "The upgrade copies a Helm release of that chart. A workload installed in another way needs its own upgrade." "list-helm-releases" tpl '{{if .metadata.labels}}{{index .metadata.labels "helm.sh/chart"}}{{end}}' deployment ${name}
+      check "The Helm release ${name} exists" ok "" 6 "The upgrade reads the settings of the Helm release ${name}." "list-helm-releases get-helm-release-status" h status ${name} --namespace=${NS}
+      check "No other upgrade of ${name} is in progress" fail "" 17 "A new-version lane exists already. Finish it with promote-image-upgrade or undo it with rollback-image-upgrade." "get-image-upgrade-status rollback-image-upgrade" fn tk_lane_exists ${name}
+      wcheck "High availability: two or more pods of the current version are Ready" match '^([2-9]|[1-9][0-9]+)/' 20 "With one pod there is no spare when a pod crashes or a node is emptied. Run the service with two or more pods." "upgrade-java-application get-deployment-status" tpl @ready-of deployment ${name}
+      if strategy == rolling
+        field "How it is upgraded" "rolling update: the pods are replaced one by one, Helm undoes the change when the new pods do not become Ready"
+      else
+        field "How it is upgraded" "two lanes: new version next to the old one, requests moved by Istio"
+        check "Istio is installed (the cluster knows VirtualServices)" ok "" 16 "Requests are moved between the versions with Istio VirtualServices. Install Istio, or write strategy: rolling into the entry of this service in the image list." "detect-istio-installation install-istiod" k get crd virtualservices.networking.istio.io -o name
+        wcheck "The pods of ${name} have an Istio sidecar" match 'istio-proxy' 20 "The pods have no istio-proxy container. Callers inside the cluster that have no sidecar go straight to the Service and keep reaching the current version; only routes at the gateway are moved. (In ambient mode a waypoint proxy does this work.)" "check-sidecar-injection enable-sidecar-injection" tpl '{{range .items}}{{range .spec.initContainers}}{{.name}} {{end}}{{range .spec.containers}}{{.name}} {{end}}{{end}}' pods --selector=app.kubernetes.io/instance=${name}
+        wcheck "No autoscaler changes the size of ${name} during the upgrade" empty "" 20 "An autoscaler sets the number of pods of the main lane by its load. While the new lane takes the requests the main lane has none, so the autoscaler makes it smaller (KEDA with a minimum of 0: down to no pod). When the requests come back - at the end of the upgrade, or when you go back - the main lane has to grow again first. The new lane is not autoscaled: it keeps the number of pods it starts with (--replicas). For the time of the upgrade hold the size: pause-scaled-object and afterwards resume-scaled-object, or raise the minimum of a plain autoscaler with update-hpa." "pause-scaled-object resume-scaled-object get-hpa update-hpa" fn tk_lane_autoscalers ${name}
+        check "No route still names a new lane of ${name}" match '^0?$' 17 "Routes still send requests to ${name}-candidate although no upgrade is in progress (an upgrade was interrupted, or the lane was removed by hand). Put the routes back with rollback-image-upgrade." "rollback-image-upgrade get-image-upgrade-status" fn tk_lane_weight ${name}
+        wcheck "Every route to ${name} is a plain route the toolkit can change" empty "" 20 "These routes have several destinations, subsets or settings per destination. They are left alone during an upgrade; set their weights by hand." "get-virtual-services describe-virtual-service create-traffic-split" grep 'not a plain route' fn tk_lane_routes ${name}
+        wcheck "Every port of the Service ${name} says its protocol" empty "" 20 "Istio reads the protocol of a port from its name (http-..., grpc-..., tcp-...) or from appProtocol. For the ports shown it has to guess, and the route the toolkit writes for callers inside the mesh does not cover them. Give the ports of the Service a name that starts with the protocol." "get-service-ports describe-service" grepv '^[0-9]+ (http|http2|https|grpc|grpc-web|tcp|tls|mongo|mysql|redis|udp)(-.*)?$' tpl '{{range .spec.ports}}{{if not .appProtocol}}{{.port}} {{.name}}{{"\n"}}{{end}}{{end}}' service ${name}
+        evidence "Routes to ${name} now (VirtualService, route, applies to, main lane %, new lane %, changed by)" fn tk_lane_routes ${name}
+        if skip-http-tests
+          skip "The test pod is Ready" "--skip-http-tests was given"
+        else
+          check "The test pod ${from-pod} is Ready" eq "True" 6 "The tests send their requests from a test pod inside the cluster. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test), or pass --skip-http-tests." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+        end
+      end
+      endreport
+    ex: ["--name java-api-server", "--name java-api-server --from-pod tk-mesh-test", "--name java-web-client --namespace demo --output json"]
+    noauto_ex: true
+    x: "Before a second checkout lane is opened, the manager checks a few things: is the lane on the plan, is there staff for it, do the signs at the entrance work, and is somebody free to try the new till first?"
+    w: ["Before the first upgrade of a service, to find what is missing.", "upgrade-image runs it by itself as its first step."]
+    perms: ["Read deployments, pods, services, horizontal pod autoscalers and custom resource definitions; read VirtualServices in all namespaces; read Helm releases (Secrets) in the namespace."]
+    notes:
+      - *lanes
+      - *meshonly
+      - "A warning does not stop an upgrade; a failed check does (upgrade-image stops before it changes anything)."
+      - "The new version needs room: during an upgrade the service runs with twice its pods."
+    rel: [upgrade-image, start-image-upgrade, deploy-mesh-test-pod, get-virtual-services, check-sidecar-injection, pause-scaled-object, resume-scaled-object]
+
+  start-image-upgrade:
+    p: Start the new version of a service next to the running one (step 1 of an upgrade) - it gets no requests yet.
+    a: [*svc, "tag+|name|New version (image tag) to try", "replicas|posint|Pods for the new version (default: as many as the current version wants, at least 2)", *ns, no-wait, *list]
+    op: change
+    deps: [helm]
+    b: |
+      if tag == latest
+        fail 2 "The tag 'latest' is not a version. Give a fixed tag such as 1.0.1, so that you always know which build is running."
+      end
+      images-use ${name}
+      let strategy = fn tk_images_get ${name} strategy
+      if strategy == rolling
+        fail 16 "${name} has strategy: rolling in the image list: its pods are replaced one by one, without a second lane. Run upgrade-image --name ${name} --tag ${tag}."
+      end
+      let? running = fn tk_lane_tag ${name} candidate
+      if running and running != ${tag}
+        fail 17 "An upgrade of ${name} to version ${running} is in progress already. Finish it with promote-image-upgrade or undo it with rollback-image-upgrade before you start another one."
+      end
+      lane-start ${name} ${tag}
+      if !dry-run
+        note "Next: test-image-candidate --name ${name}  then  shift-image-traffic --name ${name}. Undo at any time: rollback-image-upgrade --name ${name}"
+      end
+    runs:
+      - *r_list
+      - *r_lane
+      - "kubectl get deployment <name> -o go-template=<chart, labels, service account, wanted pods>"
+      - "helm get values <name> --namespace=<ns> -o yaml"
+      - *r_helm_new
+    ex: ["--name java-api-server --tag 1.0.1 --dry-run", "--name java-api-server --tag 1.0.1", "--name java-api-server --tag 1.0.1 --replicas 3 --timeout 10m"]
+    noauto_ex: true
+    x: "The store opens a second checkout lane with the new till software, right next to the old lane. No customer is sent there yet: the lane is only switched on and staffed."
+    w: ["You want to drive an upgrade by hand, step by step.", "You want to look at a new version inside the cluster before anybody uses it."]
+    perms: ["Install a Helm release in the namespace (create deployments, services and what else the chart holds); read the current release."]
+    downtime: "None. The current version is not touched."
+    notes:
+      - *lanes
+      - "The new lane is a second Helm release NAME-candidate of the same chart. It gets every setting of the current release, the image from the image list with the new tag, the same service account (so the mesh sees the same identity) and at least two pods spread over the nodes."
+      - "The image must be reachable for the cluster: on Kind run load-java-image-kind first; with a registry run push-java-docker-image."
+      - "Helm waits until the new pods are Ready (--timeout). When they do not become Ready the script ends with an error and the current version keeps serving; look with get-image-upgrade-status and remove the lane with rollback-image-upgrade."
+      - "Running it again with the same tag is safe. A different tag is refused while an upgrade is in progress."
+      - "This step changes the image version only. To change settings as well, use the deploy script of the service."
+      - "--dry-run lets Helm render the new lane and the API server check it; nothing is created."
+    rel: [test-image-candidate, shift-image-traffic, promote-image-upgrade, rollback-image-upgrade, upgrade-image, get-image-upgrade-status]
+
+  test-image-candidate:
+    p: Test the new version of a service before it gets any requests (step 2 of an upgrade) - pods, restarts, health endpoint and a smoke request.
+    a: [*svc, *ns, *frompod, *maxtime, *skiphttp, *list]
+    op: read
+    b: |
+      images-use ${name}
+      set max-error-rate = off
+      let? health = fn tk_images_url ${name} health candidate
+      let? smoke = fn tk_images_url ${name} smoke candidate
+      let? smokenow = fn tk_images_url ${name} smoke current
+      let? tag = fn tk_lane_tag ${name} candidate
+      report "Test of the new version of ${name}"
+      field "New version" "${name}-candidate in namespace ${NS}, version ${tag}"
+      check "The new version is deployed" ok "" 6 "There is no Deployment ${name}-candidate in this namespace. Run start-image-upgrade first." "start-image-upgrade get-image-upgrade-status" kn get deployment ${name}-candidate -o name
+      check "Every pod is Ready and no container restarted" empty "" 15 "A version whose pods are not Ready or keep restarting must not get requests. Look at the events and the logs of the pods." "get-pod-events get-pod-logs diagnose-crashloop diagnose-image-pull" grep ^PROBLEM fn tk_lane_gate ${name}
+      if skip-http-tests
+        skip "Health request" "--skip-http-tests was given"
+        skip "Smoke request" "--skip-http-tests was given"
+      else
+        check "The test pod ${from-pod} is Ready" eq "True" 6 "The test requests are sent from a test pod inside the cluster. Create it with deploy-curl-test-pod (inside a mesh: deploy-mesh-test-pod and --from-pod tk-mesh-test), or pass --skip-http-tests." "deploy-curl-test-pod deploy-mesh-test-pod" tpl '{{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}}' pod ${from-pod}
+        if health
+          field "Health request" "${health}"
+          check "Health: the new version says it is ready (200)" eq 200 15 "000 = no answer (wrong port, or blocked by a network or mesh policy). 503 = the application runs but is not ready." "get-pod-logs diagnose-probe-failure" fn tk_pod_http ${NS} ${from-pod} GET ${health} "" ${max-time}
+        else
+          skip "Health request" "the entry in the image list has no health address"
+        end
+        if smoke
+          let? want = fn tk_pod_http ${NS} ${from-pod} GET ${smokenow} "" ${max-time}
+          field "Smoke request" "${smoke}"
+          check "Smoke: the new version answers, and not with a server error" match '^[1-4][0-9][0-9]$' 15 "000 = no answer. 5xx = the new version fails on a harmless request." "get-pod-logs diagnose-503" fn tk_pod_http ${NS} ${from-pod} GET ${smoke} "" ${max-time}
+          check "Smoke: the new version answers like the current one (${want})" eq ${want} 15 "The same request gets another HTTP status from the new version than from the current one. If that is what the new version is meant to do, go on by hand with shift-image-traffic." "get-pod-logs" fn tk_pod_http ${NS} ${from-pod} GET ${smoke} "" ${max-time}
+        else
+          skip "Smoke request" "the entry in the image list has no smoke address"
+        end
+      end
+      endreport
+    ex: ["--name java-api-server", "--name java-api-server --from-pod tk-mesh-test", "--name java-api-server --skip-http-tests --output json"]
+    noauto_ex: true
+    x: "A staff member takes a basket through the new lane before any customer does: does the till start, does it scan, does a receipt come out? Only a lane that passes this trial gets customers."
+    w: ["After start-image-upgrade, before any request is moved.", "Again at any time while the new version runs.", "upgrade-image runs it by itself as its second step."]
+    perms: ["Read deployments and pods; run a command in the test pod (pods/exec)."]
+    notes:
+      - "The requests go straight to the Service NAME-candidate, from a test pod inside the cluster. No user request is involved."
+      - "Health and smoke address come from the entry in the image list (health, smoke). The smoke request should be harmless and need no sign-in, for example the start page."
+      - "The smoke test compares the HTTP status of the new version with the status of the current one for the same request. It does not compare the content."
+      - "With STRICT mutual TLS use a test pod with a sidecar: deploy-mesh-test-pod and --from-pod tk-mesh-test."
+      - "Add your own tests here: call this script, then run your checks against http://NAME-candidate.NAMESPACE.svc:PORT, and only then move requests."
+      - "Exit code 0: all tests passed. 15: a test failed. 6: the new version or the test pod is missing."
+    rel: [start-image-upgrade, shift-image-traffic, rollback-image-upgrade, deploy-mesh-test-pod, check-java-health]
+
+  set-image-traffic:
+    p: Send a share of the requests for a service to its new version and the rest to the current one - on every Istio route to the service.
+    a: [*svc, "percent+|int|Share of the requests for the new version, 0 to 100 (0 puts every route back as it was)", *force, *ns, *list]
+    op: change
+    b: |
+      images-use ${name}
+      lane-weights ${name} ${percent}
+    runs:
+      - *r_list
+      - *r_main
+      - *r_cand
+      - *r_routes
+      - *r_svc
+      - *r_ports
+      - *r_patch
+      - *r_apply
+      - *r_delete
+    ex: ["--name java-api-server --percent 10 --dry-run", "--name java-api-server --percent 10", "--name java-api-server --percent 100", "--name java-api-server --percent 0"]
+    noauto_ex: true
+    x: "The person at the entrance sends, say, one of every ten customers to the new checkout lane and the others to the old one. This script tells that person the number."
+    w: ["You drive an upgrade by hand and want to choose every share yourself.", "You want to keep a small share on the new version for a longer time and watch it.", "To put every request back on the current version at once (--percent 0)."]
+    perms: ["Read deployments and services in the namespace and VirtualServices in all namespaces; patch the VirtualServices that route to the service; create and delete the VirtualService NAME-lanes in the namespace of the service."]
+    downtime: "None. Both versions are running; only the share changes."
+    notes:
+      - *routes
+      - *plain
+      - *backform
+      - *gitops
+      - *meshonly
+      - "The share is a share of REQUESTS, not of users: one user can reach both versions with two clicks. Services that keep a session in the pod should switch in one step (steps: \"100\" in the image list)."
+      - "This script does not look at the health of the new version. shift-image-traffic does, and goes back by itself."
+      - *guard
+      - "--force sends the requests to the main lane anyway. Use it only when the new version must not get another request, whatever the cost."
+      - "--dry-run sends every route change to the API server for checking; nothing is changed."
+      - *nottested
+    rel: [shift-image-traffic, get-image-upgrade-status, promote-image-upgrade, rollback-image-upgrade, get-virtual-services, create-traffic-split]
+
+  shift-image-traffic:
+    p: Move the requests to the new version step by step (step 3 of an upgrade), watch its health after every step, and go back by itself when it is unhealthy.
+    a: [*svc, "steps|str|Shares to walk through, for example 10,50,100 (default: the steps of the entry in the image list)", *pause, *maxerr, *ns, *list]
+    op: change
+    b: |
+      images-use ${name}
+      if !steps
+        let steps = fn tk_images_get ${name} steps
+      end
+      lane-rollout ${name} ${steps} ${pause}
+    runs:
+      - *r_list
+      - "For every step:"
+      - *r_main
+      - *r_cand
+      - *r_routes
+      - *r_svc
+      - *r_ports
+      - *r_patch
+      - *r_apply
+      - *r_pods
+      - *r_prom
+      - "At the first problem: the same route commands with 0% for the new lane, and:"
+      - *r_delete
+    ex: ["--name java-api-server --dry-run", "--name java-api-server", "--name java-api-server --steps 5,25,50,100 --pause 60", "--name java-web-client --steps 100 --max-error-rate off"]
+    noauto_ex: true
+    x: "First one of ten customers goes to the new checkout lane, then half of them, then all. After every change the manager watches the lane for a moment. At the first sign of trouble everybody is sent back to the old lane, which never closed."
+    w: ["After test-image-candidate passed.", "upgrade-image runs it by itself as its third step."]
+    perms: ["Like set-image-traffic, and read deployments and pods. For the share of failed requests: read access to Prometheus (PROMETHEUS_URL, or the service proxy in the monitoring namespace)."]
+    downtime: "None. When the new version turns out unhealthy, the requests that reached it in that step may have failed; everything else stays on the current version."
+    notes:
+      - "After every step the script waits (--pause) and then checks: every pod of the new version Ready, no container restarted, and - when Prometheus answers - at most --max-error-rate percent of failed requests (HTTP 5xx) in the last minute."
+      - "A check that could not be made is printed as 'not checked'. It is never counted as passed and it does not stop the step."
+      - "At the first problem every route goes back to 0% for the new version and the script ends with exit code 15. The new version keeps running without requests so that you can look at it."
+      - "The new lane is not autoscaled: it keeps the pods it started with. An autoscaler of the main lane keeps working and makes the main lane smaller while it gets fewer requests - check-image-upgrade-prerequisites warns about that and names the way to hold its size."
+      - "Steps like 10,50,100 are a canary: a small share first. A single step 100 is a blue-green switch."
+      - *routes
+      - *plain
+      - *backform
+      - *gitops
+      - *nottested
+    rel: [test-image-candidate, set-image-traffic, promote-image-upgrade, rollback-image-upgrade, get-image-upgrade-status, upgrade-image]
+
+  get-image-upgrade-status:
+    p: Show where an upgrade stands - the version of each lane, ready pods, the share of requests on every route and the health of the new version.
+    a: [*svc, *maxerr, *ns, *list]
+    op: read
+    deps: [helm]
+    b: |
+      images-use ${name}
+      let listed = fn tk_images_get ${name} current
+      let? before = fn tk_images_get ${name} previous
+      default before = none
+      let? cur = fn tk_lane_tag ${name} current
+      default cur = "not deployed"
+      let? new = fn tk_lane_tag ${name} candidate
+      default new = "no Deployment"
+      report "Image upgrade of ${name}"
+      field "Service" "${name} in namespace ${NS}"
+      field "Image list" "current ${listed}, previous ${before}"
+      field "Current version" "${cur}"
+      show "Current version: ready pods / wanted pods" tpl @ready-of deployment ${name}
+      if ok fn tk_lane_exists ${name}
+        field "Upgrade" "IN PROGRESS"
+        field "New version" "${new}"
+        show "New version: ready pods / wanted pods" tpl @ready-of deployment ${name}-candidate
+        show "Share of requests for the new version (percent)" fn tk_lane_weight ${name}
+        evidence "Routes (VirtualService, route, applies to, main lane %, new lane %, changed by)" fn tk_lane_routes ${name}
+        evidence "Health of the new version (state, check, detail)" fn tk_lane_gate ${name}
+        field "Go on" "test-image-candidate, shift-image-traffic, promote-image-upgrade - or go back with rollback-image-upgrade"
+      else
+        field "Upgrade" "none in progress"
+        evidence "Routes (VirtualService, route, applies to, main lane %, new lane %, changed by)" fn tk_lane_routes ${name}
+      end
+      endreport
+    ex: ["--name java-api-server", "--name java-api-server --output json", "--name java-web-client --namespace demo"]
+    noauto_ex: true
+    x: "A look at both checkout lanes: which software runs on each, are they staffed, and how many customers are sent where."
+    w: ["During an upgrade, to see how far it is.", "After a script stopped with an error, before you decide to go on or to go back.", "To see the routes to a service and which of them the toolkit can change."]
+    perms: ["Read deployments and pods; read VirtualServices in all namespaces; read Helm releases (Secrets) in the namespace; read access to Prometheus for the share of failed requests."]
+    notes:
+      - "'mixed' as share means that the routes do not agree (for example after a route change failed part of the way). set-image-traffic or rollback-image-upgrade makes them agree again."
+      - "When the cluster has no Istio the routes are shown as unavailable; everything else still works."
+      - "NOT CHECKED in the health lines means that Prometheus could not be asked or has no numbers yet. It is not a pass."
+    rel: [upgrade-image, shift-image-traffic, promote-image-upgrade, rollback-image-upgrade, compare-images, get-virtual-services]
+
+  promote-image-upgrade:
+    p: Make the new version the current one (step 4 of an upgrade) - all requests go to it, the main release is upgraded, the extra lane is removed and the image list is updated.
+    a: [*svc, *maxerr, *drain, *ns, *list]
+    op: change
+    deps: [helm]
+    b: |
+      images-use ${name}
+      if !ok fn tk_lane_exists ${name}
+        fail 6 "No upgrade of ${name} is in progress in namespace ${NS}: there is no new-version lane. Start one with start-image-upgrade, or run the whole process with upgrade-image."
+      end
+      let tag = fn tk_lane_tag ${name} candidate
+      if !tag
+        fail 15 "The new-version lane of ${name} has no Deployment (its installation did not finish). Remove it with rollback-image-upgrade and start again."
+      end
+      let old = fn tk_lane_tag ${name} current
+      let? problems = grep ^PROBLEM fn tk_lane_gate ${name}
+      if problems
+        note "${problems}"
+        fail 15 "The new version of ${name} is not healthy (see the lines above), so it was not made the current one. Fix it, or go back with rollback-image-upgrade."
+      end
+      note "Promote ${name}: version ${old} -> ${tag}"
+      note "1/4 All requests go to the new version."
+      lane-weights ${name} 100
+      note "2/4 The main release ${name} is upgraded to ${tag} (rolling update; it gets no requests meanwhile)."
+      lane-promote ${name} ${tag}
+      note "3/4 The requests go back to the main release, which runs ${tag} now."
+      lane-weights ${name} 0
+      note "4/4 The extra lane is removed."
+      lane-remove ${name} ${drain-seconds}
+      if !dry-run
+        if old and old != ${tag}
+          images-set ${name} previous ${old}
+        end
+        images-set ${name} current ${tag}
+        note "Done: ${name} runs version ${tag}. To return to ${old}: rollback-image-upgrade --name ${name}"
+      end
+    runs:
+      - *r_list
+      - *r_lane
+      - *r_cand
+      - *r_main
+      - *r_pods
+      - *r_prom
+      - *r_routes
+      - *r_svc
+      - *r_ports
+      - *r_patch
+      - *r_apply
+      - *r_helm_main
+      - *r_delete
+      - *r_helm_rm
+      - "Then the image list is written: previous = the old version, current = the new one."
+    ex: ["--name java-api-server --dry-run", "--name java-api-server", "--name java-api-server --drain-seconds 60 --timeout 10m"]
+    noauto_ex: true
+    x: "The new checkout lane has proven itself. Now the old lane gets the new till software too, the customers go back to the main lane, and the temporary lane is closed. Last, the stock book is corrected: new version in, old version noted as the one before."
+    w: ["shift-image-traffic reached its last step and the new version is healthy.", "After upgrade-image --hold, when you are sure about the new version."]
+    perms: ["Like set-image-traffic; upgrade the Helm release of the service; uninstall the Helm release NAME-candidate."]
+    downtime: "None. The main release is upgraded while all requests go to the new-version lane; they come back only when it is Ready."
+    notes:
+      - "Order: (1) all requests to the new lane, (2) main release upgraded with a rolling update - Helm undoes it by itself when the new pods do not become Ready, (3) requests back to the main release, (4) wait --drain-seconds, remove the extra lane, (5) image list: previous = old version, current = new version."
+      - "If step 2 fails, all requests stay on the new-version lane and the main release is back on the old version. Nothing is lost: run the script again, or go back with rollback-image-upgrade."
+      - "Before step 3 the script looks at the pods of the main release. With no Ready pod (an autoscaler or somebody scaled it to zero) it stops with exit code 15 and all requests stay on the new-version lane, which still runs. Start the main release, then run the script again."
+      - "Until this script has run, the old version is still running: going back takes seconds. Afterwards going back means rolling the previous version out again (rollback-image-upgrade does that)."
+      - "The image list is a file on this computer. Commit it to version control after an upgrade."
+      - "--dry-run checks every change with the API server and with Helm; nothing is changed and the image list is not written."
+      - *nottested
+    rel: [upgrade-image, shift-image-traffic, rollback-image-upgrade, get-image-upgrade-status, compare-images, list-images]
+
+  rollback-image-upgrade:
+    p: Go back to the version before - in seconds while an upgrade is in progress, and by rolling out the previous version again after it was finished.
+    a: [*svc, *drain, *pause, *frompod, *skiphttp, *force, *ns, *list]
+    op: change
+    deps: [helm]
+    b: |
+      images-use ${name}
+      let cur = fn tk_lane_tag ${name} current
+      let? share = fn tk_lane_weight ${name}
+      if ok fn tk_lane_exists ${name}
+        note "An upgrade of ${name} is in progress. The requests go back to the main lane, which kept version ${cur} the whole time."
+        lane-weights ${name} 0
+        lane-remove ${name} ${drain-seconds}
+        if !dry-run
+          note "Rolled back: every request for ${name} goes to version ${cur} again, as before the upgrade. The image list was not changed."
+        end
+      elif share and share != 0
+        note "There is no new-version lane of ${name}, but routes still send requests to it (an upgrade was interrupted, or the lane was removed by hand). The routes are put back."
+        lane-weights ${name} 0
+      else
+        let? before = fn tk_images_get ${name} previous
+        if !before
+          fail 6 "Nothing to go back to: no upgrade of ${name} is in progress and the image list has no previous version for it. To go to a certain version run upgrade-image --name ${name} --tag VERSION."
+        end
+        if before == ${cur}
+          fail 6 "${name} runs version ${cur}, which is also the previous version in the image list. Nothing to go back to."
+        end
+        confirm "About to return ${name} in namespace ${NS} from version ${cur} to the previous version ${before}."
+        note "No upgrade is in progress, so the previous version ${before} is rolled out again with the same safe process, in one step."
+        call upgrade-image --name ${name} --tag ${before} --steps 100 --pause ${pause} --drain-seconds ${drain-seconds} --from-pod ${from-pod} --namespace ${NS} [--image-list=${image-list}] ?skip-http-tests:--skip-http-tests
+      end
+    runs:
+      - *r_list
+      - *r_main
+      - *r_lane
+      - *r_cand
+      - *r_routes
+      - *r_patch
+      - *r_delete
+      - *r_helm_rm
+      - "After a finished upgrade instead: toolkit script: upgrade-image --name <name> --tag <previous version> --steps 100 --pause <pause> --drain-seconds <drain-seconds> --from-pod <from-pod> --namespace <ns> [--image-list=<image-list>] [--skip-http-tests]"
+    ex: ["--name java-api-server --dry-run", "--name java-api-server", "--name java-api-server --yes", "--name java-api-server --drain-seconds 0"]
+    noauto_ex: true
+    x: "Everybody back to the old checkout lane - it never closed, so nobody has to wait. If the temporary lane is gone already, going back means opening a lane with the previous software once more and moving the customers over."
+    w: ["The new version misbehaves while an upgrade is in progress.", "upgrade-image or shift-image-traffic stopped with an error and you want the state from before.", "A finished upgrade turns out to be a mistake."]
+    perms: ["Like set-image-traffic; uninstall the Helm release NAME-candidate. After a finished upgrade: everything upgrade-image needs."]
+    downtime: "None. While an upgrade is in progress the old version is still running and takes all requests at once."
+    notes:
+      - "WHILE AN UPGRADE IS IN PROGRESS (a lane NAME-candidate exists): every route goes back to the current version at once, then the script waits --drain-seconds and removes the new-version lane. No confirmation is asked, because this is the safe direction. The image list is not touched."
+      - "AFTER promote-image-upgrade: the old version is gone, so it is rolled out again: upgrade-image --tag PREVIOUS in one step (new lane, tests, switch, tidy up). This changes what users get, so the script asks first (--yes answers for you). Afterwards the list has the two versions swapped; running the script once more brings the newer version back."
+      - "Safe to run twice: when nothing is left to undo it says so."
+      - *guard
+      - "--force sends the requests back anyway and removes the new-version lane. Use it only when the new version must not get another request, whatever the cost."
+      - "Routes that still name a lane that no longer exists (somebody removed it by hand, or a script was interrupted) are put back too."
+      - "Database changes are not undone. A new version that changed the database must stay able to work with the old one - that is a rule for the application, not something a route can fix."
+      - *nottested
+    rel: [upgrade-image, get-image-upgrade-status, promote-image-upgrade, set-image-traffic, compare-images, rollback-helm-release]
+
+  upgrade-image:
+    p: Upgrade one service to a new image version in one command - new version next to the old one, tests, requests moved with Istio, made permanent - and back by itself when a check fails.
+    a:
+      - *svc
+      - "tag|name|New version (image tag). Default: the version written in the image list (roll out what the list says)"
+      - "steps|str|Shares of requests for the new version, for example 10,50,100 (default: the steps of the entry in the image list)"
+      - *pause
+      - "replicas|posint|Pods for the new version (default: as many as the current version wants, at least 2)"
+      - *maxerr
+      - *drain
+      - *frompod
+      - *maxtime
+      - *skiphttp
+      - "hold!|Stop when all requests go to the new version and keep the old version running, so that going back takes seconds. Finish later with promote-image-upgrade"
+      - "keep-on-failure!|When a check fails, leave the new version running without requests so that you can look at it"
+      - *ns
+      - *list
+    op: change
+    deps: [helm]
+    b: |
+      images-use ${name}
+      let listed = fn tk_images_get ${name} current
+      default tag = ${listed}
+      if tag == latest
+        fail 2 "The tag 'latest' is not a version. Give a fixed tag such as 1.0.1, so that you always know which build is running."
+      end
+      let strategy = fn tk_images_get ${name} strategy
+      let cur = fn tk_lane_tag ${name} current
+      if !cur
+        fail 6 "${name} is not deployed in namespace ${NS}. An upgrade needs a running version: deploy the service first."
+      end
+      if ok fn tk_lane_exists ${name}
+        fail 17 "An upgrade of ${name} is in progress already. Look at it with get-image-upgrade-status, finish it with promote-image-upgrade or undo it with rollback-image-upgrade."
+      end
+      if cur == ${tag}
+        note "${name} runs version ${tag} already. Nothing to roll out."
+        images-set ${name} current ${tag}
+      elif strategy == rolling
+        note "Upgrade ${name}: version ${cur} -> ${tag}, strategy rolling (the pods are replaced one by one)."
+        lane-promote ${name} ${tag}
+        if !dry-run
+          images-set ${name} previous ${cur}
+          images-set ${name} current ${tag}
+          note "Done: ${name} runs version ${tag}. To return to ${cur}: rollback-image-upgrade --name ${name}"
+        end
+      else
+        let liststeps = fn tk_images_get ${name} steps
+        default steps = ${liststeps}
+        note "Upgrade ${name}: version ${cur} -> ${tag}, strategy route, steps ${steps}%"
+        note "=== Before the start: can it be upgraded? ==="
+        call check-image-upgrade-prerequisites --name ${name} --namespace ${NS} --from-pod ${from-pod} [--image-list=${image-list}] ?skip-http-tests:--skip-http-tests
+        note "=== Step 1 of 4: start the new version next to the current one ==="
+        call start-image-upgrade --name ${name} --tag ${tag} --namespace ${NS} [--replicas=${replicas}] [--timeout=${timeout}] [--image-list=${image-list}]
+        if dry-run
+          note "PREVIEW ONLY for the steps that follow (they need the new version to exist, and a dry run does not create it):"
+          note "  Step 2: test-image-candidate - pods Ready, no restarts, health and smoke request to ${name}-candidate"
+          note "  Step 3: shift-image-traffic - ${steps}% of the requests, ${pause} second(s) of watching after every step, back to 0% at the first problem"
+          if hold
+            note "  Step 4: none (--hold). The old version would keep running until promote-image-upgrade."
+          else
+            note "  Step 4: promote-image-upgrade - main release to ${tag}, extra lane removed, image list updated"
+          end
+        else
+          note "=== Step 2 of 4: test the new version before it gets requests ==="
+          trycall test-image-candidate --name ${name} --namespace ${NS} --from-pod ${from-pod} --max-time ${max-time} [--image-list=${image-list}] ?skip-http-tests:--skip-http-tests
+          if RC != 0
+            set code = ${RC}
+            if keep-on-failure
+              note "The new version of ${name} did not pass its tests (exit code ${code}). It was left running WITHOUT requests (--keep-on-failure). Remove it with rollback-image-upgrade --name ${name}"
+            else
+              note "The new version of ${name} did not pass its tests (exit code ${code}). No request ever reached it. It is removed now."
+              trycall rollback-image-upgrade --name ${name} --namespace ${NS} --drain-seconds 0 [--image-list=${image-list}]
+            end
+            fail 15 "The upgrade of ${name} to ${tag} was stopped: the new version did not pass its tests. Users kept version ${cur} the whole time."
+          end
+          note "=== Step 3 of 4: move the requests to the new version ==="
+          trycall shift-image-traffic --name ${name} --steps ${steps} --pause ${pause} --max-error-rate ${max-error-rate} --namespace ${NS} [--image-list=${image-list}]
+          if RC != 0
+            set code = ${RC}
+            if keep-on-failure
+              note "The new version of ${name} was left running WITHOUT requests (--keep-on-failure). Remove it with rollback-image-upgrade --name ${name}"
+            else
+              trycall rollback-image-upgrade --name ${name} --namespace ${NS} --drain-seconds ${drain-seconds} [--image-list=${image-list}]
+            end
+            fail ${code} "The upgrade of ${name} to ${tag} was stopped while the requests were moved (exit code ${code}). Every request goes to version ${cur} again."
+          end
+          if hold
+            note "=== Step 4 of 4: not done (--hold) ==="
+            note "All requests for ${name} go to the new version ${tag}. The old version ${cur} is still running and gets no requests."
+            note "Go back in seconds: rollback-image-upgrade --name ${name}     Make it permanent: promote-image-upgrade --name ${name}"
+          else
+            note "=== Step 4 of 4: make the new version the current one ==="
+            call promote-image-upgrade --name ${name} --namespace ${NS} --max-error-rate ${max-error-rate} --drain-seconds ${drain-seconds} [--timeout=${timeout}] [--image-list=${image-list}]
+          end
+        end
+      end
+    ex:
+      - "--name java-api-server --tag 1.0.1 --dry-run"
+      - "--name java-api-server --tag 1.0.1"
+      - "--name java-api-server --tag 1.0.1 --steps 5,25,50,100 --pause 60"
+      - "--name java-web-client --tag 1.0.1 --from-pod tk-mesh-test --hold"
+      - "--name java-mtls-server --tag 1.0.1"
+      - "--name java-api-server"
+    noauto_ex: true
+    x: "The store wants new till software. It does not switch every till at once. It opens one extra lane with the new software, lets a staff member try it, then sends one of ten customers there, then half, then all - and watches. If anything looks wrong, everybody goes back to the old lane, which never closed. Only when the new lane has proven itself are the other tills updated and the extra lane closed."
+    w: ["A new image version of a service must go live without downtime.", "The image list says another version than the cluster runs (compare-images): run it without --tag to roll out what the list says.", "You want one command that tests, moves the requests and can undo itself."]
+    perms: ["Everything the single steps need: install, upgrade and uninstall Helm releases in the namespace; read deployments, pods, services; run a command in the test pod; read VirtualServices in all namespaces and patch those that route to the service."]
+    downtime: "None for services with strategy route: the current version serves until the new one has proven itself. Strategy rolling: none with two or more pods."
+    notes:
+      - "What happens (strategy route): check-image-upgrade-prerequisites, then (1) start-image-upgrade, (2) test-image-candidate, (3) shift-image-traffic, (4) promote-image-upgrade. Each of them is a script of its own that you can also run by hand."
+      - "Going back by itself: when a test fails or the new version turns unhealthy while requests are moved, every request goes back to the current version, the new version is removed and the script ends with an error (15 for a failed check). --keep-on-failure keeps the new version, without requests, for a look."
+      - "Autoscalers: the new version is not autoscaled during the upgrade, and an autoscaler of the current version makes it smaller while it gets fewer requests. The check at the start warns; hold the size with pause-scaled-object (afterwards resume-scaled-object) or a higher minimum (update-hpa)."
+      - "High availability: the new version starts with as many pods as the current one, at least two, spread over the nodes; no pod of the current version stops before the new one has taken over; a PodDisruptionBudget protects both."
+      - "--hold stops with all requests on the new version and the old version still running: the upgrade is live, and going back takes seconds. Finish with promote-image-upgrade."
+      - "Strategy rolling (services without HTTP requests to move): Kubernetes replaces the pods one by one and Helm puts the old version back when the new pods do not become Ready."
+      - "The image must be reachable for the cluster before you start: on Kind run load-java-image-kind; with a registry run push-java-docker-image."
+      - *gitops
+      - "When the script is interrupted (Ctrl+C, lost connection), nothing is undone by itself. get-image-upgrade-status shows where it stopped; rollback-image-upgrade puts everything back."
+      - "Platform components are not upgraded here: list-images names the script for each of them (for example upgrade-keycloak)."
+      - "--dry-run: the checks run, Helm renders the new lane and the API server checks it; the later steps are shown as a clearly marked preview, because a dry run does not create the new version they would work on."
+      - *nottested
+    rel: [rollback-image-upgrade, get-image-upgrade-status, list-images, compare-images, check-image-upgrade-prerequisites, start-image-upgrade, test-image-candidate, shift-image-traffic, promote-image-upgrade]

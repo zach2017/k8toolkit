@@ -90,7 +90,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: Keycloak loses its database at once and stops working
-  until a database is available again..
+  until a database is available again.
   Administrator permissions: not required.
   The data lives on a PersistentVolume. Removing the Helm release keeps the
   PersistentVolumeClaim; the data is only deleted when you delete the claim

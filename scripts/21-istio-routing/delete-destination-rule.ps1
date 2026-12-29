@@ -80,7 +80,7 @@ SAFETY
   confirmation (--yes to pre-authorize).
   Changes cluster resources: yes.
   Possible downtime: VirtualServices that route to a subset of this rule
-  answer HTTP 503 until the rule exists again..
+  answer HTTP 503 until the rule exists again.
   Administrator permissions: not required.
 
 REQUIRED DEPENDENCIES
