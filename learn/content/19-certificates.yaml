@@ -1,0 +1,148 @@
+id: certificates
+title: "Certificates and TLS"
+short: "Certificates"
+scripts: [38-certificates]
+picture: "A certificate is an ID card for a web address. It carries a **name** (which addresses it is for), two **dates** (valid from, valid until) and a **stamp** from an office people trust. A browser checks all three, every time. An ID card that ran out yesterday is refused, however real it is."
+background:
+  - "A **certificate** says: *this public key belongs to this host name*, signed by a **certificate authority (CA)**. The matching **private key** stays with the server and must never be shared. In Kubernetes the pair is stored in a Secret of type `kubernetes.io/tls` with the two entries `tls.crt` and `tls.key`."
+  - "A client accepts a certificate only if three things are right: the **name** fits the address it called, **today** lies between the two dates, and the **signature** leads to a CA the client trusts. The three typical errors map onto these three checks."
+  - "**cert-manager** does the paperwork for you. A **Certificate** object says which names you need; an **Issuer** or **ClusterIssuer** says who signs. cert-manager writes the Secret and renews it before it runs out."
+terms:
+  - ["CA", "certificate authority: the office whose stamp makes a certificate trusted"]
+  - ["SAN", "subject alternative name: the list of host names a certificate is valid for"]
+  - ["chain", "the certificate plus the CA certificates between it and a trusted root"]
+commands:
+  - title: "What does cert-manager say?"
+    cmd: |
+      kubectl get certificate,certificaterequest -A
+      kubectl get issuer,clusterissuer -A
+      kubectl describe certificate api-tls -n istio-ingress
+  - title: "Read a certificate that is stored in a Secret"
+    text: "This prints who it is for, who signed it, the two dates and the names. The private key is not touched."
+    cmd: "kubectl get secret api-tls -n istio-ingress -o jsonpath='{.data.tls\\.crt}' | base64 -d | openssl x509 -noout -subject -issuer -dates -ext subjectAltName"
+  - title: "Read the certificate a server really presents"
+    cmd: "openssl s_client -connect api.demo.local:443 -servername api.demo.local </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates"
+  - title: "Does the chain lead to my CA?"
+    cmd: |
+      openssl verify -CAfile ca.crt tls.crt
+      curl -sS --cacert ca.crt -o /dev/null -w '%{http_code}\n' https://api.demo.local/api/hello
+  - title: "Do key and certificate belong together? (The two lines must print the same.)"
+    cmd: |
+      openssl x509 -in tls.crt -noout -pubkey | openssl sha256
+      openssl pkey -in tls.key -pubout | openssl sha256
+  - title: "Store a pair by hand, or ask cert-manager to renew"
+    cmd: |
+      kubectl create secret tls api-tls -n istio-ingress --cert=tls.crt --key=tls.key
+      cmctl renew api-tls -n istio-ingress
+options:
+  - name: "cert-manager with a public CA (ACME, for example Let's Encrypt)"
+    pros: ["Browsers trust it without any set-up", "Renewal is automatic"]
+    cons: ["The name must be reachable or provable from the internet"]
+  - name: "cert-manager with your own CA"
+    pros: ["Works for internal names and air-gapped clusters", "Renewal is automatic"]
+    cons: ["Every client must be given your CA certificate to trust"]
+  - name: "Certificates made and stored by hand"
+    pros: ["No extra software"]
+    cons: ["Somebody has to remember the renewal - and one day nobody does"]
+best:
+  - "Automate renewal, and still alert when a certificate has fewer than 14 days left."
+  - "Never switch certificate checks off to make an error go away (`curl -k`, *trust all*). It is a tool for diagnosis only."
+  - "Put the full chain into `tls.crt`: your certificate first, then the CA certificates between it and the root."
+  - "A private key never goes into Git, an image, a ticket or a chat."
+questions:
+  - id: cert-expired
+    problem: "Clients report: certificate has expired."
+    q: "Since this morning every client gets `certificate has expired`. The site used cert-manager. Where do you look first?"
+    options:
+      - "At the Certificate object: its status and events say why the renewal did not happen"
+      - "At the pods of the app: they have to be restarted once a year to renew a certificate"
+      - "At the clients: when every client complains, their clocks are probably set wrong"
+      - "At the image tag: a certificate is renewed by rolling out a newer image of the app"
+    why: "cert-manager renews by itself - unless something stops it: an Issuer that was deleted, a failed check with the CA, a quota. The Certificate's `Ready` condition and its events name the reason."
+    look:
+      - text: "The dates the server shows, and what cert-manager reports."
+        cmd: |
+          openssl s_client -connect api.demo.local:443 -servername api.demo.local </dev/null 2>/dev/null | openssl x509 -noout -dates
+          kubectl describe certificate api-tls -n istio-ingress
+          kubectl get certificaterequest -n istio-ingress
+    fix:
+      - text: "Repair what the events name (often the Issuer), then ask for a renewal."
+        cmd: |
+          kubectl get clusterissuer
+          cmctl renew api-tls -n istio-ingress
+          cmctl status certificate api-tls -n istio-ingress
+
+  - id: cert-name-mismatch
+    problem: "curl says: no alternative certificate subject name matches target host name."
+    q: "`curl https://api.demo.local/` fails with `no alternative certificate subject name matches target host name 'api.demo.local'`. The certificate is valid and trusted. What is wrong with it?"
+    options:
+      - "Its list of names does not contain `api.demo.local`"
+      - "Its private key is too short for the host `api.demo.local`"
+      - "It was issued more than a year ago for `api.demo.local`"
+      - "It is stored in the wrong kind of Secret for a gateway"
+    why: "A certificate is only valid for the host names written in it (the SAN list). This one was probably issued for another name, such as `home.demo.local`. The right fix is a certificate with the right name - never `-k`."
+    look:
+      - text: "List the names in the certificate the server presents."
+        cmd: "openssl s_client -connect api.demo.local:443 -servername api.demo.local </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName"
+    fix:
+      - text: "Add the name to `dnsNames` in the Certificate file and apply it. cert-manager issues a new one."
+        cmd: |
+          kubectl apply -f api-certificate.yaml
+          kubectl get certificate api-tls -n istio-ingress -w
+
+  - id: cert-unknown-issuer
+    problem: "curl says: unable to get local issuer certificate."
+    q: "`curl https://api.demo.local/` fails with `unable to get local issuer certificate`. The name and the dates are right. What is the client missing?"
+    options:
+      - "Trust in the signer: it does not know the CA, or the chain from the server is not complete"
+      - "A certificate of its own: the server wants to see a client certificate before it answers"
+      - "A newer HTTP version: the server only speaks HTTP/2, and the client asked with HTTP/1.1"
+      - "Permission for port 443: the client's firewall lets the request out but not the answer in"
+    why: "The client follows the signatures upwards until it reaches a CA it trusts. With your own CA, clients have to be **given** the CA certificate. With a public CA the usual cause is a server that sends only its own certificate and not the chain."
+    look:
+      - text: "See the chain the server sends, and test with your CA file."
+        cmd: |
+          openssl s_client -connect api.demo.local:443 -servername api.demo.local -showcerts </dev/null 2>/dev/null | grep -E 's:|i:'
+          curl -sS --cacert ca.crt -o /dev/null -w '%{http_code}\n' https://api.demo.local/api/hello
+    fix:
+      - text: "Give clients the CA certificate (`--cacert`, or the system's trust store), and make sure `tls.crt` holds the full chain."
+        cmd: "openssl verify -CAfile ca.crt tls.crt"
+
+  - id: cert-issuer-not-found
+    problem: "A Certificate stays Ready False: issuer not found."
+    q: "A new Certificate shows `READY False`. Its events say `Referenced \"Issuer\" not found: issuer.cert-manager.io \"company-ca\" not found`. A ClusterIssuer called `company-ca` exists. What is the mistake?"
+    options:
+      - "The Certificate asks for kind `Issuer`; it must say `ClusterIssuer`"
+      - "The ClusterIssuer must first be copied into every single namespace"
+      - "The Certificate's name must be the same as the name of the issuer"
+      - "cert-manager can only use one issuer for the whole cluster at a time"
+    why: "An **Issuer** lives in one namespace; a **ClusterIssuer** serves all of them. `issuerRef` has a `kind`, and if you leave it out it means `Issuer`. cert-manager then looks for an Issuer in the Certificate's own namespace and finds none."
+    look:
+      - text: "Read the reference and list what exists."
+        cmd: |
+          kubectl get certificate api-tls -n istio-ingress -o jsonpath='{.spec.issuerRef}'
+          kubectl get issuer -n istio-ingress
+          kubectl get clusterissuer
+    fix:
+      - text: "Set the kind."
+        cmd: "kubectl patch certificate api-tls -n istio-ingress --type=merge -p '{\"spec\":{\"issuerRef\":{\"name\":\"company-ca\",\"kind\":\"ClusterIssuer\"}}}'"
+
+  - id: cert-gateway-secret-namespace
+    problem: "The Istio gateway does not present the new certificate."
+    q: "A Certificate in namespace `demo` is `Ready`, and its Secret `api-tls` exists there. The Istio Gateway names `credentialName: api-tls`, but HTTPS calls fail. The gateway pods run in `istio-ingress`. What is the problem?"
+    options:
+      - "The gateway reads the Secret from its **own** namespace; the Secret is in `demo`"
+      - "The gateway only reads new certificates at midnight; the Secret is too fresh"
+      - "The gateway only accepts Secret names that end in `-cert`; this one is `api-tls`"
+      - "The gateway must be restarted for every new certificate; nobody restarted it"
+    why: "An Istio ingress gateway loads the Secret named in `credentialName` from the namespace where the gateway **pods** run. A Secret elsewhere is invisible to it. So the Certificate (and with it the Secret) belongs in the gateway's namespace."
+    look:
+      - text: "Where is the Secret, and which certificates has the gateway loaded?"
+        cmd: |
+          kubectl get secret -A --field-selector type=kubernetes.io/tls
+          istioctl proxy-config secret deployment/istio-ingressgateway -n istio-ingress
+    fix:
+      - text: "Create the Certificate in the gateway's namespace (set `namespace: istio-ingress` in its file), then check again."
+        cmd: |
+          kubectl apply -f api-certificate.yaml
+          kubectl get certificate,secret -n istio-ingress

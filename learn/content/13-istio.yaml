@@ -1,0 +1,212 @@
+id: istio
+title: "Istio: sidecars, gateways and routes"
+short: "Istio routing"
+scripts: [20-istio, 21-istio-routing]
+picture: "Imagine every pupil gets a personal assistant who carries all their messages. The assistants (the **sidecars**) know the way, try again when a door is stuck, and write down every delivery. The head office (**istiod**) hands out the maps. The school's front door with its doorman is the **gateway**. Pupils just talk; the assistants do the walking."
+background:
+  - "A **service mesh** takes the network work out of the apps. Istio puts a small proxy, the **sidecar**, into every pod. All traffic in and out of the pod goes through it. The control plane, **istiod**, tells the sidecars what to do."
+  - "Three kinds of objects steer traffic. A **Gateway** opens a door at the edge: *accept this host name on this port*. A **VirtualService** says where requests for a host go - also split by weight (90 to one version, 10 to another). A **DestinationRule** says how to talk to a destination, and can name **subsets** of its pods by label."
+  - "A sidecar is added when a pod is **created**, and only in namespaces marked for it. Pods that already run stay as they are until they are restarted. A pod in the mesh shows two containers: `2/2`."
+  - "Istio can also work without sidecars (**ambient mode**), and it understands the newer Kubernetes **Gateway API**. This tutorial uses sidecars and Istio's own objects, like the toolkit's default."
+terms:
+  - ["sidecar", "the proxy container (`istio-proxy`) that Istio adds to a pod"]
+  - ["istiod", "Istio's control plane"]
+  - ["Gateway / VirtualService / DestinationRule", "the door / the route / the way of talking to a destination"]
+commands:
+  - title: "Put a namespace into the mesh"
+    cmd: |
+      kubectl label namespace demo istio-injection=enabled
+      kubectl rollout restart deployment -n demo
+      kubectl get pods -n demo
+  - title: "Is the mesh healthy and does my configuration make sense?"
+    cmd: |
+      istioctl version
+      istioctl analyze -n demo
+      istioctl analyze --all-namespaces
+      istioctl proxy-status
+  - title: "What applies to this pod?"
+    cmd: |
+      istioctl x describe pod POD -n demo
+      istioctl proxy-config routes POD -n demo
+      istioctl proxy-config endpoints POD -n demo
+      kubectl logs POD -n demo -c istio-proxy --tail=50
+  - title: "List the routing objects"
+    text: "Write the full kind. The short word `gateway` can also mean the Gateway API kind."
+    cmd: |
+      kubectl get gateways.networking.istio.io -A
+      kubectl get virtualservices.networking.istio.io -A
+      kubectl get destinationrules.networking.istio.io -A
+  - title: "A route with weights (90 to the old version, 10 to the new one)"
+    text: "`hosts` lists the names callers use: the public name at the gateway, and the Service name inside the cluster. `gateways` says who applies the route: the gateway, and `mesh`, which means all sidecars."
+    cmd: |
+      cat > api-route.yaml <<'EOF'
+      apiVersion: networking.istio.io/v1
+      kind: VirtualService
+      metadata:
+        name: java-api-server
+        namespace: demo
+      spec:
+        hosts: ["api.demo.local", "java-api-server.demo.svc.cluster.local"]
+        gateways: ["istio-ingress/demo-gateway", "mesh"]
+        http:
+          - route:
+              - destination: {host: java-api-server, port: {number: 8080}}
+                weight: 90
+              - destination: {host: java-api-server-candidate, port: {number: 8080}}
+                weight: 10
+      EOF
+      kubectl apply -f api-route.yaml
+  - title: "Call through the gateway"
+    text: "The gateway picks the route by host name. `--resolve` makes curl send the right name to the gateway's address."
+    cmd: |
+      kubectl get service -n istio-ingress
+      curl -sS -o /dev/null -w '%{http_code}\n' --resolve api.demo.local:80:GATEWAY_IP http://api.demo.local/api/hello
+options:
+  - name: "Sidecar mode"
+    pros: ["Mature; every feature works", "Each pod has its own proxy, so problems stay local"]
+    cons: ["One extra container per pod costs memory", "Pods must be restarted to join or to update the proxy"]
+  - name: "Ambient mode"
+    pros: ["No sidecars: less memory, no restarts to join"]
+    cons: ["Newer; some features need an extra waypoint proxy", "Must not be mixed with sidecars by accident"]
+  - name: "Istio objects (VirtualService) or Gateway API (HTTPRoute)"
+    pros: ["Istio objects: every Istio feature", "Gateway API: a Kubernetes standard that other tools also understand"]
+    cons: ["Istio objects: only Istio reads them", "Gateway API: fewer special features"]
+best:
+  - "Name Service ports by protocol (`http`, `grpc`, `tcp`) or set `appProtocol`. Otherwise Istio has to guess, and a wrong guess means plain TCP: no HTTP routes, no retries, no HTTP metrics."
+  - "Run `istioctl analyze` after every change."
+  - "Keep **one** VirtualService per host, and always end it with a route that catches everything."
+  - "After labelling a namespace, restart its pods and check for `2/2`."
+  - "Do not mix sidecar and ambient mode in one namespace."
+questions:
+  - id: istio-no-sidecar
+    problem: "Pods still show 1/1 after the namespace was added to the mesh."
+    q: "You labelled the namespace with `istio-injection=enabled` an hour ago. The pods still show `1/1` instead of `2/2`. What is missing?"
+    options:
+      - "A restart of the pods: the sidecar is only added when a pod is created"
+      - "A second label on every pod: `sidecar=true` must be set by hand"
+      - "A reinstall of Istio: injection can only be switched on at install time"
+      - "More memory on the nodes: the second container did not fit next to the app"
+    why: "Injection happens at the moment a pod is created. Existing pods are not touched. A rolling restart creates new pods, and those get the sidecar."
+    look:
+      - text: "Check the label, and which containers a pod has."
+        cmd: |
+          kubectl get namespace demo --show-labels
+          kubectl get pods -n demo -o jsonpath='{range .items[*]}{.metadata.name}{": "}{.spec.containers[*].name}{"\n"}{end}'
+    fix:
+      - text: "Restart the workloads of the namespace."
+        cmd: |
+          kubectl rollout restart deployment -n demo
+          kubectl get pods -n demo
+
+  - id: istio-404-host
+    problem: "The gateway answers 404."
+    q: "`curl http://GATEWAY_IP/api/hello` returns `404` with the header `server: istio-envoy`. The app is healthy. What does the gateway miss?"
+    options:
+      - "The host name: without it no Gateway and VirtualService match the request"
+      - "A sidecar: the gateway pod itself has no proxy next to its container"
+      - "A larger timeout: the request ended before the app could answer"
+      - "A certificate: every request to a gateway has to come in as HTTPS"
+    why: "The gateway chooses a route by the **Host** header. A call to the bare IP address carries the IP as host, and no route is written for that. `server: istio-envoy` shows the answer came from the gateway itself, not from your app."
+    look:
+      - text: "Which hosts do the Gateway and the VirtualService name?"
+        cmd: |
+          kubectl get gateways.networking.istio.io -n istio-ingress -o jsonpath='{.items[*].spec.servers[*].hosts}'
+          kubectl get virtualservices.networking.istio.io -A
+          istioctl analyze -n demo
+    fix:
+      - text: "Call with the host name. If it then works, the routing is right and only the name (DNS) is missing for real users."
+        cmd: "curl -sS -o /dev/null -w '%{http_code}\\n' --resolve api.demo.local:80:GATEWAY_IP http://api.demo.local/api/hello"
+
+  - id: istio-503-no-healthy-upstream
+    problem: "Requests end with 503 no healthy upstream."
+    q: "Through the gateway you get `503` and the text `no healthy upstream`. What is Istio telling you?"
+    options:
+      - "The route was found, but the destination has no ready pod to send the request to"
+      - "No route was found, because no Gateway or VirtualService matches the host name"
+      - "The route was found, but the caller is not allowed to send requests along it"
+      - "The route was found, but the answer took longer than the timeout of the route"
+    why: "`no healthy upstream` means: I know **where** this should go, but nobody is there. The Service has no ready endpoints - pods not ready, a selector that matches nothing, or a subset whose labels no pod carries."
+    look:
+      - text: "Are there ready pods behind the destination?"
+        cmd: |
+          kubectl get endpointslices -n demo -l kubernetes.io/service-name=java-api-server
+          kubectl get pods -n demo
+          istioctl proxy-config endpoints POD -n demo
+    fix:
+      - text: "Make the pods ready (see the chapter on pods), or correct the selector or subset labels."
+        cmd: |
+          kubectl describe pod POD -n demo
+          kubectl rollout status deployment/java-api-server -n demo
+
+  - id: istio-vs-mesh
+    problem: "A route works from outside, but calls from other pods ignore it."
+    q: "A VirtualService sends 10% of the requests to a new version. From the internet that works. Calls from other pods inside the mesh never reach the new version. The VirtualService says `hosts: [\"api.demo.local\"]` and `gateways: [\"istio-ingress/demo-gateway\"]`. Why?"
+    options:
+      - "A route bound only to a gateway is not used by the sidecars; it also needs `mesh`"
+      - "Calls inside the mesh never use a VirtualService; only a gateway can split traffic"
+      - "The new version needs a second Service of type `LoadBalancer` for inside calls"
+      - "Weights only work for HTTPS, and calls between pods inside the mesh use HTTP"
+    why: "The `gateways` list says who applies a route. A gateway's name means: only that gateway. The special word `mesh` means: all sidecars. Leaving the list out also means `mesh`. A sidecar also picks a route by the name the caller uses, and pods call `java-api-server`, not `api.demo.local`. So inside callers need `mesh` in `gateways` **and** the Service name in `hosts` - or a second VirtualService of their own."
+    look:
+      - text: "Read who the route is bound to, and for which names."
+        cmd: |
+          kubectl get virtualservices.networking.istio.io java-api-server -n demo -o jsonpath='{.spec.gateways}'
+          kubectl get virtualservices.networking.istio.io java-api-server -n demo -o jsonpath='{.spec.hosts}'
+    fix:
+      - text: "Bind the route to the gateway **and** the sidecars, and add the name that pods call."
+        cmd: "kubectl patch virtualservices.networking.istio.io java-api-server -n demo --type=merge -p '{\"spec\":{\"hosts\":[\"api.demo.local\",\"java-api-server.demo.svc.cluster.local\"],\"gateways\":[\"istio-ingress/demo-gateway\",\"mesh\"]}}'"
+      - text: "Read the routes that the sidecar of a calling pod now holds. The route for `java-api-server` must name the gateway's VirtualService."
+        cmd: "istioctl proxy-config routes POD -n demo --name 8080"
+
+  - id: istio-subset-missing
+    problem: "istioctl analyze reports: Referenced host+subset in destinationrule not found."
+    q: "After a new route was applied, requests fail with 503 and `istioctl analyze` prints `IST0101 ... Referenced host+subset in destinationrule not found: \"java-api-server+v2\"`. What is missing?"
+    options:
+      - "A DestinationRule that defines the subset `v2` and the pod labels that belong to it"
+      - "A second Gateway with the name `v2` that listens for the requests of the new pods"
+      - "A namespace called `v2`, into which the pods of the new version have to be moved"
+      - "A newer version of kubectl that understands subsets and can apply such a route"
+    why: "A VirtualService may send traffic to a **subset** such as `v2`. What `v2` means - which pod labels - is defined in a DestinationRule. Without that definition the sidecars have nowhere to send the requests."
+    look:
+      - text: "Read the message, and see which subsets exist."
+        cmd: |
+          istioctl analyze -n demo
+          kubectl get destinationrules.networking.istio.io -n demo -o yaml
+    fix:
+      - text: "Define the subsets. Apply the DestinationRule **before** the route that uses it."
+        cmd: |
+          cat > api-subsets.yaml <<'EOF'
+          apiVersion: networking.istio.io/v1
+          kind: DestinationRule
+          metadata:
+            name: java-api-server
+            namespace: demo
+          spec:
+            host: java-api-server
+            subsets:
+              - name: v1
+                labels: {version: v1}
+              - name: v2
+                labels: {version: v2}
+          EOF
+          kubectl apply -f api-subsets.yaml
+
+  - id: istio-port-name
+    problem: "HTTP routes, retries and metrics work only sometimes for one service."
+    q: "For one Service, HTTP routes and retries apply only sometimes, and part of its traffic shows up as TCP in the metrics. The app speaks HTTP. The Service port is named `web` and has no `appProtocol`. What is Istio doing?"
+    options:
+      - "It has to guess the protocol from the traffic; when the guess fails, it handles the bytes as plain TCP"
+      - "It keeps the port closed for the mesh, because `web` is a word that Istio reserves for its gateways"
+      - "It leaves the Service out of the mesh, because only ports whose name is `mesh` are taken into it"
+      - "It encrypts the port as HTTPS, because every protocol without a name is treated as encrypted"
+    why: "Istio takes the protocol from the port **name** (`http`, `http2`, `grpc`, `tcp`, optionally followed by `-something`) or from `appProtocol`. A name like `web` says nothing, so the sidecar has to work the protocol out from the first bytes of each connection. When that fails, the traffic is treated as plain TCP - and TCP has no paths, no status codes and no retries. Saying the protocol ends the guessing."
+    look:
+      - text: "Read the port names and protocols. `istioctl analyze` also reports ports whose name says no protocol."
+        cmd: |
+          kubectl get service java-api-server -n demo -o jsonpath='{.spec.ports}'
+          istioctl analyze -n demo
+    fix:
+      - text: "Say the protocol. `appProtocol` leaves the port name as it is, so nothing that refers to the name breaks."
+        cmd: "kubectl patch service java-api-server -n demo --type=json -p '[{\"op\":\"add\",\"path\":\"/spec/ports/0/appProtocol\",\"value\":\"http\"}]'"
+      - text: "In a chart or a file, write it next to the port: `name: http-web`, or `appProtocol: http`."
+        cmd: "kubectl get service java-api-server -n demo -o jsonpath='{.spec.ports[0].appProtocol}'"

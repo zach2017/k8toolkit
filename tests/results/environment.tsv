@@ -15,9 +15,11 @@ jq / yq	1.7 / 4.55.1
 OpenSSL / keytool	3.0.13 / from Java 21
 Java	21.0.13 (the applications need 25: not compiled)
 Maven	3.9.11 (Maven Central not reachable)
-Docker	client 29.10.2 without a running engine
-kind, istioctl, Azure CLI, kubelogin	not installed
+Docker	client 29.10.2 with buildx 0.39.1, without a running engine (used to check the spelling of the tutorial's docker commands)
+kind, istioctl, Azure CLI, kubelogin, Podman	not installed
 Python / Node.js	3.13.18 / 22.24.0 (generator and document tools)
 actionlint	1.7.12
+Chromium / Playwright	159.0.8154.112 (headless) / 1.63.0 (browser tests of the quiz and the tutorial; no other browser)
+Tailwind CSS	4.3.5, compiled into the two pages of learn/
 LibreOffice / pandoc	24.2.7 / 3.1.3 (Word, PDF and HTML documents)
 Network	Only package registries reachable. Chart repositories, container registries and Maven Central are not.

@@ -1,0 +1,29 @@
+learn	The three files match their source (tools/build-learn.py --check)	PASS	22 chapters, 115 questions, 13 steps in the worked example; average sentence 9.6 words, 4% long words; right answer clearly the longest in 0 of 115 questions.
+learn	Every kubectl, helm and docker line exists in the installed tools: sub-commands and flags (--verify-tools)	PASS	629 command lines of kubectl, helm, docker match the help of the installed tools (sub-commands and flags); kubectl v1.38.0, Helm v4.3.3+conda-forge+g0f39e9e, Docker version 29.10.2 (client only, no engine)
+learn	Every question has a hint and a fix with commands typed by hand, never a toolkit script	PASS	115 questions in 22 areas, 265 command blocks
+learn	Image commands come in a Docker and a Podman version	PASS	18 steps of the questions
+learn	Quiz: loads without a network request and without a script error	PASS	Chromium 159.0.8154.112, 218 KB in one file
+learn	Quiz: the start page lists every area and an empty report card	PASS	22 areas, pass mark 75%
+learn	Quiz: the hint shows the commands to look with, and on a second request the steps that fix it	PASS	1 command block(s) to look, 1 to fix; first: kubectl get pods -A
+learn	Quiz: an unfinished round and its answers survive a reload (local storage)	PASS	continued at question 2 of 44
+learn	Quiz: one right answer below 75% gives no certificate	PASS	32 of 44 = 72%
+learn	Quiz: the result lists the wrong answers with the right answer, the reason and the fix	PASS	12 wrong answers, each with look and fix
+learn	Quiz: exactly 75% gives the certificate	PASS	33 of 44 = 75%
+learn	Certificate: shows the name, the score and the date; no name, no print	PASS	name, 33 of 44, date, number
+learn	Certificate: Print opens the print dialog, and the print is one landscape page	PASS	1 page, 792 x 612 points
+learn	Certificate: Download saves a PNG picture with the name in the file name	PASS	Kubernetes-by-hand-certificate-Dana-Example.png, 2200 x 1556 pixels; also shown on the page for saving by hand
+learn	Quiz: score, report card and certificate survive a reload	PASS	best exam 33 of 44, 2 rounds
+learn	Quiz: the full exam asks every question once, and the options are shuffled	PASS	115 questions; the right answer is listed first in 26
+learn	Quiz: H opens the hint (twice: the fix as well), A to D answer	PASS	hint and answer by keyboard
+learn	Quiz: a link from the tutorial sets up practice for one area	PASS	quiz.html#practice=images
+learn	Quiz: practice does not count for the certificate, even with every answer right	PASS	6 of 6 right, no certificate
+learn	Quiz: the Docker/Podman switch changes the commands and is remembered	PASS	podman images
+learn	Quiz: "Wipe my score" asks first and then removes everything from the browser	PASS	key k8s-toolkit-quiz-v1 removed
+learn	Quiz: works when the browser refuses local storage, and says that the score is not kept	PASS	a round of 5 questions finished in memory
+learn	Quiz: fits a phone screen 360 pixels wide (start page, question, result, certificate)	PASS	no sideways scrolling
+learn	Tutorial: loads without a network request and without a script error	PASS	574 KB in one file
+learn	Tutorial: has a chapter for every area and a card for every question of the quiz	PASS	22 chapters, 115 cards, 13 steps in the worked example
+learn	Tutorial: every link inside the page, to the quiz and to the script folders leads somewhere	PASS	53 inside the page, 25 to the quiz, 47 to files of the toolkit
+learn	Tutorial: the Docker/Podman switch shows one version of each image command	PASS	42 command blocks have both versions
+learn	Tutorial: Copy puts the command on the clipboard	PASS	clipboard holds the 6 lines of the block
+learn	Tutorial: fits a phone screen 360 pixels wide	PASS	no sideways scrolling; long commands scroll inside their block

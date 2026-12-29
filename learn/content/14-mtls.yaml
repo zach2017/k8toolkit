@@ -1,0 +1,188 @@
+id: mtls
+title: "Istio security and mutual TLS"
+short: "mTLS, policies"
+scripts: [22-istio-security, 23-mtls]
+picture: "Ordinary TLS is like a shop showing you its licence before you pay: **you** check **them**. With **mutual** TLS both sides show an ID card - the shop checks you as well. In the mesh, the assistants (sidecars) carry the ID cards and check them at every door, so the apps do not have to."
+background:
+  - "**TLS** encrypts a connection and proves who the server is. **Mutual TLS (mTLS)** also proves who the **caller** is. Istio gives every workload its own short-lived certificate. The name in it is built from the namespace and the ServiceAccount, for example `cluster.local/ns/demo/sa/java-api-server`. The sidecars do the handshake; the app still speaks plain HTTP to its own sidecar."
+  - "A **PeerAuthentication** says what a workload **accepts**. `PERMISSIVE`: mTLS and plain text - handy while you move apps into the mesh. `STRICT`: mTLS only. An **AuthorizationPolicy** then says **who may call what**. As soon as one `ALLOW` policy selects a workload, every request that no rule allows is refused with 403."
+  - "A **RequestAuthentication** checks **tokens** (JWTs) from users. It rejects a request with a *bad* token. A request with **no** token still passes, unless an AuthorizationPolicy demands one."
+  - "A working call proves little. In `PERMISSIVE` mode a plain-text call gets the same `200`. To **prove** mTLS, show that a call without it is refused."
+terms:
+  - ["mTLS", "TLS in which both sides prove who they are"]
+  - ["principal", "the identity in a workload's certificate: `cluster.local/ns/NAMESPACE/sa/SERVICEACCOUNT`"]
+  - ["PERMISSIVE / STRICT", "accept plain text too / accept only mTLS"]
+commands:
+  - title: "What is set, and what applies to a pod?"
+    cmd: |
+      kubectl get peerauthentication -A
+      kubectl get authorizationpolicy,requestauthentication -n demo
+      istioctl x describe pod POD -n demo
+  - title: "Demand mTLS for one namespace"
+    cmd: |
+      cat > strict-mtls.yaml <<'EOF'
+      apiVersion: security.istio.io/v1
+      kind: PeerAuthentication
+      metadata:
+        name: default
+        namespace: demo
+      spec:
+        mtls:
+          mode: STRICT
+      EOF
+      kubectl apply -f strict-mtls.yaml
+  - title: "Prove it: a caller without a sidecar must fail"
+    text: "The first pod runs in a namespace **outside** the mesh and must be refused. The second runs inside and must get `200`."
+    cmd: |
+      kubectl run tmp-plain --rm -it --restart=Never --image=curlimages/curl:8.24.0 -n default -- curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://java-api-server.demo:8080/api/hello
+      kubectl run tmp-mesh --rm -it --restart=Never --image=curlimages/curl:8.24.0 -n demo -- curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://java-api-server.demo:8080/api/hello
+  - title: "See the certificate a sidecar holds"
+    cmd: "istioctl proxy-config secret POD -n demo"
+  - title: "Allow exactly one caller"
+    cmd: |
+      cat > allow-web-client.yaml <<'EOF'
+      apiVersion: security.istio.io/v1
+      kind: AuthorizationPolicy
+      metadata:
+        name: java-api-server-callers
+        namespace: demo
+      spec:
+        selector:
+          matchLabels:
+            app.kubernetes.io/name: java-api-server
+        action: ALLOW
+        rules:
+          - from:
+              - source:
+                  principals: ["cluster.local/ns/demo/sa/java-web-client"]
+      EOF
+      kubectl apply -f allow-web-client.yaml
+options:
+  - name: "PERMISSIVE"
+    pros: ["Nothing breaks while apps join the mesh one by one"]
+    cons: ["Plain-text callers are still let in", "Easy to forget to finish the job"]
+  - name: "STRICT"
+    pros: ["Every call is encrypted and the caller is known"]
+    cons: ["A caller without a sidecar is locked out at once"]
+  - name: "mTLS by Istio or inside the app"
+    pros: ["Istio: no code, certificates renew by themselves", "In the app: works without a mesh, end to end"]
+    cons: ["Istio: only between pods in the mesh", "In the app: you manage key stores and renewals"]
+best:
+  - "Go in steps: `PERMISSIVE` first, check that every caller has a sidecar, then `STRICT` for one namespace, then the next."
+  - "Prove mTLS with a call that **must fail**. A `200` proves nothing."
+  - "Write `ALLOW` policies with care: the first one locks out everybody it does not name. Apply and test in a test namespace first."
+  - "Give each app its own ServiceAccount. The ServiceAccount **is** the identity."
+  - "Do not add a DestinationRule with a TLS mode unless you need one. Istio picks mTLS by itself."
+questions:
+  - id: mtls-strict-no-sidecar
+    problem: "After STRICT was switched on, one caller gets: connection reset by peer."
+    q: "After `STRICT` mTLS was set for namespace `demo`, a nightly job in namespace `batch` fails with `Recv failure: Connection reset by peer`. All other callers work. What is special about the job?"
+    options:
+      - "Its pod has no sidecar, so it sends plain text, which `STRICT` refuses"
+      - "It runs at night, when the certificates of the mesh are being renewed"
+      - "It calls the Service name instead of the pod's own address, which fails"
+      - "Its namespace name is shorter than five letters, which `STRICT` refuses"
+    why: "Without a sidecar nobody does the mTLS handshake for the pod. It sends plain HTTP, and the server's sidecar in `STRICT` mode closes the connection. Namespaces that were never labelled are the usual place to find such callers."
+    look:
+      - text: "Does the caller have two containers? Is its namespace in the mesh?"
+        cmd: |
+          kubectl get pods -n batch
+          kubectl get namespace batch --show-labels
+          kubectl get peerauthentication -A
+    fix:
+      - text: "Put the caller into the mesh. (If it cannot join, keep the one port it needs `PERMISSIVE` - on purpose, and written down.)"
+        cmd: |
+          kubectl label namespace batch istio-injection=enabled
+          kubectl rollout restart deployment -n batch
+
+  - id: mtls-200-proves-nothing
+    problem: "Someone says: the call returns 200, so mTLS works."
+    q: "A service answers `200` to a call from another pod. Is that proof that the two talk with mutual TLS?"
+    options:
+      - "No. In `PERMISSIVE` mode a plain-text call gets the same `200`"
+      - "Yes. Istio never lets a `200` through without mutual TLS"
+      - "Yes, as long as the call used a Service name, not an IP address"
+      - "No. A `200` means that mutual TLS has been switched off for both"
+    why: "A status code only says the request arrived. To prove mTLS you need a **negative** test: a caller without a sidecar must be refused. Or look at what Istio reports for the pod."
+    look:
+      - text: "What mode applies, and what does Istio say about the pod?"
+        cmd: |
+          kubectl get peerauthentication -A
+          istioctl x describe pod POD -n demo
+      - text: "The negative test: from a namespace without sidecars. In `STRICT` mode this must fail."
+        cmd: "kubectl run tmp-plain --rm -it --restart=Never --image=curlimages/curl:8.24.0 -n default -- curl -sS -m 5 -o /dev/null -w '%{http_code}\\n' http://java-api-server.demo:8080/api/hello"
+    fix:
+      - text: "If the plain call still gets through, switch the namespace to `STRICT` (after checking that all callers have sidecars)."
+        cmd: "kubectl apply -f strict-mtls.yaml"
+
+  - id: mtls-rbac-denied
+    problem: "Calls get 403 RBAC: access denied after an AuthorizationPolicy was added."
+    q: "You added an `ALLOW` policy so that the web client may call the API. Now the admin app gets `403` with the text `RBAC: access denied`. It worked before. Why?"
+    options:
+      - "Once an `ALLOW` policy selects a workload, every caller that no rule names is refused"
+      - "The admin app's certificate ran out at the very moment the new policy was applied"
+      - "An AuthorizationPolicy switches mutual TLS off for every caller it does not name"
+      - "The admin app also needs a Kubernetes Role and RoleBinding before it may call the API"
+    why: "Without any policy, everything is allowed. The first `ALLOW` policy turns that around for the selected workload: only what a rule allows gets in. The admin app was simply not on the list. (`RBAC` here is Istio's word; it has nothing to do with Kubernetes Roles.)"
+    look:
+      - text: "Read the rules, and find the identity (ServiceAccount) of the refused caller."
+        cmd: |
+          kubectl get authorizationpolicy -n demo -o yaml
+          kubectl get pod POD -n demo -o jsonpath='{.spec.serviceAccountName}'
+          kubectl logs POD -n demo -c istio-proxy --tail=20
+    fix:
+      - text: "Add the caller's principal to the policy's list (`cluster.local/ns/demo/sa/java-admin`) and apply."
+        cmd: "kubectl apply -f allow-web-client.yaml"
+
+  - id: mtls-destinationrule-conflict
+    problem: "503 after a DestinationRule with a TLS setting was added."
+    q: "A namespace is in `STRICT` mode and everything works. Someone adds a DestinationRule for the API with `trafficPolicy: tls: mode: DISABLE`. Calls now fail with `503`. Why?"
+    options:
+      - "The callers' sidecars now send plain text, and the server's sidecar still demands mTLS"
+      - "A DestinationRule is not allowed in a `STRICT` namespace, so Istio blocks the whole Service"
+      - "The rule deleted the certificate of the workload, and the callers no longer trust it"
+      - "The rule doubled the number of connections, and the server's sidecar ran out of them"
+    why: "PeerAuthentication is the **server's** side: what it accepts. A DestinationRule's TLS mode is the **client's** side: what it sends. `DISABLE` means *send plain text*. The two sides now disagree. Without any TLS setting, Istio's sidecars use mTLS by themselves."
+    look:
+      - text: "Find TLS settings on the client side. `istioctl analyze` names the conflict."
+        cmd: |
+          kubectl get destinationrules.networking.istio.io -n demo -o yaml
+          istioctl analyze -n demo
+    fix:
+      - text: "Remove the TLS block from the rule (or set the mode to `ISTIO_MUTUAL`), then apply the corrected file."
+        cmd: |
+          kubectl apply -f api-destinationrule.yaml
+          istioctl analyze -n demo
+
+  - id: mtls-jwt-not-required
+    problem: "Requests without a token still get through."
+    q: "You added a RequestAuthentication for the API with your Keycloak as issuer. Requests with a **wrong** token now get `401`. Requests with **no** token still get `200`. Is that a bug?"
+    options:
+      - "No. It only rejects bad tokens; to demand a token, add an AuthorizationPolicy that requires one"
+      - "Yes. Istio must be restarted before a new rule also counts for requests that carry no token"
+      - "Yes. The Keycloak address in the rule is wrong, so requests without a token are waved through"
+      - "No. Tokens are only checked on HTTPS ports; on an HTTP port every request without one passes"
+    why: "RequestAuthentication answers one question: *if there is a token, is it valid?* No token, no check. The rule *there must be a valid token* is a second object: an AuthorizationPolicy with `requestPrincipals`. With it, a missing token gives `403`."
+    look:
+      - text: "See both kinds of objects for the workload."
+        cmd: "kubectl get requestauthentication,authorizationpolicy -n demo -o yaml"
+    fix:
+      - text: "Demand a valid token for the API."
+        cmd: |
+          cat > require-jwt.yaml <<'EOF'
+          apiVersion: security.istio.io/v1
+          kind: AuthorizationPolicy
+          metadata:
+            name: java-api-server-require-jwt
+            namespace: demo
+          spec:
+            selector:
+              matchLabels:
+                app.kubernetes.io/name: java-api-server
+            action: ALLOW
+            rules:
+              - from:
+                  - source:
+                      requestPrincipals: ["*"]
+          EOF
+          kubectl apply -f require-jwt.yaml

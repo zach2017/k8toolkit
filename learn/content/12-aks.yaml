@@ -1,0 +1,196 @@
+id: aks
+title: "Azure AKS and the Azure CLI"
+short: "Azure AKS"
+scripts: [19-azure-aks]
+picture: "With kind you build the school yourself. With AKS you **rent** one: Azure runs the building's office (the control plane), and you pay for every classroom you use - the virtual machines, the disks, the load balancers and the public addresses. Rented things keep costing money until you hand them back."
+background:
+  - "**AKS** (Azure Kubernetes Service) is Kubernetes run by Azure. Azure looks after the control plane. You choose the **node pools** - groups of virtual machines of one size - and pay for them, plus disks, load balancers, public IP addresses and outgoing traffic."
+  - "You sign in with **Microsoft Entra ID**. `az login` signs you in to Azure. `az aks get-credentials` writes the cluster into your kubeconfig. A small helper, **kubelogin**, then gets a short-lived token whenever kubectl needs one."
+  - "Images usually live in **Azure Container Registry (ACR)**. The cluster pulls from it with its own identity once the registry is *attached*. AKS also offers **add-ons** that Azure installs and updates for you, for example Istio and KEDA. An add-on and a copy you installed yourself must never run side by side."
+terms:
+  - ["resource group", "a folder in Azure that holds resources which belong together"]
+  - ["node pool", "a group of virtual machines of the same size inside an AKS cluster"]
+  - ["ACR", "Azure Container Registry, Azure's image registry"]
+  - ["add-on", "an extra that Azure installs and manages inside your cluster"]
+commands:
+  - title: "Sign in and choose the subscription"
+    text: "Every `az` command works on the current subscription. Check it first."
+    cmd: |
+      az login
+      az account show --query name -o tsv
+      az account list --query '[].{name:name, id:id, current:isDefault}' -o table
+      az account set --subscription SUBSCRIPTION
+  - title: "Find the cluster and connect kubectl"
+    cmd: |
+      az aks list -o table
+      az aks get-credentials --resource-group RG --name CLUSTER
+      kubelogin convert-kubeconfig -l azurecli
+      kubectl get nodes
+  - title: "State, version, node pools, upgrades (all read-only)"
+    cmd: |
+      az aks show --resource-group RG --name CLUSTER --query '{version:kubernetesVersion, power:powerState.code, state:provisioningState}' -o table
+      az aks nodepool list --resource-group RG --cluster-name CLUSTER -o table
+      az aks get-upgrades --resource-group RG --name CLUSTER -o table
+      az aks addon list --resource-group RG --name CLUSTER -o table
+  - title: "Sign in to the registry"
+    text: "`az acr login` uses the Docker client. With Podman, tell it so, or ask for a token and sign in yourself. The token is valid for three hours."
+    cmd: |
+      az acr login --name REGISTRYNAME
+      docker push REGISTRYNAME.azurecr.io/shop/java-api-server:1.0.1
+    podman: |
+      DOCKER_COMMAND=podman az acr login --name REGISTRYNAME
+      # or, with a token:
+      az acr login --name REGISTRYNAME --expose-token --output tsv --query accessToken > acr-token.txt
+      podman login REGISTRYNAME.azurecr.io --username 00000000-0000-0000-0000-000000000000 --password-stdin < acr-token.txt
+      rm acr-token.txt
+      podman push REGISTRYNAME.azurecr.io/shop/java-api-server:1.0.1
+  - title: "May the cluster pull from the registry?"
+    text: "The first command only checks. The second one changes role assignments in Azure - an admin decision."
+    cmd: |
+      az aks check-acr --resource-group RG --name CLUSTER --acr REGISTRYNAME.azurecr.io
+      az aks update --resource-group RG --name CLUSTER --attach-acr REGISTRYNAME
+  - title: "Add-ons: is Istio or KEDA already managed by Azure?"
+    cmd: |
+      az aks show --resource-group RG --name CLUSTER --query 'serviceMeshProfile.mode' -o tsv
+      az aks show --resource-group RG --name CLUSTER --query 'workloadAutoScalerProfile.keda.enabled' -o tsv
+      az aks mesh get-revisions --location LOCATION -o table
+      kubectl get pods -n aks-istio-system
+  - title: "Stop paying for an idle test cluster"
+    cmd: |
+      az aks stop --resource-group RG --name CLUSTER
+      az aks start --resource-group RG --name CLUSTER
+options:
+  - name: "Add-on managed by Azure (Istio, KEDA)"
+    pros: ["Azure installs it, updates it and supports it", "Tested with your AKS version"]
+    cons: ["You get the versions and settings Azure offers", "Fewer knobs to turn"]
+  - name: "Installed by you with Helm"
+    pros: ["Any version, every setting", "The same on AKS, kind and other clusters"]
+    cons: ["Updates and repairs are your job"]
+  - name: "Registry access: attach ACR or use a pull secret"
+    pros: ["Attach: no password anywhere; the cluster's identity is used", "Pull secret: works with any registry"]
+    cons: ["Attach: needs rights to change role assignments", "Pull secret: a password that must be stored and renewed"]
+best:
+  - "Check the **subscription** before every change: `az account show`."
+  - "Know what costs money: node pools, disks, every `LoadBalancer` Service and public IP. Stop or delete test clusters."
+  - "Before installing Istio or KEDA with Helm, check that the cluster does not already have the add-on."
+  - "Run the read-only commands first. Changing identities, role assignments or node pools is an admin decision."
+  - "Keep `az`, `kubectl` and `kubelogin` up to date."
+questions:
+  - id: aks-kubelogin
+    problem: "kubectl against AKS fails: kubelogin not found."
+    q: "After `az aks get-credentials`, kubectl says `exec: executable kubelogin not found`. What is kubelogin, and what do you do?"
+    options:
+      - "The helper that gets Entra ID tokens for kubectl; install it and let it use your `az login`"
+      - "An older name of kubectl itself; rename your kubectl file to `kubelogin` and run it again"
+      - "A pod that hands out logins; start it in the cluster first with `kubectl run kubelogin`"
+      - "A password file of the cluster; ask the admin to send it and save it next to kubeconfig"
+    why: "AKS clusters that use Microsoft Entra ID do not put a password into the kubeconfig. They name a helper program, kubelogin, that fetches a fresh token when needed. It must be installed on your computer."
+    look:
+      - text: "Is it installed, and what does the kubeconfig call?"
+        cmd: |
+          kubelogin --version
+          kubectl config view --minify
+    fix:
+      - text: "Install kubectl and kubelogin through the Azure CLI, then tell kubelogin to use your existing sign-in."
+        cmd: |
+          az aks install-cli
+          kubelogin convert-kubeconfig -l azurecli
+          kubectl get nodes
+
+  - id: aks-acr-pull
+    problem: "Pods on AKS cannot pull from ACR: 401 Unauthorized."
+    q: "Pods show `ImagePullBackOff` with `failed to authorize: 401 Unauthorized` for `myregistry.azurecr.io/shop/java-api-server:1.0.1`. You can push to that registry yourself. What is the likely cause?"
+    options:
+      - "The cluster's own identity has no right to pull from this registry"
+      - "Your personal Azure login has run out, so the nodes cannot use it"
+      - "The image tag contains a dot, which this kind of registry rejects"
+      - "The registry is in another Azure region than the cluster's nodes"
+    why: "Your login lets **you** push. Pods are pulled by the **cluster's** identity (the kubelet identity), which needs the `AcrPull` role on the registry. Attaching the registry gives it that role."
+    look:
+      - text: "Let Azure test the path from the cluster to the registry. The test starts a short helper pod on a node and removes it again."
+        cmd: "az aks check-acr --resource-group RG --name CLUSTER --acr myregistry.azurecr.io"
+    fix:
+      - text: "Attach the registry (needs rights to assign roles), then let the pods try again."
+        cmd: |
+          az aks update --resource-group RG --name CLUSTER --attach-acr myregistry
+          kubectl rollout restart deployment/java-api-server -n demo
+
+  - id: aks-wrong-subscription
+    problem: "az says the cluster or resource group does not exist."
+    q: "`az aks get-credentials --resource-group shop-rg --name shop-aks` answers `ResourceGroupNotFound`. A colleague runs the same command and it works. What do you check?"
+    options:
+      - "Which subscription your Azure CLI is currently set to"
+      - "Whether your kubectl is older than your colleague's"
+      - "Whether the cluster has been stopped for the night"
+      - "Whether the resource group name is written in capital letters"
+    why: "A resource group belongs to one subscription. Many people have access to several. The CLI looks only in the current one, so the same command gives different answers for two people."
+    look:
+      - text: "Show the current subscription and the others you have."
+        cmd: |
+          az account show --query name -o tsv
+          az account list --query '[].{name:name, current:isDefault}' -o table
+    fix:
+      - text: "Switch, then try again."
+        cmd: |
+          az account set --subscription SUBSCRIPTION
+          az aks get-credentials --resource-group shop-rg --name shop-aks
+
+  - id: aks-duplicate-istio
+    problem: "Someone wants to install Istio with Helm on a cluster that already has the Istio add-on."
+    q: "Before you install Istio with Helm on an AKS cluster, what should you find out first, and why?"
+    options:
+      - "Whether the Istio add-on is already enabled: two control planes would fight over the same pods"
+      - "Whether the cluster has at least ten nodes: an Istio control plane needs ten nodes to start"
+      - "Whether your Helm is version 2: the current Istio charts can only be installed by Helm 2"
+      - "Whether the cluster is stopped: Istio can only be installed into a cluster that is stopped"
+    why: "The add-on runs its own Istio control plane in the namespace `aks-istio-system`. A second, self-installed one would also try to inject and configure sidecars. Pick one. With the add-on, namespaces are labelled with its **revision** (`istio.io/rev=asm-...`), not with `istio-injection=enabled`."
+    look:
+      - text: "Is the add-on on, and which revision does it run?"
+        cmd: |
+          az aks show --resource-group RG --name CLUSTER --query 'serviceMeshProfile.mode' -o tsv
+          az aks show --resource-group RG --name CLUSTER --query 'serviceMeshProfile.istio.revisions' -o tsv
+          kubectl get pods -n aks-istio-system
+    fix:
+      - text: "If the add-on is on, do not install Istio yourself. Label your namespace with the add-on's revision and restart the pods."
+        cmd: |
+          kubectl label namespace demo istio.io/rev=asm-1-XX
+          kubectl rollout restart deployment -n demo
+
+  - id: aks-stopped
+    problem: "An AKS cluster cannot be reached on Monday morning."
+    q: "On Monday kubectl times out against the test cluster. `az aks show ... --query powerState.code` prints `Stopped`. What happened, and how do you fix it?"
+    options:
+      - "Someone stopped the cluster to save money; start it again with `az aks start`"
+      - "Azure deleted the cluster after two unused days; create it new with `az aks create`"
+      - "The cluster is being upgraded; wait until the state changes back by itself"
+      - "Your kubeconfig expired over the weekend; fetch it again with `get-credentials`"
+    why: "`az aks stop` switches off the control plane and the nodes, so you stop paying for the virtual machines. Nothing is deleted. `az aks start` brings everything back in a few minutes."
+    look:
+      - text: "Read the power state."
+        cmd: "az aks show --resource-group RG --name CLUSTER --query '{power:powerState.code, state:provisioningState}' -o table"
+    fix:
+      - text: "Start it and wait for the nodes."
+        cmd: |
+          az aks start --resource-group RG --name CLUSTER
+          kubectl get nodes
+
+  - id: aks-acr-login-podman
+    problem: "az acr login fails on a machine that has Podman, not Docker."
+    q: "On a build server with Podman, `az acr login --name myregistry` fails and asks you to verify that the Docker client is installed and running. What is the way forward?"
+    options:
+      - "Tell the CLI to use Podman, or get a token with `--expose-token` and run `podman login` yourself"
+      - "Install Docker Desktop on the server next to Podman, and keep it running for every login"
+      - "Switch the registry to public access, so that neither Podman nor Docker needs a login"
+      - "Write the admin password of the registry into the Dockerfile, so the build can log in itself"
+    why: "`az acr login` normally hands the token to the `docker` command. Without Docker it cannot. Setting `DOCKER_COMMAND=podman` makes it use Podman. `--expose-token` just prints the token, and any tool can sign in with it. The user name for such a token is a row of zeros."
+    look:
+      - text: "Is the Azure sign-in itself fine?"
+        cmd: "az account show --query user.name -o tsv"
+    fix:
+      - text: "Either of these two ways works."
+        cmd: |
+          DOCKER_COMMAND=podman az acr login --name myregistry
+          # or:
+          az acr login --name myregistry --expose-token --output tsv --query accessToken > acr-token.txt
+          podman login myregistry.azurecr.io --username 00000000-0000-0000-0000-000000000000 --password-stdin < acr-token.txt
+          rm acr-token.txt

@@ -1,0 +1,153 @@
+id: deployments
+title: "Deployments and rollouts"
+short: "Deployments"
+scripts: [06-deployments]
+picture: "A Deployment is the shift plan of a grocery store: *two cashiers at all times*. If one goes home sick, the plan calls in another. When new uniforms arrive, cashiers change **one at a time**, so that a checkout is always open."
+background:
+  - "A **Deployment** says which image to run and how many copies. It creates a **ReplicaSet**, and the ReplicaSet creates the **pods**. You change the Deployment; Kubernetes does the rest."
+  - "When you change the image, Kubernetes makes a **rolling update**: it starts a new pod, waits until it is *ready*, and only then stops an old one. Each change is stored as a **revision**, so you can go back."
+  - "*Ready* is decided by the **readiness probe**: a small check (usually an HTTP address) that the app answers when it can really take requests. Without it, Kubernetes sends users to pods that are still starting."
+terms:
+  - ["rollout", "the step-by-step change from the old pods to the new ones"]
+  - ["revision", "one stored version of a Deployment; `rollout undo` goes back to the one before"]
+  - ["readiness probe", "the check that decides whether a pod may get requests"]
+commands:
+  - title: "Create and look"
+    cmd: |
+      kubectl create deployment java-api-server --image=registry.example.com/shop/java-api-server:1.0.0 --replicas=2 --port=8080 -n demo
+      kubectl get deployments,replicasets,pods -n demo
+      kubectl describe deployment java-api-server -n demo
+  - title: "Change from a file (the way that lasts)"
+    text: "Keep the file in version control. `diff` shows what would change before you apply it."
+    cmd: |
+      kubectl diff -f deployment.yaml
+      kubectl apply --dry-run=server -f deployment.yaml
+      kubectl apply -f deployment.yaml
+  - title: "Roll out, watch, go back"
+    cmd: |
+      kubectl set image deployment/java-api-server java-api-server=registry.example.com/shop/java-api-server:1.0.1 -n demo
+      kubectl rollout status deployment/java-api-server -n demo
+      kubectl rollout history deployment/java-api-server -n demo
+      kubectl rollout undo deployment/java-api-server -n demo
+      kubectl rollout restart deployment/java-api-server -n demo
+  - title: "Scale and set limits"
+    cmd: |
+      kubectl scale deployment/java-api-server --replicas=3 -n demo
+      kubectl set resources deployment/java-api-server -n demo --requests=cpu=100m,memory=256Mi --limits=memory=512Mi
+  - title: "What does a field mean?"
+    cmd: "kubectl explain deployment.spec.strategy.rollingUpdate"
+options:
+  - name: "`kubectl apply -f file.yaml` (declarative)"
+    pros: ["The file is the truth and can be reviewed", "Repeating it is safe"]
+    cons: ["You have to keep files in order"]
+  - name: "`kubectl create`, `set`, `scale` (by hand)"
+    pros: ["Fast for learning and for an emergency"]
+    cons: ["Nobody can see later what was changed and why", "The next `apply` or Helm upgrade may undo it"]
+  - name: "Strategy RollingUpdate (default) or Recreate"
+    pros: ["RollingUpdate: no downtime if probes are right", "Recreate: old and new never run together"]
+    cons: ["RollingUpdate: both versions answer for a short time", "Recreate: the app is down during the change"]
+best:
+  - "Run at least **two** copies and add a PodDisruptionBudget, so that one node can fail."
+  - "Always set a **readiness probe**. It is what makes updates safe."
+  - "Look at `kubectl diff` before `apply`."
+  - "Use a fixed image tag. With `latest` nobody knows what is running, and going back is impossible."
+  - "If an autoscaler or Helm owns the number of copies, do not set it by hand."
+questions:
+  - id: deploy-rollout-stuck
+    problem: "A rollout does not finish."
+    q: "`kubectl rollout status` has been saying `1 out of 2 new replicas have been updated` for ten minutes. Users notice nothing. What is going on?"
+    options:
+      - "The new pod never becomes ready, so Kubernetes keeps the old pods and waits"
+      - "The cluster is busy, so Kubernetes pauses the update until traffic is lower"
+      - "The old pods refuse to stop, because some users are still connected to them"
+      - "The update is paused until a second person approves the new Deployment"
+    why: "A rolling update only goes on when the new pod is ready. A wrong image, a crash or a failing readiness probe stops it there. The old pods keep serving - that is the safety net working."
+    look:
+      - text: "Find the new pod and read why it is not ready."
+        cmd: |
+          kubectl get pods -n demo
+          kubectl describe pod POD -n demo
+          kubectl logs POD -n demo --previous
+    fix:
+      - text: "Go back to the working revision, then repair the cause in peace."
+        cmd: |
+          kubectl rollout undo deployment/java-api-server -n demo
+          kubectl rollout status deployment/java-api-server -n demo
+
+  - id: deploy-scale-reverted
+    problem: "The number of pods jumps back after kubectl scale."
+    q: "You scale a Deployment to 5 with `kubectl scale`. One minute later it has 2 pods again. Who changed it back?"
+    options:
+      - "An autoscaler (or a tool like Helm or GitOps) that owns the number of copies"
+      - "The scheduler, because three of the five pods did not fit on the nodes"
+      - "The kubelet, because the extra pods used too little CPU to be worth keeping"
+      - "kubectl itself, because a change that is not saved to a file is undone"
+    why: "When a HorizontalPodAutoscaler manages a Deployment, **it** sets the number of copies, again and again. Your manual change lasts until its next look. Change the autoscaler's minimum instead."
+    look:
+      - text: "Is there an autoscaler for this Deployment? KEDA creates one too."
+        cmd: |
+          kubectl get hpa -n demo
+          kubectl get scaledobject -n demo
+    fix:
+      - text: "Change the owner, not the Deployment."
+        cmd: "kubectl patch hpa NAME -n demo --type=merge -p '{\"spec\":{\"minReplicas\":5}}'"
+
+  - id: deploy-undo
+    problem: "A release is bad and must be taken back."
+    q: "What does `kubectl rollout undo deployment/java-api-server` do?"
+    options:
+      - "It rolls the Deployment back to its previous revision, pod by pod"
+      - "It deletes the Deployment and all of its pods, and creates them new"
+      - "It restarts the same pods one by one, without changing their image"
+      - "It restores the whole namespace from the newest backup it can find"
+    why: "Every change of the pod template is kept as a revision (an old ReplicaSet with 0 pods). `undo` makes the previous one current again with a normal rolling update, so there is no downtime."
+    look:
+      - text: "See the revisions and what a certain one contained."
+        cmd: |
+          kubectl rollout history deployment/java-api-server -n demo
+          kubectl rollout history deployment/java-api-server -n demo --revision=2
+    fix:
+      - text: "Go back one step, or to a revision you name."
+        cmd: |
+          kubectl rollout undo deployment/java-api-server -n demo
+          kubectl rollout undo deployment/java-api-server -n demo --to-revision=2
+
+  - id: deploy-selector-immutable
+    problem: "kubectl apply says: spec.selector: field is immutable."
+    q: "You renamed a label in a Deployment file and `kubectl apply` answers `spec.selector: Invalid value ... field is immutable`. What does that mean?"
+    options:
+      - "The selector of an existing Deployment cannot be changed; keep it, or create a new Deployment"
+      - "The file has a YAML indentation error near the selector; fix the spaces and apply it again"
+      - "Only a cluster admin may change labels; ask for the role, then apply the same file again"
+      - "The Deployment is paused; resume it with `kubectl rollout resume`, then apply it again"
+    why: "The selector is how a Deployment recognises its own pods. Changing it would orphan the running pods, so Kubernetes forbids it. Other labels can change freely - only the selector labels are fixed for life."
+    look:
+      - text: "Compare the selector in the cluster with the one in your file."
+        cmd: |
+          kubectl get deployment java-api-server -n demo -o jsonpath='{.spec.selector.matchLabels}'
+          kubectl diff -f deployment.yaml
+    fix:
+      - text: "Keep the old selector labels in the file. If they really must change: deploy under a new name, move the traffic, then delete the old Deployment."
+        cmd: "kubectl apply -f deployment.yaml"
+
+  - id: deploy-no-readiness
+    problem: "Users see errors for a few seconds at every update."
+    q: "At every update users get a few seconds of errors, although two pods run and the update is a rolling one. The pods have no readiness probe. Why does that matter?"
+    options:
+      - "Without the probe a new pod counts as ready at once, and gets requests before the app can answer"
+      - "Without the probe the old pods are all stopped first, and only then are the new ones created"
+      - "Without the probe the Service loses its address during the update, and gets a new one after it"
+      - "Without the probe Kubernetes updates every pod at the same moment, instead of one after another"
+    why: "The rolling update trusts the word *ready*. With no probe, *container started* is taken as ready, even if the app needs 20 more seconds. Requests sent in that time fail."
+    look:
+      - text: "Does the pod template have a readiness probe?"
+        cmd: "kubectl get deployment java-api-server -n demo -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}'"
+    fix:
+      - text: "Add a readiness probe to the container in the Deployment file, then apply it. For a Spring Boot app:"
+        cmd: |
+          # in deployment.yaml, under the container:
+          #   readinessProbe:
+          #     httpGet: {path: /actuator/health/readiness, port: 8081}
+          #     periodSeconds: 5
+          kubectl apply -f deployment.yaml
+          kubectl rollout status deployment/java-api-server -n demo

@@ -22,6 +22,7 @@ The numbers behind every "tested" in this file are in [TEST-RESULTS.md](TEST-RES
 | CI | `ci/` for GitHub Actions, Azure DevOps and Jenkins |
 | Documentation | 46 guides and the Prometheus guide in `docs/`, 32 diagrams, offline HTML in `docs/html`, two Word guides and one PDF guide |
 | Script catalog | `SCRIPT-INDEX.md`, `.html` (searchable, works offline), `.json`, `.csv` |
+| Tutorial and quiz | `learn/TUTORIAL.md` and `learn/tutorial.html` (the raw commands: one worked example, 22 chapters, Docker and Podman), `learn/quiz.html` (115 questions, hints, score in local storage, certificate from 75%); built from `learn/content` by `tools/build-learn.py` (section 3b) |
 | Reports | `TEST-RESULTS.md`, `VERSION-MATRIX.md`, `IMAGES.md` (the image list as a page), this file |
 
 Of the script names the specification lists, every one exists (870 names). 158 more scripts are tasks the specification describes in words, plus helpers the demonstrations need. 14 scripts were added afterwards on request: the image list and the image upgrade (section 3a).
@@ -101,6 +102,26 @@ Requested afterwards: one list of the images in use, a simple process to upgrade
 
 Limits that are part of the design: only services installed with the chart `helm/java-application` get two lanes; only plain HTTP routes are changed (routes with subsets or several destinations are named in a warning and left alone); callers without an Istio proxy always reach the main lane; the new lane is not autoscaled during an upgrade; a tool that keeps VirtualServices equal to a repository (Argo CD, Flux) must be paused for these routes; database changes are not undone.
 
+## 3b. Added after the first delivery: the tutorial and the quiz
+
+Requested afterwards: an HTML quiz that keeps its score in local storage and gives a certificate (print, download) from 75% right, as a static page with Tailwind CSS and JavaScript; hints that show the kubectl or other command and the manual steps, not the script; and a tutorial with the raw commands (kubectl, Azure CLI, Helm, Docker) that holds what the quiz asks, with questions for all areas to troubleshoot and fix, and with Podman examples.
+
+| Request | Where it is | Status |
+|---|---|---|
+| An HTML quiz | `learn/quiz.html`: one file, opens with a double click. A short exam (2 questions from each of the 22 areas = 44), a full exam (115) and practice by area | UNIT TESTED in a headless Chromium: 29 checks (`tests/learn/browser-test.js`). Firefox, Safari and real phones: NOT TESTED |
+| The score is kept in local storage | Key `k8s-toolkit-quiz-v1`: report card per area, best exam, an unfinished round, the name, the Docker/Podman choice. "Wipe my score" removes it after asking. A browser that gives no storage: the page says so and the quiz works until it is closed | Tested: reload in the middle of a round and after it; wipe; storage refused |
+| 75% right gives a certificate | Rule: right answers x 100 >= 75 x questions, in an exam (33 of 44, 87 of 115). Practice never gives one. The certificate says that it is a self-study certificate | Tested at the line: 32 of 44 gives none, 33 of 44 gives one; 100% in practice gives none |
+| Print and download | Print: the browser's print dialog, one landscape page ("Save as PDF" there gives a PDF). Download: a PNG picture of 2200 x 1556 pixels, drawn in the page | Tested in Chromium: the print is one landscape page; the download is a PNG with the name in the file name. Other browsers and real printers: NOT TESTED |
+| Tailwind CSS and JavaScript, a static page | Tailwind CSS 4.3.5, **compiled** and written into the page (about 21 KB); plain JavaScript without a library; no CDN, no web font, no request to any server - so the page also works in an air-gapped place | Tested: no network request while the pages are used; the build fails when a page refers to a file on the network |
+| A hint that shows the command and the manual steps, not the script | "Show the hint": the commands to look with. Asked again: the steps that fix it. After an answer both are shown with the reason. 265 command blocks; `kubectl`, `helm`, `az`, `docker`, `podman`, `istioctl` and others | Tested: every question has commands to look and to fix; none names a toolkit script or a path under `scripts/` (checked by the build and by the test) |
+| A tutorial with the raw commands | `learn/TUTORIAL.md` (Markdown) and `learn/tutorial.html` (the same, with a menu, Copy buttons and a Docker/Podman switch). Written at a middle-school reading level: average sentence under 10 words | Every `kubectl`, `helm` and `docker` line (629) was compared with the built-in help of kubectl 1.38.0, Helm 4.3.3 and the Docker client 29.10.2: sub-commands and flags exist. The 17 `kubectl` lines of the worked example were accepted by the simulated cluster. **No Docker engine ran, and the `podman`, `kind`, `az` and `istioctl` lines were neither run nor compared: NOT TESTED** |
+| It starts with one example, then gives background and details | Part 1: 13 steps from an empty folder to a running, broken, repaired and upgraded app in a kind cluster. Part 2: 22 chapters with a picture, background, words to know, commands, options with pros and cons, good habits. Part 3: quick tables | The outputs described in the example are those of a kind cluster; they were not recorded from a run |
+| The information needed to pass the quiz | Every question of the quiz is a "fix-it card" of the tutorial, built from the same file; the quiz links each answer to its card | Tested: a card exists in the tutorial for each of the 115 questions |
+| Questions for all areas, to troubleshoot and fix | 22 areas, 5 or 6 questions each: access, namespaces and nodes, deployments, pods, services, storage, configuration, permissions, Helm, images, kind, AKS, Istio, mutual TLS, single sign-on, PostgreSQL and backup, autoscaling, monitoring, certificates, image upgrades, air gap and cleanup, method | The build refuses an area with fewer than four questions. The answers were written and reviewed by the author of the toolkit, not by a second person |
+| Podman examples | Every step that uses `docker` has a Podman version (42 command blocks in the tutorial, 18 steps in the questions), plus what differs: full image names, `podman machine`, `kind` with Podman, `az acr login` with Podman, several images in one archive | The build refuses a `docker` step without a Podman version. The Podman commands were not run: NOT TESTED |
+
+Limits: the right answer is no longer the longest option (it was in 101 of 115 questions before a review; now the build reports it), but a quiz with four options can still be passed by a patient guesser, and hints are free. The certificate proves practice, not skill. The Word and PDF guides do not mention the tutorial and the quiz.
+
 ## 4. Definition of done, item by item
 
 | # | Item | Status | Note |
@@ -164,6 +185,9 @@ Nothing in this list is unwritten code. Every item is a test that needs a system
 - [ ] **Image upgrade of an autoscaled service:** upgrade a service that a HorizontalPodAutoscaler or KEDA scales, with `--hold`, and watch what the autoscaler does to the main lane; try `pause-scaled-object` before and `resume-scaled-object` after. Here the number of pods was set by hand.
 - [ ] **Mutual TLS, KEDA, monitoring on a real cluster:** `run-mtls-demo` and `run-mtls-tests`, `run-keda-demo` and `run-keda-tests`, `run-monitoring-demo`.
 - [ ] **Linters that were not installed:** PSScriptAnalyzer, Pester 5, kubeconform.
+- [ ] **The tutorial on real tools:** work through Part 1 of `learn/TUTORIAL.md` once with Docker and once with Podman on a computer with kind; then try the `az` and `istioctl` commands of the chapters on a test cluster. They were written from the documentation and never run here.
+- [ ] **The quiz and the tutorial in other browsers:** open `learn/quiz.html` in Firefox and Safari and on a phone; finish a round, print the certificate and download it. Only Chromium was used.
+- [ ] **A second pair of eyes for the 115 questions:** have somebody who runs clusters read the answers and explanations in `learn/content`.
 - [ ] **CI:** run the three pipelines on their systems.
 - [ ] **Licence:** confirm or replace MIT.
 
@@ -176,4 +200,5 @@ Expect defects when you do this. The last test round alone found a dozen (TEST-R
 - Change a guide: edit `tools/docs_content*.py`, run `python3 tools/build-docs.py`.
 - Change an example: edit `tools/build-examples.py` and run it.
 - After a version in `config/images.yaml` changed: `python3 tools/build-images-doc.py`.
+- Change the tutorial or a quiz question: edit `learn/content/*.yaml`, run `python3 tools/build-learn.py`, then `node tests/learn/browser-test.js`. `learn/README.md` explains the file format and the rules.
 - After test runs: `python3 tools/build-script-status.py`, `python3 tools/generate.py`, `python3 tools/build-test-results.py`.

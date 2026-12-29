@@ -1,0 +1,152 @@
+id: data
+title: "PostgreSQL, backup and restore"
+short: "Data, backup"
+scripts: [28-postgresql, 39-backup, 40-restore]
+picture: "A backup is a photocopy of your homework kept at a friend's house. It only helps if you have **tried reading the copy** - a blank page looks the same in a closed folder. And the copy must not include your diary: passwords stay out of backups unless the backup is locked."
+background:
+  - "A database in a cluster runs as a **StatefulSet**: pods with fixed names (`postgresql-0`) that each keep their **own** storage claim. The data lives on the volume, not in the pod. Delete the pod and it comes back with the same data. Delete the claim and the data may be gone."
+  - "There are three things worth saving. The **data** itself - as a *dump* (`pg_dump` writes the database into one file) or as a *snapshot* of the volume. The **settings** you applied - YAML files and Helm values, which belong in version control. And **secrets** - which belong in a vault, not in a plain backup folder."
+  - "A backup you have never restored is only a hope. Practise the restore, into a separate namespace or database, and write down how long it took."
+terms:
+  - ["StatefulSet", "like a Deployment, but each pod keeps its name and its own storage"]
+  - ["dump", "a file with the contents of a database"]
+  - ["snapshot", "a frozen picture of a whole volume at one moment"]
+commands:
+  - title: "Is the database alive?"
+    cmd: |
+      kubectl get statefulset,pods,pvc -n database
+      kubectl exec postgresql-0 -n database -- pg_isready
+      kubectl logs postgresql-0 -n database --tail=50
+  - title: "Look inside without typing a password as an argument"
+    text: "Inside the pod, the local connection needs no password. `\\l` lists databases, `\\dt` lists tables."
+    cmd: "kubectl exec -it postgresql-0 -n database -- psql --username postgres --dbname keycloak"
+  - title: "Back up one database into a file on your computer"
+    cmd: |
+      kubectl exec postgresql-0 -n database -- pg_dump --username postgres --format=custom keycloak > keycloak-2026-12-29.dump
+      ls -l keycloak-2026-12-29.dump
+  - title: "Restore it"
+    text: "Stop the app that writes to the database first. `--clean` removes the old objects before it creates them again; `--single-transaction` makes it all or nothing."
+    cmd: |
+      kubectl scale statefulset/keycloak -n identity --replicas=0
+      kubectl exec -i postgresql-0 -n database -- pg_restore --username postgres --dbname keycloak --clean --if-exists --single-transaction < keycloak-2026-12-29.dump
+      kubectl scale statefulset/keycloak -n identity --replicas=1
+  - title: "Save what was applied (settings, not data)"
+    text: "Secrets are left out on purpose."
+    cmd: |
+      helm get values keycloak -n identity -o yaml > keycloak-values.yaml
+      kubectl get deployment,statefulset,service,configmap -n demo -o yaml > demo-objects.yaml
+  - title: "Snapshots: look first"
+    cmd: |
+      kubectl get volumesnapshotclass
+      kubectl get volumesnapshot -A
+options:
+  - name: "Dump with `pg_dump`"
+    pros: ["One file you can read, move and restore anywhere", "Can restore one database or even one table"]
+    cons: ["Slow for very large databases", "Changes made after the dump are not in it"]
+  - name: "Volume snapshot"
+    pros: ["Fast, whatever the size", "Restores the whole volume as it was"]
+    cons: ["Needs a storage driver with snapshot support", "Usually stays in the same cloud region as the disk"]
+  - name: "Database in the cluster or a managed database (Azure Database for PostgreSQL)"
+    pros: ["In the cluster: same tools everywhere, runs on a laptop", "Managed: backups, updates and failover are done for you"]
+    cons: ["In the cluster: backups and repairs are your job", "Managed: costs more, and exists only in the cloud"]
+best:
+  - "Test a restore regularly. Count it as done only when the app works on the restored data."
+  - "Stop writers before a restore, and restore in order: namespace, settings and secrets, data, apps, routes."
+  - "Leave secrets out of backups, or encrypt the backup."
+  - "Put the date in every backup file name, and decide how many to keep."
+  - "Before deleting a claim or a namespace that holds data: back up first."
+questions:
+  - id: data-password-rotated
+    problem: "After a password change the app logs: password authentication failed."
+    q: "Yesterday someone put a new database password into the Kubernetes Secret and restarted the app. Since then it logs `FATAL: password authentication failed for user \"keycloak\"`. What was forgotten?"
+    options:
+      - "Changing the password **in the database** as well; the Secret only tells the app what to send"
+      - "Restarting the database pod as well; the database reads its password from the Secret at start"
+      - "Encoding the new password twice with base64; the app decodes it once more than the cluster"
+      - "Deleting the old Secret first; a Secret that is changed in place keeps handing out the old value"
+    why: "The database keeps its users and passwords inside its own data. A Secret is only the app's note of what to type. Change one without the other and the two disagree. (The database's start-up variables are used once, when the data folder is first created.)"
+    look:
+      - text: "Read the app's error, and check that the database itself is fine."
+        cmd: |
+          kubectl logs statefulset/keycloak -n identity --tail=20
+          kubectl exec postgresql-0 -n database -- pg_isready
+    fix:
+      - text: "Set the same password in the database. `\\password` asks for it twice and shows nothing. Then restart the app."
+        cmd: |
+          kubectl exec -it postgresql-0 -n database -- psql --username postgres --command '\password keycloak'
+          kubectl rollout restart statefulset/keycloak -n identity
+
+  - id: data-restore-exists
+    problem: "A restore stops with: relation already exists."
+    q: "`pg_restore` into the running database prints many lines like `ERROR: relation \"users\" already exists`. What does that tell you?"
+    options:
+      - "The database still holds the old tables; restore with `--clean`, or into an empty database"
+      - "The dump file is damaged; make a new dump, because a good file never reports an error"
+      - "The database user may not read the dump file; give the file to the `postgres` user first"
+      - "The PostgreSQL in the pod is too old for this dump; upgrade the database, then restore"
+    why: "A dump contains commands to **create** tables. If the tables are already there, creating them fails, and you end up with a mix of old and new. `--clean --if-exists` drops them first. `--single-transaction` makes sure a failed restore changes nothing."
+    look:
+      - text: "See what the database holds now."
+        cmd: "kubectl exec postgresql-0 -n database -- psql --username postgres --dbname keycloak --command '\\dt'"
+    fix:
+      - text: "Stop the writers, then restore cleanly in one transaction."
+        cmd: |
+          kubectl scale statefulset/keycloak -n identity --replicas=0
+          kubectl exec -i postgresql-0 -n database -- pg_restore --username postgres --dbname keycloak --clean --if-exists --single-transaction < keycloak-2026-12-29.dump
+          kubectl scale statefulset/keycloak -n identity --replicas=1
+
+  - id: data-statefulset-deleted
+    problem: "A StatefulSet was deleted by mistake."
+    q: "Someone ran `kubectl delete statefulset postgresql -n database`. The pods are gone. Is the data gone too?"
+    options:
+      - "No. The storage claims stay; creating the StatefulSet again attaches the same data"
+      - "Yes. A StatefulSet always deletes its storage claims and volumes together with itself"
+      - "Yes, unless a snapshot was made in the last hour; older data cannot be brought back"
+      - "No. Kubernetes keeps every deleted pod and its disk in a recycle bin for one day"
+    why: "By default a StatefulSet leaves its PersistentVolumeClaims alone when it is deleted or scaled down. The data is lost only if somebody also deletes the claims (or the whole namespace)."
+    look:
+      - text: "Check that the claims are still there and `Bound`."
+        cmd: "kubectl get pvc,pv -n database"
+    fix:
+      - text: "Install the same release again. The new pod `postgresql-0` picks up the claim `data-postgresql-0`."
+        cmd: |
+          helm upgrade --install postgresql ./helm/postgresql -n database -f postgresql-values.yaml --wait
+          kubectl exec postgresql-0 -n database -- pg_isready
+
+  - id: data-untested-backup
+    problem: "Backups run every night, but nobody has ever restored one."
+    q: "The nightly backup job has reported *success* for a year. What is the only real proof that these backups are good?"
+    options:
+      - "A restore into a separate place, followed by a check that the app works on that data"
+      - "The size of the backup file, which should grow a little every night for a whole year"
+      - "The green tick of the backup job in the dashboard, checked by a person every morning"
+      - "A checksum of the backup file that matches the checksum written in the job's log"
+    why: "*Success* only means the job did not crash. An empty database, a wrong database or a file nobody can decrypt all produce a successful job. Only a restore shows that the data comes back - and how long that takes."
+    look:
+      - text: "List what the dump contains, without restoring it."
+        cmd: "kubectl exec -i postgresql-0 -n database -- pg_restore --list < keycloak-2026-12-29.dump | head -20"
+    fix:
+      - text: "Practise: restore into a scratch database, look at it, remove it."
+        cmd: |
+          kubectl exec postgresql-0 -n database -- psql --username postgres --command 'CREATE DATABASE restore_test'
+          kubectl exec -i postgresql-0 -n database -- pg_restore --username postgres --dbname restore_test < keycloak-2026-12-29.dump
+          kubectl exec postgresql-0 -n database -- psql --username postgres --dbname restore_test --command '\dt'
+          kubectl exec postgresql-0 -n database -- psql --username postgres --command 'DROP DATABASE restore_test'
+
+  - id: data-snapshot-missing
+    problem: "Creating a snapshot fails: no matches for kind VolumeSnapshot."
+    q: "`kubectl apply` of a VolumeSnapshot answers `no matches for kind \"VolumeSnapshot\" in version \"snapshot.storage.k8s.io/v1\"`. What does the cluster lack?"
+    options:
+      - "The snapshot extension: its resource definitions and a storage driver that can take snapshots"
+      - "Free disk space: a snapshot needs as much room on the node as the whole volume it copies"
+      - "A permission: your user needs a Role that allows it to create snapshots in this namespace"
+      - "A second node: the copy of a volume must always be stored on another node than the volume"
+    why: "Snapshots are not built into every cluster. They need extra resource definitions, a snapshot controller and a storage driver that supports them. A kind cluster has none of this by default. Look before you rely on it."
+    look:
+      - text: "Does the cluster know snapshots at all, and is there a class?"
+        cmd: |
+          kubectl api-resources --api-group=snapshot.storage.k8s.io
+          kubectl get volumesnapshotclass
+    fix:
+      - text: "Where snapshots are not available, use a dump instead."
+        cmd: "kubectl exec postgresql-0 -n database -- pg_dump --username postgres --format=custom keycloak > keycloak-2026-12-29.dump"

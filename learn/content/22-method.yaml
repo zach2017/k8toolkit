@@ -1,0 +1,155 @@
+id: method
+title: "A method for finding any problem"
+short: "Method"
+scripts: [43-troubleshooting, 44-reporting]
+picture: "When a parcel does not arrive, you do not shake the whole post office. You follow the parcel: was it sent, did it reach the sorting centre, the van, the street, the door? At the first stop where it is missing, you have found the problem. A request to an app travels the same way."
+background:
+  - "A request passes many stops: the user's computer, **DNS**, the load balancer, the **gateway**, a **route**, a **Service**, its **endpoints**, a **pod**, the **container**, the **app**, and what the app depends on (a database, Keycloak). At every stop ask four things: does it **exist**, is it **healthy**, can it be **reached**, is the call **allowed**?"
+  - "The **status code** of a failed request is a signpost. `401`: the caller is not recognised. `403`: recognised, but not allowed. `404`: no route for this host or path. `502` and `503`: the route exists, but nobody healthy is behind it. `504` or a hang: something on the way is slow or drops packets."
+  - "Good order saves time. **Look** before you change. Read **events and logs** first. Change **one** thing at a time. Tell a **confirmed** error (it is in the log) from a **possible** cause (a guess). If users are hurting, **restore service first** - usually by going back - and search for the cause afterwards."
+terms:
+  - ["confirmed error", "something a log, an event or a status states"]
+  - ["possible cause", "a guess that still needs a check"]
+  - ["refused / timed out", "something answered *no* at once / nothing answered at all"]
+commands:
+  - title: "The quick overview"
+    cmd: |
+      kubectl get nodes
+      kubectl get pods -A --field-selector status.phase!=Running,status.phase!=Succeeded
+      kubectl get events -A --sort-by=.lastTimestamp | tail -30
+  - title: "What changed lately?"
+    cmd: |
+      helm list -A --date
+      helm history java-api-server -n demo
+      kubectl rollout history deployment/java-api-server -n demo
+  - title: "Follow one request, stop by stop"
+    cmd: |
+      nslookup api.demo.local
+      kubectl get service -n istio-ingress
+      kubectl get virtualservices.networking.istio.io -A
+      kubectl get service,endpointslices -n demo
+      kubectl get pods -n demo -o wide
+      kubectl logs deployment/java-api-server -n demo --since=15m --tail=100
+  - title: "Is the cluster itself well?"
+    cmd: |
+      kubectl get --raw='/readyz?verbose'
+      kubectl top node
+      kubectl get pods -n kube-system
+  - title: "Collect facts for a ticket - without secrets"
+    text: "`describe` shows where a value comes from (*set to the key password in secret db-credentials*), not the value. Do not attach `kubectl get secret -o yaml` or the output of `env`."
+    cmd: |
+      kubectl describe pod POD -n demo > pod-describe.txt
+      kubectl logs POD -n demo --previous --tail=200 > pod-previous.log
+      kubectl get events -n demo --sort-by=.lastTimestamp > events.txt
+options:
+  - name: "Go back first, find the cause later"
+    pros: ["Users are served again within minutes", "You investigate without pressure"]
+    cons: ["The broken state is gone; save logs before you roll back"]
+  - name: "Fix forward (repair in place)"
+    pros: ["No second change if the fix is tiny and certain"]
+    cons: ["Users wait while you think", "A hurried fix often adds a second fault"]
+best:
+  - "Write down the time and each thing you did. It is the first thing others will ask for."
+  - "One change at a time, and check its effect before the next."
+  - "Do not *fix* things while you are only supposed to look. Say what you would change, then change it."
+  - "Save logs and events before a rollback or restart wipes them."
+  - "Keep secrets out of tickets, chats and reports."
+questions:
+  - id: method-rollback-first
+    problem: "Right after a release users get errors."
+    q: "Five minutes after a release, half of all requests fail. You do not know why yet. What is the best first move?"
+    options:
+      - "Save the logs, go back to the previous version, then investigate"
+      - "Read the whole source code of the new version before touching anything"
+      - "Restart all nodes one by one, because that fixes most things"
+      - "Raise the number of pods of the new version to the maximum"
+    why: "The one fact you have is that it worked before the release. Going back uses that fact and ends the pain. The saved logs let you find the cause afterwards. More copies of a faulty version produce more errors."
+    look:
+      - text: "Keep the evidence."
+        cmd: |
+          kubectl logs deployment/java-api-server -n demo --tail=200 > release-errors.log
+          kubectl get events -n demo --sort-by=.lastTimestamp > release-events.txt
+    fix:
+      - text: "Go back with the tool that made the release."
+        cmd: |
+          helm rollback java-api-server -n demo --wait
+          kubectl rollout status deployment/java-api-server -n demo
+
+  - id: method-503-where
+    problem: "The gateway answers 503 for one host."
+    q: "One host name returns `503` at the gateway; all others work. At which stop of the request's path do you look first?"
+    options:
+      - "Behind the route: does the destination Service have ready pods?"
+      - "Before the gateway: is DNS giving out a wrong address for the host?"
+      - "At the user: is the browser too old for this host name?"
+      - "At the token: has the user's sign-in expired in the meantime?"
+    why: "`503` means the gateway accepted the request and found the route, but could not hand it to a healthy backend. Wrong DNS would not reach the gateway at all. A token problem gives `401`. So start at the Service, its endpoints and its pods."
+    look:
+      - text: "Walk from the route to the pods."
+        cmd: |
+          kubectl get virtualservices.networking.istio.io -A
+          kubectl get endpointslices -n demo -l kubernetes.io/service-name=java-api-server
+          kubectl get pods -n demo
+    fix:
+      - text: "Make the pods ready: read why they are not."
+        cmd: |
+          kubectl describe pod POD -n demo
+          kubectl logs POD -n demo --previous --tail=50
+
+  - id: method-refused-vs-timeout
+    problem: "One call fails at once, another hangs."
+    q: "Call A fails immediately with `connection refused`. Call B hangs for 30 seconds and ends with a time-out. What do the two failures tell you?"
+    options:
+      - "A reached a machine where nothing listens on that port; B's packets were dropped or went nowhere"
+      - "A was dropped by a firewall on the way; B reached a machine on which the app is switched off"
+      - "Both tell you the same thing: the app is down. The two tools only word the failure differently"
+      - "A means the password was wrong; B means the user name was wrong and the server kept waiting"
+    why: "*Refused* is an answer: the address is right, the port is closed (wrong port, app not running). A *time-out* is silence: a firewall or NetworkPolicy threw the packets away, or the address leads nowhere. They send you to different stops."
+    look:
+      - text: "For *refused*: is the port right, is the app up? For a *time-out*: which rules lie between?"
+        cmd: |
+          kubectl get service java-api-server -n demo -o jsonpath='{.spec.ports}'
+          kubectl get pods -n demo
+          kubectl get networkpolicy -A
+    fix:
+      - text: "Test each hop from a pod next to the caller, with a short time limit."
+        cmd: "kubectl run tmp-curl --rm -it --restart=Never --image=curlimages/curl:8.24.0 -n demo -- curl -sS -m 5 -o /dev/null -w '%{http_code}\\n' http://java-api-server.demo:8080/api/hello"
+
+  - id: method-what-changed
+    problem: "It worked yesterday."
+    q: "An app that ran for months started failing this morning. Nobody on the team deployed anything. What is the most useful question to answer first?"
+    options:
+      - "What changed since it last worked - releases, settings, certificates, nodes?"
+      - "Which programming language is the app written in, and which version of it?"
+      - "How many users does the app have in total, and how many of them are online?"
+      - "Who wrote the first version of the app, and is that person still on the team?"
+    why: "Systems do not break without a change. If nobody deployed, look for changes nobody *made*: a certificate that ran out, a node that was replaced, an autoscaler, a password that expired, a dependency that changed. The cluster keeps traces of most of them."
+    look:
+      - text: "Ask the cluster for its recent history."
+        cmd: |
+          helm list -A --date
+          kubectl get events -A --sort-by=.lastTimestamp | tail -30
+          kubectl get nodes -o custom-columns=NODE:.metadata.name,CREATED:.metadata.creationTimestamp
+          kubectl get certificate -A
+    fix:
+      - text: "Undo or repair the change you found, then confirm with the same check that showed the failure."
+        cmd: "kubectl rollout status deployment/java-api-server -n demo"
+
+  - id: method-safe-to-share
+    problem: "Facts about a broken pod are needed in a ticket."
+    q: "You open a ticket about a crashing pod. Which output is safe to attach?"
+    options:
+      - "`kubectl describe pod`: it shows that a password comes from a Secret, not the password itself"
+      - "`kubectl get secret db-credentials -o yaml`: the values in it are scrambled and cannot be read"
+      - "`kubectl exec POD -- env`: it lists the settings of the app, and settings are always harmless"
+      - "Your kubeconfig file: support needs it to look at the cluster, and it holds no secrets at all"
+    why: "`describe` prints references such as `<set to the key 'password' in secret 'db-credentials'>`. A Secret as YAML is base64 - readable by anyone. `env` prints the real values the app received. A kubeconfig is a key to the cluster."
+    look:
+      - text: "See how `describe` shows a secret value."
+        cmd: "kubectl describe pod POD -n demo | grep -A 6 'Environment:'"
+    fix:
+      - text: "Attach the description, the previous log and the events. Read the log once before sending: apps sometimes print secrets too."
+        cmd: |
+          kubectl describe pod POD -n demo > pod-describe.txt
+          kubectl logs POD -n demo --previous --tail=200 > pod-previous.log
+          kubectl get events -n demo --sort-by=.lastTimestamp > events.txt

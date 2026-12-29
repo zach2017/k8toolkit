@@ -1,0 +1,205 @@
+id: upgrades
+title: "Image upgrades and rollback"
+short: "Upgrades"
+scripts: [30-java-deploy, 49-image-upgrades]
+picture: "A store wants new till software. It does not switch every till at once. It opens **one extra checkout lane** with the new software next to the old lanes, tries it with staff first, then sends one customer in ten there, then half, then all. If the new till misbehaves, everybody goes back to the old lanes - which never closed."
+background:
+  - "There are three common ways to bring a new image version into service. A **rolling update** replaces pods one by one; old and new answer side by side for a short while. **Blue-green** runs the complete new version next to the old one and switches all traffic at once. A **canary** sends a small share of the requests to the new version first and raises it step by step."
+  - "The toolkit's `upgrade-image` script does a canary with **two lanes**: the running release stays untouched (the *main lane*), the new version is installed as a second Helm release next to it (the *new lane*), and an Istio **VirtualService** moves a share of the requests by **weight**. Everything below is that process by hand."
+  - "Going back is easy as long as the old version still runs: set the weight of the new lane to 0. That is why you wait before making the upgrade final. One thing can spoil a rollback: a new version that **changes the database** so that the old one no longer understands it."
+  - "Two details matter for safety. The new lane must run under the **same ServiceAccount** as the old one, or security rules treat it as a stranger. And an **autoscaler** shrinks the old lane while it gets no requests, so hold its size during a long upgrade."
+terms:
+  - ["canary", "a small share of real requests goes to the new version first"]
+  - ["weight", "the share of requests a route sends to one destination, in percent"]
+  - ["promote", "make the new version the normal one and remove the extra lane"]
+commands:
+  - title: "What runs right now?"
+    cmd: |
+      kubectl get deployment java-api-server -n demo -o jsonpath='{.spec.template.spec.containers[*].image}'
+      kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{range .spec.containers[*]}{.image}{" "}{end}{"\n"}{end}'
+  - title: "The simple way: a rolling update, and the way back"
+    cmd: |
+      helm upgrade java-api-server ./helm/java-application -n demo --reuse-values --set-string image.tag=1.0.1 --wait --rollback-on-failure
+      helm history java-api-server -n demo
+      helm rollback java-api-server -n demo --wait
+  - title: "Two lanes, step 1: start the new version next to the old one"
+    text: "The new lane takes the values of the running release and changes only what must differ: its name, the image tag, a fixed number of pods, and the **same ServiceAccount**."
+    cmd: |
+      helm get values java-api-server -n demo -o yaml > main-values.yaml
+      cat > candidate-values.yaml <<'EOF'
+      nameOverride: "java-api-server"
+      fullnameOverride: "java-api-server-candidate"
+      image:
+        tag: "1.0.1"
+        digest: ""
+      replicaCount: 2
+      autoscaling:
+        enabled: false
+      serviceAccount:
+        create: false
+        name: "java-api-server"
+      podLabels:
+        tk.toolkit/lane: candidate
+      EOF
+      helm upgrade --install java-api-server-candidate ./helm/java-application -n demo -f main-values.yaml -f candidate-values.yaml --wait
+      kubectl get pods -n demo -l app.kubernetes.io/instance=java-api-server-candidate -o wide
+  - title: "Step 2: test the new lane before any user reaches it"
+    cmd: |
+      kubectl run tmp-curl --rm -it --restart=Never --image=curlimages/curl:8.24.0 -n demo -- curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://java-api-server-candidate.demo:8080/api/hello
+  - title: "Step 3: move 10% of the requests"
+    text: "The route gets two destinations with weights. A file avoids quoting trouble, on Windows too."
+    cmd: |
+      cat > weights-10.json <<'EOF'
+      [{"op": "replace", "path": "/spec/http/0/route", "value": [
+        {"destination": {"host": "java-api-server", "port": {"number": 8080}}, "weight": 90},
+        {"destination": {"host": "java-api-server-candidate", "port": {"number": 8080}}, "weight": 10}
+      ]}]
+      EOF
+      kubectl patch virtualservices.networking.istio.io java-api-server -n demo --type=json --patch-file weights-10.json --dry-run=server
+      kubectl patch virtualservices.networking.istio.io java-api-server -n demo --type=json --patch-file weights-10.json
+      kubectl get virtualservices.networking.istio.io java-api-server -n demo -o jsonpath='{.spec.http[0].route}'
+  - title: "Watch the new lane, then raise the share (50, then 100) the same way"
+    cmd: |
+      kubectl get pods -n demo -l app.kubernetes.io/instance=java-api-server-candidate
+      kubectl logs -n demo -l app.kubernetes.io/instance=java-api-server-candidate --tail=20
+  - title: "Go back at any time: all requests to the main lane, then remove the new lane"
+    cmd: |
+      cat > weights-0.json <<'EOF'
+      [{"op": "replace", "path": "/spec/http/0/route", "value": [
+        {"destination": {"host": "java-api-server", "port": {"number": 8080}}}
+      ]}]
+      EOF
+      kubectl get deployment java-api-server -n demo
+      kubectl patch virtualservices.networking.istio.io java-api-server -n demo --type=json --patch-file weights-0.json
+      helm uninstall java-api-server-candidate -n demo --wait
+  - title: "Make it final (promote)"
+    text: "With all requests on the new lane: bring the main release to the new version, send the requests back to it, wait a moment, remove the extra lane."
+    cmd: |
+      helm upgrade java-api-server ./helm/java-application -n demo --reuse-values --set-string image.tag=1.0.1 --wait --rollback-on-failure
+      kubectl patch virtualservices.networking.istio.io java-api-server -n demo --type=json --patch-file weights-0.json
+      helm uninstall java-api-server-candidate -n demo --wait
+options:
+  - name: "Rolling update"
+    pros: ["Built in; one command", "Needs no extra capacity to speak of"]
+    cons: ["Every user may hit the new version at once", "Going back means another rollout"]
+  - name: "Blue-green (all at once, old version kept ready)"
+    pros: ["Users see only one version at a time", "Going back is one switch"]
+    cons: ["Needs room for two full copies", "A fault hits everybody at the moment of the switch"]
+  - name: "Canary with weights (two lanes)"
+    pros: ["A fault reaches only a small share of users", "Going back takes seconds while the old lane runs"]
+    cons: ["Needs a mesh or gateway that can split traffic", "Old and new must be able to work side by side"]
+best:
+  - "Test the new version **before** it gets real requests, and start with a small share."
+  - "Keep the old version running until you are sure. Promote later, not sooner."
+  - "Use fixed tags, and write down in one list which version every service runs (`config/images.yaml`)."
+  - "Change the database in two releases: first add what the new version needs, later remove what the old one needed."
+  - "Hold the autoscaler's size during a long upgrade (see the chapter on autoscaling)."
+  - "Check that the lane you send requests **back** to has ready pods before you switch."
+questions:
+  - id: upgrade-canary-errors
+    problem: "During a canary the new version produces errors."
+    q: "10% of the requests go to the new version. Its pods are ready, but a third of their answers are `500`. What do you do first?"
+    options:
+      - "Send all requests back to the main lane; investigate the new lane afterwards"
+      - "Raise the share to 50% to collect more data; decide when the picture is clear"
+      - "Restart the pods of the old version, so that both versions start out fresh"
+      - "Delete the VirtualService, so that Istio decides by itself where requests go"
+    why: "This is what the small first step is for: one user in ten is affected, and the cure is one command. Set the new lane's weight to 0, then look at its logs without time pressure. More traffic to a failing version only hurts more users."
+    look:
+      - text: "Confirm where the errors come from."
+        cmd: |
+          kubectl logs -n demo -l app.kubernetes.io/instance=java-api-server-candidate --tail=50
+          kubectl get virtualservices.networking.istio.io java-api-server -n demo -o jsonpath='{.spec.http[0].route}'
+    fix:
+      - text: "All requests to the main lane. Keep the new lane for the investigation; remove it when you are done."
+        cmd: |
+          kubectl patch virtualservices.networking.istio.io java-api-server -n demo --type=json --patch-file weights-0.json
+          helm uninstall java-api-server-candidate -n demo --wait
+
+  - id: upgrade-helm-drift
+    problem: "A version changed by hand comes back to the old one."
+    q: "Last week you fixed production with `kubectl set image ... :1.0.2`. Today a routine `helm upgrade` of the same release put `1.0.1` back. Why?"
+    options:
+      - "Helm applies what its values say; the hand-made change was never written into them"
+      - "Helm always installs the oldest tag it can find in the registry, to be on the safe side"
+      - "The registry deleted the tag `1.0.2` after seven days, so Helm fell back to `1.0.1`"
+      - "A change made with kubectl only lasts for one week; then the cluster undoes it itself"
+    why: "Helm renders the chart with the release's values and applies the result. A change made around Helm lives only in the cluster. The next upgrade restores what the values say. The version must be changed **where it is recorded** - the values, or the one list everybody uses."
+    look:
+      - text: "Compare what Helm thinks with what runs."
+        cmd: |
+          helm get values java-api-server -n demo
+          kubectl get deployment java-api-server -n demo -o jsonpath='{.spec.template.spec.containers[*].image}'
+    fix:
+      - text: "Set the version through Helm."
+        cmd: "helm upgrade java-api-server ./helm/java-application -n demo --reuse-values --set-string image.tag=1.0.2 --wait --rollback-on-failure"
+
+  - id: upgrade-serviceaccount
+    problem: "The new lane gets 403 from other services."
+    q: "You installed the new version as a second release. Its pods are ready, but every call they make to the inventory service gets `403 RBAC: access denied`. The old pods have no such trouble. What differs?"
+    options:
+      - "The new release runs under its own ServiceAccount, so the mesh sees a different identity"
+      - "The new release uses a newer base image, so the mesh does not trust its certificates yet"
+      - "The new pods were scheduled on another node, so their calls come from an unknown address"
+      - "The new release has a different number of replicas, so the mesh limits what each may call"
+    why: "In the mesh, identity **is** the ServiceAccount. Authorization policies allow `.../sa/java-api-server`. A second release creates `.../sa/java-api-server-candidate` unless told otherwise - a stranger to every rule. The new lane must reuse the old lane's account."
+    look:
+      - text: "Compare the accounts of both lanes."
+        cmd: "kubectl get pods -n demo -l app.kubernetes.io/name=java-api-server -o custom-columns=POD:.metadata.name,SA:.spec.serviceAccountName"
+    fix:
+      - text: "Install the new lane with the existing account (as in `candidate-values.yaml` above)."
+        cmd: "helm upgrade --install java-api-server-candidate ./helm/java-application -n demo -f main-values.yaml -f candidate-values.yaml --set serviceAccount.create=false --set serviceAccount.name=java-api-server --wait"
+
+  - id: upgrade-sessions
+    problem: "During a 50/50 split users are signed out again and again."
+    q: "While half of the requests go to the new version of a web app, users report that they keep being signed out. With 100% on either version all is fine. What explains it?"
+    options:
+      - "The sign-in session lives in the memory of one pod; the next request may reach a pod that lacks it"
+      - "Istio removes the cookies from half of the requests when it splits traffic between two versions"
+      - "The new version uses another port for sign-in, which the browsers of half the users cannot reach"
+      - "Sessions run out twice as fast when two versions run, because both count down the same timer"
+    why: "A weight splits **requests**, not **users**. If a session lives only inside the pod that created it, each request is a coin toss. Such apps are switched in one step (100%), or keep their sessions in a shared store."
+    look:
+      - text: "Read the route's weights."
+        cmd: "kubectl get virtualservices.networking.istio.io java-web-client -n demo -o jsonpath='{.spec.http[0].route}'"
+    fix:
+      - text: "For this app, skip the split: test the new lane, then move everything at once (a patch file like `weights-10.json`, with the weights 0 and 100)."
+        cmd: "kubectl patch virtualservices.networking.istio.io java-web-client -n demo --type=json --patch-file weights-100.json"
+
+  - id: upgrade-autoscaler-shrinks
+    problem: "After going back, the old version is overloaded."
+    q: "The new lane carried all requests for two hours. Then you went back. The old lane, which used to run 5 pods, had only 1 and was overloaded for minutes. Why did it have 1?"
+    options:
+      - "Its autoscaler saw no load while the new lane took the requests, and scaled it down"
+      - "Helm removes four of five pods whenever a second release of the same chart is installed"
+      - "Istio stops pods that get no traffic for one hour, and leaves a single one as a spare"
+      - "The nodes ran out of memory because of the new lane, and the old pods were the first to go"
+    why: "An autoscaler keeps as many pods as the load needs. No requests means minimum size. When all requests come back at once, one pod has to carry them until the autoscaler catches up. Before a long upgrade, hold the size."
+    look:
+      - text: "Is there an autoscaler, and how many pods are ready in each lane?"
+        cmd: |
+          kubectl get hpa,scaledobject -n demo
+          kubectl get deployment -n demo
+    fix:
+      - text: "Before the upgrade: pause KEDA at the current size. After it: resume."
+        cmd: |
+          kubectl annotate scaledobject java-api-server -n demo autoscaling.keda.sh/paused-replicas=5 --overwrite
+          kubectl annotate scaledobject java-api-server -n demo autoscaling.keda.sh/paused-replicas-
+
+  - id: upgrade-database-change
+    problem: "A rollback fails because the new version changed the database."
+    q: "Version 1.0.1 renamed a database column when it started. It has a bug, so you go back to 1.0.0 - which now crashes with `column \"customer_name\" does not exist`. How should the change have been made?"
+    options:
+      - "In two releases: first add the new column and keep the old one; remove the old one much later"
+      - "In one release, but late at night, when so few users are online that a crash hurts nobody"
+      - "By hand in the database before every deployment, so that no version has to change a table"
+      - "Not at all: the tables of a database that is in use must stay as they are for all time"
+    why: "During any upgrade, old and new run side by side, and you may need to go back. So every database change must be understood by **both** versions. *Add first, remove later* keeps that true. A rename is an add plus a remove - spread over two releases."
+    look:
+      - text: "Read the crash of the old version."
+        cmd: "kubectl logs deployment/java-api-server -n demo --previous --tail=30"
+    fix:
+      - text: "Right now: put the missing column back (or restore the backup made before the upgrade), then roll back."
+        cmd: |
+          kubectl exec -it postgresql-0 -n database -- psql --username postgres --dbname shop
+          helm rollback java-api-server -n demo --wait

@@ -1,0 +1,40 @@
+# Texts that frame the tutorial and the quiz. The chapters are the other files in this folder.
+title: "Kubernetes by hand"
+subtitle: "A tutorial with the real commands: kubectl, Helm, Azure CLI, Docker and Podman"
+checked: "2026-12-29"
+# What was really checked, and what was not. Keep this true: change it when the checks change.
+checked_how:
+  - "Every `kubectl`, `helm` and `docker` line was compared by a program with the built-in help of kubectl 1.38.0, Helm 4.3.3 and the Docker client 29.10.2: the sub-command exists, and so does every flag. `python3 tools/build-learn.py --verify-tools` repeats that check with the tools on your computer."
+  - "The `kubectl` lines of the worked example (steps 7 and 9 to 13) were run against a test cluster and were all accepted. That cluster only pretends to run containers, so the broken image of step 9 did **not** fail there. The outputs described in the example are the ones a kind cluster gives; they were not recorded from a run."
+  - "No Docker engine was running, so no image was built or started: the `docker` lines were checked for their spelling only. The `podman`, `kind`, `az` and `istioctl` lines were **not run and not compared**: those tools were not available where this was written. They follow the current documentation of each tool. Read a command before you run it, as always."
+pass_percent: 75
+# Tools the toolkit does not pin in config/versions.yaml.
+extra_versions:
+  - ["Podman", "6.1"]
+intro:
+  - "The toolkit has more than a thousand scripts. Each one saves you typing - and hides what is typed. This tutorial is the other half: **the commands themselves**. When you know what a script runs, you can read its output, trust it, and carry on by hand on the day it is not there."
+  - "It starts with **one complete example** that you type from start to finish. After that come 22 short chapters, one per area. Each has the same parts: a picture to hold on to, the background, the commands, your options with their good and bad sides, the habits of careful people, and a set of **fix-it cards**: something is broken - how do you look, and how do you repair it?"
+  - "The fix-it cards are also the questions of the **quiz**. Everything the quiz asks is explained here."
+conventions:
+  - "A word in CAPITALS, such as `POD`, `NODE`, `RG` or `CLUSTER`, is a placeholder. Put your own name there."
+  - "The examples use the names of the toolkit's demo: namespace `demo`, the app `java-api-server`, the host `api.demo.local`."
+  - "Where a command starts with `docker`, the same step is shown for **Podman**. Use one of the two."
+  - "A line that starts with `#` is a note, not a command."
+  - "Every command here is typed by hand. The toolkit script that does the same job is named at the end of each chapter."
+how_to_learn:
+  - "Type the commands. Reading is not enough; your hands have to learn them too."
+  - "Break things on purpose in a kind cluster. It costs nothing, and it is the fastest teacher."
+  - "After a chapter, try its questions in the quiz. Use the hint when you are stuck: it shows the commands to look with and, if you ask a second time, the steps that fix the problem."
+status_codes:
+  - ["401", "The caller is not recognised: no token, a bad token, an expired login.", "Keycloak and single sign-on; Tools, kubeconfig and contexts"]
+  - ["403", "Recognised, but not allowed.", "Permissions and pod security; Istio security and mutual TLS"]
+  - ["404", "No route for this host name or path.", "Istio: sidecars, gateways and routes"]
+  - ["502 / 503", "The route exists, but no healthy pod is behind it.", "Services and networking; Pods, logs and errors"]
+  - ["504 or a hang", "Something is slow, or packets are dropped on the way.", "Services and networking (NetworkPolicy); A method for finding any problem"]
+pod_states:
+  - ["Pending", "No node was found for the pod yet.", "Namespaces and nodes; Storage"]
+  - ["ImagePullBackOff", "The node cannot download the image.", "Pods, logs and errors; Images with Docker and Podman"]
+  - ["CreateContainerConfigError", "A ConfigMap or Secret the pod names is missing.", "ConfigMaps and Secrets"]
+  - ["CrashLoopBackOff", "The container starts and stops again and again.", "Pods, logs and errors"]
+  - ["Running, but 0/1 ready", "The readiness check fails; the pod gets no requests.", "Deployments and rollouts"]
+  - ["OOMKilled", "The container used more memory than its limit.", "Pods, logs and errors"]

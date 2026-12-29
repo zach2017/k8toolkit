@@ -12,6 +12,7 @@ Tests of the toolkit itself. Start them through the suites in
 | `parity/` | Bash and PowerShell must print the same help (`help-parity.sh`) and the same results (`smoke.sh`, `compare.sh`) | bash and pwsh | `run-cross-platform-tests`, `validate-script-parity` |
 | `integration/` | A Kubernetes control plane without nodes for quick tests against a real API server | kube-apiserver, etcd | see the comments in `control-plane.sh` |
 | `e2e/` | Browser tests of the complete demonstration | Node.js, Playwright, a running demonstration | see `e2e/README.md` |
+| `learn/` | Browser tests of the tutorial and the quiz in `learn/`: no network request, the score after a reload, the 75% line for the certificate, print and download, hints, links | Node.js, Playwright with Chromium; python3 with PyYAML for the build check | `node tests/learn/browser-test.js` (add `--record` to write `results/suites/learn.tsv`) |
 | `results/` | Results recorded before delivery | - | read `TEST-RESULTS.md` in the project root |
 
 ## The stand-in tools
@@ -104,6 +105,25 @@ then send every request back and end with exit code 15.
 
 A test must never change `config/images.yaml`. Pass `--image-list` with a
 copy, as the suite and the unit tests do.
+
+## The tutorial and the quiz
+
+`tests/learn/browser-test.js` opens `learn/quiz.html` and `learn/tutorial.html`
+as files in a headless Chromium. It needs no cluster and no web server.
+
+```bash
+python3 tools/build-learn.py --check --verify-tools   # content rules; kubectl, helm and docker lines against the help of the installed tools
+node tests/learn/browser-test.js                      # 29 checks
+node tests/learn/browser-test.js --screenshots /tmp/learn-pictures
+```
+
+The test installs nothing. Without the Node.js package `playwright` (or its
+Chromium) the browser checks are reported as NOT RUN and the exit code stays 0;
+`--verify-tools` reports NOT CHECKED for a tool that is not installed.
+
+To decide what a round should score, the test clicks the option with
+`data-index="0"`: in the content files the first option is the right one, and
+the page keeps that number when it shuffles the options.
 
 ## Rules for new tests
 

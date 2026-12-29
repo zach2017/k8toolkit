@@ -9,8 +9,9 @@ Checked places
   1. registry/*.yaml : rel: lists and the suggestion words of check, wcheck
      and warned lines (structured - every word must be a script).
   2. registry/*.yaml, helm/**/NOTES.txt, helm/**/README.md, docs/*.md,
-     examples/**/README.md, *.md in the project root: words that look like a
-     script name (verb-noun with a known verb) and are not one.
+     examples/**/README.md, learn/*.md (the tutorial), *.md in the project
+     root: words that look like a script name (verb-noun with a known verb)
+     and are not one.
 
   3. Every text file of the project: paths of the form
      scripts/CATEGORY/NAME[.sh|.bat|.ps1] (structured - the script must exist
@@ -249,7 +250,7 @@ def main():
                 missing.setdefault(ref, []).append('%s:%s(%s)' % (fn, task, kind))
     loose = {}
     files = [os.path.join(reg, f) for f in sorted(os.listdir(reg)) if f.endswith('.yaml')]
-    for base in ('helm', 'docs', 'examples', 'config', 'manifests', 'ci', 'tests'):
+    for base in ('helm', 'docs', 'examples', 'config', 'manifests', 'ci', 'tests', 'learn'):
         for dp, _dn, fns in os.walk(os.path.join(ROOT, base)):
             for f in fns:
                 if f in ('NOTES.txt',) or f.endswith('.md') or (base == 'helm' and f.endswith(('.yaml', '.tpl'))):

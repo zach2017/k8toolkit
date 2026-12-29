@@ -1,0 +1,202 @@
+id: images
+title: "Images with Docker and Podman"
+short: "Images"
+scripts: [17-docker, 29-java-build]
+picture: "An image is a sealed lunch box: the meal and everything needed to eat it. The **registry** is the school kitchen's shelf. The **tag** is the sticker on the box (`1.0.1`); stickers can be moved to another box. The **digest** is the box's fingerprint; it can never belong to another box."
+background:
+  - "An **image** packs an app with everything it needs to run. Its full name has three parts: **registry / repository : tag**, for example `registry.example.com/shop/java-api-server:1.0.1`. Leave out the registry and tools guess one - Docker assumes Docker Hub, Podman asks or refuses."
+  - "A **tag** is a label a person chose, and it can be moved to different content. A **digest** (`sha256:...`) is computed from the content and never changes. `latest` is just a tag that somebody moves all the time - which is why nobody can say what it contains."
+  - "**Docker** runs a background service (the daemon) that does the work, usually as root. **Podman** has no daemon and runs as your normal user by default. Their commands are nearly the same: almost everywhere you can swap the word `docker` for `podman`. Podman's current major version is 6. On macOS and Windows both run Linux containers inside a small virtual machine."
+  - "An image is built for a **CPU type**. A Mac with Apple Silicon builds `arm64` images; most cloud nodes are `amd64`. The wrong type fails with `exec format error`. A **multi-arch** image holds both under one name."
+terms:
+  - ["registry", "a server that stores images, such as Azure Container Registry"]
+  - ["tag", "a movable label on an image, such as 1.0.1"]
+  - ["digest", "the unchangeable fingerprint of an image"]
+  - ["Dockerfile / Containerfile", "the build recipe; Podman reads both names"]
+commands:
+  - title: "Build, list, try out"
+    cmd: |
+      docker build -t registry.example.com/shop/java-api-server:1.0.1 .
+      docker images registry.example.com/shop/java-api-server
+      docker run --rm -p 8080:8080 registry.example.com/shop/java-api-server:1.0.1
+    podman: |
+      podman build -t registry.example.com/shop/java-api-server:1.0.1 .
+      podman images registry.example.com/shop/java-api-server
+      podman run --rm -p 8080:8080 registry.example.com/shop/java-api-server:1.0.1
+  - title: "Sign in to a registry without typing the password as an argument"
+    text: "The token is read from a file. After signing in, Docker keeps the login in `~/.docker/config.json`; Podman keeps it in `${XDG_RUNTIME_DIR}/containers/auth.json` on Linux."
+    cmd: "docker login registry.example.com --username USER --password-stdin < token.txt"
+    podman: "podman login registry.example.com --username USER --password-stdin < token.txt"
+  - title: "Push, and read the fingerprint"
+    cmd: |
+      docker push registry.example.com/shop/java-api-server:1.0.1
+      docker image inspect registry.example.com/shop/java-api-server:1.0.1 --format '{{index .RepoDigests 0}}'
+    podman: |
+      podman push registry.example.com/shop/java-api-server:1.0.1
+      podman image inspect registry.example.com/shop/java-api-server:1.0.1 --format '{{.Digest}}'
+  - title: "Which CPU type is it for?"
+    cmd: "docker image inspect registry.example.com/shop/java-api-server:1.0.1 --format '{{.Os}}/{{.Architecture}}'"
+    podman: "podman image inspect registry.example.com/shop/java-api-server:1.0.1 --format '{{.Os}}/{{.Architecture}}'"
+  - title: "Build for two CPU types and push"
+    cmd: |
+      docker buildx create --use
+      docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/shop/java-api-server:1.0.1 --push .
+      docker buildx imagetools inspect registry.example.com/shop/java-api-server:1.0.1
+    podman: |
+      podman build --platform linux/amd64,linux/arm64 --manifest registry.example.com/shop/java-api-server:1.0.1 .
+      podman manifest push --all registry.example.com/shop/java-api-server:1.0.1
+      podman manifest inspect registry.example.com/shop/java-api-server:1.0.1
+  - title: "Carry an image as a file"
+    cmd: |
+      docker save -o java-api-server-1.0.1.tar registry.example.com/shop/java-api-server:1.0.1
+      docker load -i java-api-server-1.0.1.tar
+    podman: |
+      podman save -o java-api-server-1.0.1.tar registry.example.com/shop/java-api-server:1.0.1
+      podman load -i java-api-server-1.0.1.tar
+  - title: "What is inside, and what did the build leave behind?"
+    cmd: |
+      docker history --no-trunc registry.example.com/shop/java-api-server:1.0.1
+      docker image prune
+    podman: |
+      podman history --no-trunc registry.example.com/shop/java-api-server:1.0.1
+      podman image prune
+options:
+  - name: "Docker"
+    pros: ["The tool most guides and CI systems assume", "Docker Desktop is one installer with a built-in Kubernetes", "`kind load docker-image` works directly"]
+    cons: ["Needs a daemon that usually runs as root", "Docker Desktop needs a paid plan in larger companies"]
+  - name: "Podman"
+    pros: ["No daemon; runs as your normal user by default", "Free to use everywhere; the standard on Red Hat systems", "Same commands as Docker for everyday work"]
+    cons: ["Short image names are not guessed: write the registry", "Some tools expect Docker and need an extra step (kind, `az acr login`)", "On macOS and Windows you start its machine yourself"]
+  - name: "Deploy by tag or by digest"
+    pros: ["Tag: easy to read and to talk about", "Digest: nobody can change what runs"]
+    cons: ["Tag: can be moved to other content", "Digest: long and unreadable; needs a list that maps it to a version"]
+best:
+  - "Pin base images to an exact version, and never deploy `latest`."
+  - "A tag that was pushed is **finished**. A fix gets a new tag."
+  - "Run as a normal user (`USER 10001`), and keep the image small: build in one stage, copy only the result into the last one."
+  - "Never pass a password as `--build-arg`: it stays in the image history. Use `--secret`."
+  - "Always write the full image name, registry included."
+questions:
+  - id: images-exec-format
+    problem: "A pod crashes with: exec format error."
+    q: "An image built on a Mac with Apple Silicon crashes in the cluster. The log has one line: `exec /app/start: exec format error`. What is the cause?"
+    options:
+      - "The image was built for arm64, but the nodes are amd64"
+      - "The start script is missing its execute permission"
+      - "The image was pushed under a tag the nodes cannot read"
+      - "The container runs as a user that may not read the file"
+    why: "`exec format error` means the CPU cannot run this program at all - it was compiled for another CPU type. A missing permission would say `permission denied`."
+    look:
+      - text: "CPU type of the image, and of the nodes."
+        cmd: |
+          docker image inspect registry.example.com/shop/java-api-server:1.0.1 --format '{{.Os}}/{{.Architecture}}'
+          kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}'
+        podman: |
+          podman image inspect registry.example.com/shop/java-api-server:1.0.1 --format '{{.Os}}/{{.Architecture}}'
+          kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}'
+    fix:
+      - text: "Build for the nodes' CPU type (or for both) under a new tag, and push."
+        cmd: "docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/shop/java-api-server:1.0.2 --push ."
+        podman: |
+          podman build --platform linux/amd64,linux/arm64 --manifest registry.example.com/shop/java-api-server:1.0.2 .
+          podman manifest push --all registry.example.com/shop/java-api-server:1.0.2
+
+  - id: images-push-denied
+    problem: "A push is refused: denied / authentication required."
+    q: "You built `java-api-server:1.0.1` and `docker push java-api-server:1.0.1` answers `denied: requested access to the resource is denied`. What is wrong with the command?"
+    options:
+      - "The name has no registry, so the push goes to Docker Hub, where that repository is not yours"
+      - "The image is too large for one push, so the registry refuses it until it is split in parts"
+      - "The tag `1.0.1` already exists there, and a registry never lets you replace an existing tag"
+      - "The Docker daemon must be restarted after each build, or it refuses to push the new image"
+    why: "An image name without a registry means Docker Hub. To push to your own registry the name must start with it, and you must be signed in there."
+    look:
+      - text: "See the names your image has."
+        cmd: "docker images"
+        podman: "podman images"
+    fix:
+      - text: "Give the image its full name, sign in, push."
+        cmd: |
+          docker tag java-api-server:1.0.1 registry.example.com/shop/java-api-server:1.0.1
+          docker login registry.example.com --username USER --password-stdin < token.txt
+          docker push registry.example.com/shop/java-api-server:1.0.1
+        podman: |
+          podman tag java-api-server:1.0.1 registry.example.com/shop/java-api-server:1.0.1
+          podman login registry.example.com --username USER --password-stdin < token.txt
+          podman push registry.example.com/shop/java-api-server:1.0.1
+
+  - id: images-podman-short-name
+    problem: "Podman refuses a short image name."
+    q: "`docker pull busybox:1.37.0` works. On a server with Podman, `podman pull busybox:1.37.0` stops with `short-name \"busybox:1.37.0\" did not resolve to an alias and no unqualified-search registries are defined`. What does Podman want?"
+    options:
+      - "The full name with its registry: `docker.io/library/busybox:1.37.0`"
+      - "Root rights with `sudo`, because pulling an image needs the root user"
+      - "A running Docker daemon in the background, which Podman pulls through"
+      - "The tag `latest` instead of a version number, as in `busybox:latest`"
+    why: "Docker silently adds `docker.io/library/` to short names. Podman does not guess, because a wrong guess could fetch an image from a place you did not mean. Writing the full name works with both tools."
+    look:
+      - text: "See which registries Podman would search for short names."
+        cmd: "podman info | grep -i -A 4 registries"
+    fix:
+      - text: "Use full names everywhere - in commands, Dockerfiles and Kubernetes files."
+        cmd: "podman pull docker.io/library/busybox:1.37.0"
+
+  - id: images-tag-reused
+    problem: "Some pods run old code although the tag is the same."
+    q: "You fixed a bug, rebuilt, and pushed again under the **same** tag `1.0.1`. After a restart, pods on two nodes run the fix and pods on a third node still run the old code. Why?"
+    options:
+      - "The third node already had an image called `1.0.1` and did not download it again"
+      - "The third node has a slower disk and is still unpacking the layers of the new image"
+      - "The registry hands a new image to two nodes at a time; the third one must wait"
+      - "Kubernetes mixes old and new versions on purpose, to compare them for a while"
+    why: "With a fixed tag the pull policy is `IfNotPresent`: a node that already has that tag keeps its copy. So one tag now means two different programs. This is why a pushed tag must never be reused."
+    look:
+      - text: "Compare the fingerprints the pods really run."
+        cmd: "kubectl get pods -n demo -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IMAGE_ID:.status.containerStatuses[0].imageID"
+    fix:
+      - text: "Build the fix under a new tag and roll that out."
+        cmd: |
+          docker build -t registry.example.com/shop/java-api-server:1.0.2 .
+          docker push registry.example.com/shop/java-api-server:1.0.2
+          kubectl set image deployment/java-api-server java-api-server=registry.example.com/shop/java-api-server:1.0.2 -n demo
+        podman: |
+          podman build -t registry.example.com/shop/java-api-server:1.0.2 .
+          podman push registry.example.com/shop/java-api-server:1.0.2
+          kubectl set image deployment/java-api-server java-api-server=registry.example.com/shop/java-api-server:1.0.2 -n demo
+
+  - id: images-build-arg-password
+    problem: "A password was passed to a build as --build-arg."
+    q: "A teammate built an image with `--build-arg NEXUS_PASSWORD=...` so that Maven could download libraries. Why is that a problem, even though the password is not in any file of the image?"
+    options:
+      - "Build arguments are stored in the image history, where anyone with the image can read them"
+      - "Build arguments are copied into every layer, which makes the image about twice as large"
+      - "Build arguments are sent to Docker Hub for its statistics, even from a private build"
+      - "Build arguments are owned by root, which stops the image from running as a normal user"
+    why: "Every build step is recorded, with its arguments. `history --no-trunc` prints them. Whoever can pull the image can read the password. A build **secret** is handed to one step and never stored."
+    look:
+      - text: "Read the history of the image."
+        cmd: "docker history --no-trunc registry.example.com/shop/java-api-server:1.0.1"
+        podman: "podman history --no-trunc registry.example.com/shop/java-api-server:1.0.1"
+    fix:
+      - text: "Change the leaked password. Then build with a secret (the Dockerfile reads it with `RUN --mount=type=secret,id=maven_settings`)."
+        cmd: "docker build --secret id=maven_settings,src=$HOME/.m2/settings.xml -t registry.example.com/shop/java-api-server:1.0.2 ."
+        podman: "podman build --secret id=maven_settings,src=$HOME/.m2/settings.xml -t registry.example.com/shop/java-api-server:1.0.2 ."
+
+  - id: images-podman-machine
+    problem: "Podman on macOS or Windows cannot connect."
+    q: "On a new Mac, `podman build` fails with `Cannot connect to Podman ... unable to connect to Podman socket`. Podman is installed. What is missing?"
+    options:
+      - "The Podman machine: the small Linux VM that runs the containers has not been started"
+      - "A Docker Desktop licence: Podman uses Docker in the background on every Mac"
+      - "A registry login: Podman needs one before every build, even for local images"
+      - "Root rights: on a Mac the `podman` command must always be run with `sudo`"
+    why: "Containers need a Linux kernel. On macOS and Windows, Podman runs them inside a small virtual machine. It is created once with `init` and started with `start` (after every reboot, unless you made it start automatically)."
+    look:
+      - text: "Is there a machine, and is it running?"
+        cmd: "podman machine list"
+    fix:
+      - text: "Create it once, then start it."
+        cmd: |
+          podman machine init
+          podman machine start
+          podman info

@@ -1,0 +1,176 @@
+id: kind
+title: "Local clusters with kind"
+short: "kind"
+scripts: [18-kind]
+picture: "kind is a doll's house version of a cluster: every *machine* is really a container on your computer. It is perfect for practising - you can build it in a minute and throw it away without cost. But the doll's house has no street outside: no cloud load balancer, no shared disks, and it cannot look into your cupboard of images."
+background:
+  - "**kind** means *Kubernetes in Docker*. Each node of the cluster is one container. kind works with Docker, and also with Podman (kind calls that support experimental). It is made for learning, testing and CI - not for production."
+  - "The nodes have their own image store. An image you built on your computer is **not** inside them. You load it with `kind load`. With Docker that is one command; with Podman you save the image to a file first."
+  - "Ports of the cluster are not reachable from your computer unless you ask for it when the cluster is **created** (`extraPortMappings`). After that, the simplest way in is `kubectl port-forward`."
+terms:
+  - ["node container", "the container that plays one machine of the cluster, for example `tutorial-control-plane`"]
+  - ["node image", "the image a node container is started from; it decides the Kubernetes version"]
+commands:
+  - title: "Create a cluster with three nodes and one open port"
+    cmd: |
+      cat > kind-config.yaml <<'EOF'
+      kind: Cluster
+      apiVersion: kind.x-k8s.io/v1alpha4
+      nodes:
+        - role: control-plane
+          extraPortMappings:
+            - containerPort: 30080
+              hostPort: 8080
+        - role: worker
+        - role: worker
+      EOF
+      kind create cluster --name tutorial --config kind-config.yaml
+    podman: |
+      # write kind-config.yaml as shown for Docker, then:
+      KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name tutorial --config kind-config.yaml
+  - title: "Look at it"
+    cmd: |
+      kind get clusters
+      kind get nodes --name tutorial
+      kubectl cluster-info --context kind-tutorial
+      docker ps --filter label=io.x-k8s.kind.cluster=tutorial
+    podman: |
+      KIND_EXPERIMENTAL_PROVIDER=podman kind get clusters
+      KIND_EXPERIMENTAL_PROVIDER=podman kind get nodes --name tutorial
+      kubectl cluster-info --context kind-tutorial
+      podman ps --filter label=io.x-k8s.kind.cluster=tutorial
+  - title: "Load an image into the nodes"
+    cmd: |
+      kind load docker-image registry.example.com/shop/java-api-server:1.0.1 --name tutorial
+      docker exec tutorial-worker crictl images
+    podman: |
+      podman save registry.example.com/shop/java-api-server:1.0.1 -o java-api-server-1.0.1.tar
+      KIND_EXPERIMENTAL_PROVIDER=podman kind load image-archive java-api-server-1.0.1.tar --name tutorial
+      podman exec tutorial-worker crictl images
+  - title: "Get the kubeconfig again, collect logs, delete"
+    cmd: |
+      kind export kubeconfig --name tutorial
+      kind export logs ./kind-logs --name tutorial
+      kind delete cluster --name tutorial
+    podman: |
+      KIND_EXPERIMENTAL_PROVIDER=podman kind export kubeconfig --name tutorial
+      KIND_EXPERIMENTAL_PROVIDER=podman kind export logs ./kind-logs --name tutorial
+      KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name tutorial
+options:
+  - name: "kind"
+    pros: ["Free, fast, throw-away", "Several nodes on one laptop", "The same in CI as on your desk"]
+    cons: ["No real load balancer or shared storage", "Images must be loaded by hand", "Not for production"]
+  - name: "The Kubernetes built into Docker Desktop"
+    pros: ["One click; sees the images you built without loading"]
+    cons: ["One node only", "Tied to Docker Desktop and its licence"]
+  - name: "A small AKS cluster for testing"
+    pros: ["Behaves like production: real load balancer, disks, identities"]
+    cons: ["Costs money while it runs", "Slower to create and delete"]
+best:
+  - "Give every cluster a name, and delete it when you are done."
+  - "Fix the Kubernetes version by naming the node image, with the digest from the kind release notes."
+  - "Use fixed image tags. With `latest` Kubernetes tries to download instead of using what you loaded."
+  - "Decide on port mappings before you create the cluster. They cannot be added later."
+questions:
+  - id: kind-image-not-loaded
+    problem: "In kind, a freshly built image cannot be pulled."
+    q: "You built `registry.example.com/shop/hello-shop:1.0.0` on your laptop. The pod in your kind cluster shows `ErrImagePull`. `docker images` lists the image. What did you forget?"
+    options:
+      - "To load the image into the kind nodes"
+      - "To restart Docker after the build"
+      - "To give the pod more memory for the download"
+      - "To create the namespace before building"
+    why: "The kind nodes are containers with their own image store. They cannot see your computer's images, and the registry in the name does not really exist. `kind load` copies the image into every node."
+    look:
+      - text: "Is the image inside the node?"
+        cmd: "docker exec tutorial-worker crictl images"
+        podman: "podman exec tutorial-worker crictl images"
+    fix:
+      - text: "Load it. The waiting pod then starts by itself."
+        cmd: "kind load docker-image registry.example.com/shop/hello-shop:1.0.0 --name tutorial"
+        podman: |
+          podman save registry.example.com/shop/hello-shop:1.0.0 -o hello-shop-1.0.0.tar
+          KIND_EXPERIMENTAL_PROVIDER=podman kind load image-archive hello-shop-1.0.0.tar --name tutorial
+
+  - id: kind-podman-load
+    problem: "With Podman, kind load docker-image does not find the image."
+    q: "Your cluster runs on Podman. `kind load docker-image hello-shop:1.0.0` reports that the image is not present locally, although `podman images` shows it. What works with Podman?"
+    options:
+      - "Save the image to a file with `podman save`, then `kind load image-archive`"
+      - "Run the same `kind load docker-image` command again, this time with `sudo`"
+      - "Rename the image so that its name starts with `docker-`, then load it again"
+      - "Push the image to Docker Hub, and let the kind nodes pull it from there"
+    why: "`kind load docker-image` asks the Docker engine for the image. Podman keeps images in its own store. The route that always works is a file: save with Podman, load the archive with kind."
+    look:
+      - text: "Check the exact image name Podman uses. Short names get `localhost/` in front."
+        cmd: "podman images"
+    fix:
+      - text: "Save and load the archive. In the Deployment use exactly the same name, `localhost/hello-shop:1.0.0` - or better, build with a full name such as `registry.example.com/shop/hello-shop:1.0.0`."
+        cmd: |
+          podman save localhost/hello-shop:1.0.0 -o hello-shop-1.0.0.tar
+          KIND_EXPERIMENTAL_PROVIDER=podman kind load image-archive hello-shop-1.0.0.tar --name tutorial
+
+  - id: kind-pull-policy
+    problem: "The image is loaded, and the pod still shows ErrImagePull."
+    q: "`crictl images` inside the node lists your image `hello-shop:latest`. The pod still shows `ErrImagePull`. Why does Kubernetes not use the loaded image?"
+    options:
+      - "With the tag `latest` the pull policy is `Always`, so it insists on downloading"
+      - "A loaded image may only be used by the pods of the `kube-system` namespace"
+      - "A loaded image is used up by one pod; it has to be loaded again for each pod"
+      - "A loaded image is only seen after the node container has been restarted once"
+    why: "For `latest` (or no tag) Kubernetes sets `imagePullPolicy: Always`: ask the registry every time. There is no registry here, so it fails. With a fixed tag the policy is `IfNotPresent`, and the loaded image is used."
+    look:
+      - text: "Read the pull policy of the pod."
+        cmd: "kubectl get pod POD -n tutorial -o jsonpath='{.spec.containers[0].imagePullPolicy}'"
+    fix:
+      - text: "Use a fixed tag: build, load, deploy."
+        cmd: |
+          docker build -t registry.example.com/shop/hello-shop:1.0.0 .
+          kind load docker-image registry.example.com/shop/hello-shop:1.0.0 --name tutorial
+          kubectl set image deployment/hello-shop hello-shop=registry.example.com/shop/hello-shop:1.0.0 -n tutorial
+        podman: |
+          podman build -t registry.example.com/shop/hello-shop:1.0.0 .
+          podman save registry.example.com/shop/hello-shop:1.0.0 -o hello-shop-1.0.0.tar
+          KIND_EXPERIMENTAL_PROVIDER=podman kind load image-archive hello-shop-1.0.0.tar --name tutorial
+          kubectl set image deployment/hello-shop hello-shop=registry.example.com/shop/hello-shop:1.0.0 -n tutorial
+
+  - id: kind-after-reboot
+    problem: "After a restart of the computer, kubectl cannot reach the kind cluster."
+    q: "After restarting your laptop, kubectl answers `The connection to the server 127.0.0.1:41873 was refused`. The context is still `kind-tutorial`. What do you check first?"
+    options:
+      - "Whether the node containers of the cluster are running"
+      - "Whether your user has lost its permissions overnight"
+      - "Whether the image of your app is still in the registry"
+      - "Whether the cluster's certificate ran out overnight"
+    why: "The cluster **is** those containers. If the container engine was not running or did not restart them, there is no API server to answer. The kubeconfig is fine; the address it points to is empty."
+    look:
+      - text: "List the node containers, running or not."
+        cmd: "docker ps -a --filter label=io.x-k8s.kind.cluster=tutorial"
+        podman: "podman ps -a --filter label=io.x-k8s.kind.cluster=tutorial"
+    fix:
+      - text: "Start them. If the cluster does not recover, delete it and create it again - that is what kind is for."
+        cmd: |
+          docker start tutorial-control-plane tutorial-worker tutorial-worker2
+          kubectl get nodes
+        podman: |
+          # macOS and Windows only: start the Podman machine first
+          podman machine start
+          podman start tutorial-control-plane tutorial-worker tutorial-worker2
+          kubectl get nodes
+
+  - id: kind-nodeport
+    problem: "A NodePort of a kind cluster cannot be reached from the browser."
+    q: "You created a `NodePort` Service on port 30080 in a kind cluster. `http://localhost:30080` in your browser does not answer. Why?"
+    options:
+      - "The nodes are containers; their ports reach your computer only if mapped at cluster creation"
+      - "NodePort Services only answer in a cloud, where a load balancer stands in front of the nodes"
+      - "Browsers block every port above 30000 for safety; only `curl` is able to open such a port"
+      - "The Service needs about ten minutes to open the port on each node; it will answer after that"
+    why: "A NodePort opens a port on the **node** - and the node is a container with its own network. Your computer sees that port only through an `extraPortMappings` entry in the cluster's config, which must be there at creation time."
+    look:
+      - text: "See which ports of the node containers are mapped to your computer."
+        cmd: "docker ps --filter label=io.x-k8s.kind.cluster=tutorial --format '{{.Names}}: {{.Ports}}'"
+        podman: "podman ps --filter label=io.x-k8s.kind.cluster=tutorial --format '{{.Names}}: {{.Ports}}'"
+    fix:
+      - text: "For a quick test use a tunnel. For a lasting port, create the cluster again with the mapping in its config."
+        cmd: "kubectl port-forward service/hello-shop 8081:80 -n tutorial"

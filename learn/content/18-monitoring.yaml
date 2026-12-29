@@ -1,0 +1,159 @@
+id: monitoring
+title: "Prometheus, Grafana, Kiali and tracing"
+short: "Monitoring"
+scripts: [34-prometheus, 35-grafana, 36-kiali, 37-tracing]
+picture: "**Prometheus** is a pupil with a clipboard who walks to every classroom every 30 seconds and writes down the numbers on the door. **Grafana** turns the clipboard into charts. If a classroom door is locked, the clipboard has a **gap** - and a gap is not the same as *all is well*."
+background:
+  - "Apps and sidecars publish numbers at an address called `/metrics`. **Prometheus** collects (*scrapes*) them on a schedule and stores them with labels, such as `istio_requests_total{destination_workload=\"java-api-server\", response_code=\"503\"}`. You ask questions in a small language called **PromQL**."
+  - "Many metrics are **counters**: they only ever go up (*requests so far*). The useful number is how fast they rise: `rate(...[5m])` gives *per second, averaged over five minutes*. The metric `up` is special: it is `1` when the last scrape of a target worked and `0` when it failed."
+  - "Which targets are scraped is decided by **ServiceMonitor** and **PodMonitor** objects. They find Services and pods by **labels** and by the **name of a port**. A label that does not match means: not scraped, no data, empty chart."
+  - "**Grafana** draws dashboards from Prometheus. **Kiali** draws the mesh as a map of who calls whom. **Tracing** follows a single request through all services. None of these should be open to the internet."
+terms:
+  - ["scrape", "one visit of Prometheus to a target to collect its numbers"]
+  - ["PromQL", "the question language of Prometheus"]
+  - ["counter / rate", "a number that only goes up / how fast it goes up"]
+commands:
+  - title: "Is the monitoring itself running?"
+    cmd: |
+      kubectl get pods -n monitoring
+      kubectl get servicemonitor,podmonitor -A
+  - title: "Open Prometheus on your computer (leave it running)"
+    cmd: "kubectl port-forward -n monitoring service/prometheus-operated 9090:9090"
+  - title: "Ask questions (in a second terminal)"
+    text: "The first shows every target that failed its last scrape. The second is the share of requests that ended in a 5xx error."
+    cmd: |
+      curl -sS http://localhost:9090/api/v1/query --data-urlencode 'query=up == 0' | jq '.data.result[].metric'
+      curl -sS http://localhost:9090/api/v1/query --data-urlencode 'query=sum(rate(istio_requests_total{destination_workload="java-api-server",response_code=~"5.."}[5m])) / sum(rate(istio_requests_total{destination_workload="java-api-server"}[5m]))' | jq '.data.result'
+  - title: "Which targets does Prometheus know, and are they healthy?"
+    cmd: |
+      curl -sS http://localhost:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.health) \(.labels.job) \(.lastError)"'
+  - title: "Grafana and Kiali, through a tunnel"
+    cmd: |
+      kubectl port-forward -n monitoring service/monitoring-grafana 3000:80
+      kubectl port-forward -n istio-system service/kiali 20001:20001
+options:
+  - name: "Reach dashboards through `kubectl port-forward`"
+    pros: ["Nothing is exposed", "Only people with cluster access get in"]
+    cons: ["Each person needs kubectl and a terminal"]
+  - name: "Publish dashboards through the gateway with sign-in"
+    pros: ["One address for the whole team"]
+    cons: ["Must be protected with single sign-on and HTTPS, and kept that way"]
+  - name: "Metrics, logs or traces"
+    pros: ["Metrics: cheap, great for alarms and trends", "Logs: the exact error text", "Traces: where in a chain of services the time is lost"]
+    cons: ["Metrics: no detail about one request", "Logs: large and costly to keep", "Traces: need every service to pass the trace on"]
+best:
+  - "Never read *no data* as *healthy*. Alert on `up == 0` and on series that have gone missing."
+  - "Alert on what users feel - error share and response time - not only on CPU."
+  - "Keep dashboards behind a tunnel or a sign-in. Change default passwords."
+  - "Use the same labels on every app, so that one query fits all."
+questions:
+  - id: mon-no-data
+    problem: "The dashboard of a new service shows No data."
+    q: "A new service has a `/metrics` address that works when you call it by hand. Its Grafana dashboard says `No data`. Other services look fine. What is the most likely cause?"
+    options:
+      - "No ServiceMonitor selects the Service: its labels or its port name do not match"
+      - "Grafana has not been restarted: it only sees a new service after a restart"
+      - "The service gets too few requests: Grafana only draws lines above ten per second"
+      - "The dashboard was not opened as an administrator: other users see no new data"
+    why: "Prometheus only scrapes what a monitor object points to. Those objects select by label and by port **name**. A Service without the expected label, or with a port called `web` instead of `http-metrics`, is simply not on the list."
+    look:
+      - text: "Is the service among the targets?"
+        cmd: |
+          curl -sS http://localhost:9090/api/v1/targets | jq -r '.data.activeTargets[].labels.job' | sort -u
+      - text: "What does the monitor select, and what does the Service offer?"
+        cmd: |
+          kubectl get servicemonitor -A -o yaml | grep -A 6 'selector:'
+          kubectl get service java-api-server -n demo --show-labels
+          kubectl get service java-api-server -n demo -o jsonpath='{.spec.ports[*].name}'
+    fix:
+      - text: "Make them match - here by giving the Service the label the monitor looks for."
+        cmd: "kubectl label service java-api-server -n demo monitoring=enabled"
+
+  - id: mon-silence-is-not-health
+    problem: "The error chart is flat at zero - while users complain."
+    q: "Users report errors. The chart *errors per second* is flat at zero, and the alert on it never fired. On a closer look the chart has had **no data points at all** for an hour. What should you conclude?"
+    options:
+      - "The numbers are missing, not zero: Prometheus cannot scrape the target, so the alert saw nothing"
+      - "The users are mistaken: zero errors were measured for an hour, and a measurement cannot be wrong"
+      - "The app handles its errors so fast that Prometheus cannot count them, so the chart stays empty"
+      - "The chart is fine: it is only redrawn once per day, and the alert will fire after the redraw"
+    why: "*Zero* is a measured value. *Nothing* is a hole. An alert such as `errors > 5` stays quiet in a hole, because there is no number that could be greater than 5. That is why you also alert on `up == 0` and on missing series."
+    look:
+      - text: "Is the target up? Does the series exist at all?"
+        cmd: |
+          curl -sS http://localhost:9090/api/v1/query --data-urlencode 'query=up == 0' | jq '.data.result[].metric'
+          curl -sS http://localhost:9090/api/v1/query --data-urlencode 'query=absent(istio_requests_total{destination_workload="java-api-server"})' | jq '.data.result'
+    fix:
+      - text: "Repair the scraping (see the target's `lastError`), and add an alert for *target down* and for *series missing*."
+        cmd: |
+          curl -sS http://localhost:9090/api/v1/targets | jq -r '.data.activeTargets[] | select(.health != "up") | "\(.labels.job): \(.lastError)"'
+
+  - id: mon-rate
+    problem: "A chart of a counter is a line that only climbs."
+    q: "You draw `istio_requests_total` and get a line that climbs forever and tells you nothing. Which query shows *requests per second*?"
+    options:
+      - "`sum(rate(istio_requests_total[5m]))`"
+      - "`sum(istio_requests_total) / 60`"
+      - "`max(istio_requests_total) / 5`"
+      - "`istio_requests_total offset 5m`"
+    why: "A counter stores a running total since the pod started. `rate()` looks at how much it grew inside a time window and divides by the seconds, so you get a speed. It also copes with the counter starting again at zero after a restart."
+    look:
+      - text: "Compare the raw counter with its rate."
+        cmd: |
+          curl -sS http://localhost:9090/api/v1/query --data-urlencode 'query=sum(istio_requests_total{destination_workload="java-api-server"})' | jq '.data.result[].value'
+          curl -sS http://localhost:9090/api/v1/query --data-urlencode 'query=sum(rate(istio_requests_total{destination_workload="java-api-server"}[5m]))' | jq '.data.result[].value'
+    fix:
+      - text: "Use `rate()` for every counter - also inside alerts and dashboards."
+        cmd: |
+          curl -sS http://localhost:9090/api/v1/query --data-urlencode 'query=sum by (response_code) (rate(istio_requests_total{destination_workload="java-api-server"}[5m]))' | jq '.data.result'
+
+  - id: mon-target-timeout
+    problem: "A scrape target is down: context deadline exceeded."
+    q: "Since a *deny all* NetworkPolicy was added to namespace `demo`, the targets in that namespace show `DOWN` with `context deadline exceeded`. The apps themselves work. What happened?"
+    options:
+      - "The policy also blocks Prometheus; its scrapes are dropped until a rule lets monitoring in"
+      - "The apps now publish too many numbers; one scrape no longer fits into the time allowed"
+      - "Prometheus has run out of disk space; it marks targets as DOWN when it cannot save data"
+      - "The apps were restarted by the policy; their counters are lost and must fill up again"
+    why: "`context deadline exceeded` is a time-out: Prometheus asked and never got an answer. A *deny all* policy drops everything that no rule allows - including the collector. Monitoring is a caller too and needs its own allow rule."
+    look:
+      - text: "Read the error of the targets and the policies of the namespace."
+        cmd: |
+          curl -sS http://localhost:9090/api/v1/targets | jq -r '.data.activeTargets[] | select(.health != "up") | "\(.labels.job): \(.lastError)"'
+          kubectl get networkpolicy -n demo
+    fix:
+      - text: "Allow the monitoring namespace to reach the pods of `demo`."
+        cmd: |
+          cat > allow-monitoring.yaml <<'EOF'
+          apiVersion: networking.k8s.io/v1
+          kind: NetworkPolicy
+          metadata:
+            name: allow-monitoring
+            namespace: demo
+          spec:
+            podSelector: {}
+            ingress:
+              - from:
+                  - namespaceSelector:
+                      matchLabels:
+                        kubernetes.io/metadata.name: monitoring
+          EOF
+          kubectl apply -f allow-monitoring.yaml
+
+  - id: mon-grafana-public
+    problem: "Grafana is reachable from the internet with its default password."
+    q: "To *make it easy for the team*, someone changed the Grafana Service to type `LoadBalancer`. The admin password was never changed. What is the right reaction?"
+    options:
+      - "Take it off the internet, change the password, and give access by a tunnel or single sign-on"
+      - "Leave it as it is; dashboards only show numbers, and numbers cannot do any harm to the team"
+      - "Rename the Service and the host name, so that the page is much harder for strangers to find"
+      - "Move Grafana to another port number, and tell the new port only to the people on the team"
+    why: "A dashboard shows how your systems are built, and a Grafana admin can read data sources and their credentials. Internet scanners find open dashboards within hours, and default passwords are the first thing they try. A new name or port hides nothing."
+    look:
+      - text: "Find everything that has a public address."
+        cmd: "kubectl get service -A --field-selector spec.type=LoadBalancer"
+    fix:
+      - text: "Make the Service internal again, then reach it through a tunnel. Set a new admin password in the Secret the chart uses."
+        cmd: |
+          kubectl patch service monitoring-grafana -n monitoring --type=merge -p '{"spec":{"type":"ClusterIP"}}'
+          kubectl port-forward -n monitoring service/monitoring-grafana 3000:80

@@ -134,11 +134,12 @@ CI.
 | `build-prometheus-doc.py` | `docs/prometheus/Prometheus-Queries-and-Troubleshooting.md` | the list in the tool itself; PromQL syntax is checked when the Python package `promql-parser` is installed |
 | `build-version-matrix.py` | `VERSION-MATRIX.md` | `config/versions.yaml` |
 | `build-images-doc.py` | `IMAGES.md`: the global image list as a page for reading | `config/images.yaml`, `config/versions.yaml` - through the script `list-images`, so the page cannot say something else than the script |
+| `build-learn.py` | `learn/TUTORIAL.md`, `learn/tutorial.html`, `learn/quiz.html`: the tutorial with the raw commands, and the quiz | `learn/content/*.yaml`, the templates and the compiled Tailwind CSS in `learn/src/`, `config/versions.yaml`. Refuses a command that names a toolkit script, a `docker` step without a Podman version, and a question without four options. `--verify-tools` compares every `kubectl`, `helm` and `docker` line with the built-in help of the installed tools |
 | `build-guides.py` | `docs/Kubernetes-Platform-Toolkit-Guide.docx` and `.pdf`, `docs/Kubernetes-Troubleshooting-Guide.docx` | the same content as `build-docs.py`; needs Node.js with the package `docx`, LibreOffice, mermaid-cli and the Python package `pypdf` |
 | `build-dashboards.py` | the Grafana dashboards in `helm/monitoring` | the list in the tool itself |
 | `build-error-catalog.py` | `lib/common/error-catalog.tsv` | the list in the tool itself |
 | `sync-applications.py` | the shared files in every `applications/NAME/` | `applications/_shared/` |
-| `check-references.py` | nothing: it lists script names, `scripts/CATEGORY/NAME` paths and options after such a path that do not exist. Reviewed words that only look like script names are in `reference-allowlist.txt` | registry, charts, docs, examples, every text file |
+| `check-references.py` | nothing: it lists script names, `scripts/CATEGORY/NAME` paths and options after such a path that do not exist. Reviewed words that only look like script names are in `reference-allowlist.txt` | registry, charts, docs, examples, the tutorial in `learn/`, every text file |
 | `build-script-status.py` | `tests/results/script-status.tsv`: one test status per script | `tests/results/parity-*.tsv` (written by `tests/parity/smoke.sh`) |
 | `build-test-results.py` | `TEST-RESULTS.md` | `tests/results/` (parity results, suite results, environment) |
 | `check-links.py` | nothing: it lists relative links in Markdown and HTML files that lead nowhere | every `.md` file, `docs/html/` |
@@ -155,6 +156,7 @@ python3 tools/build-docs.py
 python3 tools/build-prometheus-doc.py
 python3 tools/build-version-matrix.py
 python3 tools/build-images-doc.py      # after a version in config/images.yaml changed
+python3 tools/build-learn.py           # after a change in learn/content or learn/src
 python3 tools/build-html-docs.py     # optional: the offline HTML pages
 python3 tools/build-guides.py        # optional: the Word and PDF guides
 python3 tools/check-links.py

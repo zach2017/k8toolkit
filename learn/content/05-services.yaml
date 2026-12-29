@@ -1,0 +1,162 @@
+id: services
+title: "Services and networking"
+short: "Services, network"
+scripts: [10-services, 11-networking]
+picture: "Pods come and go, and each new pod gets a new address. A **Service** is the store's one phone number: customers always dial the same number, and the switchboard connects them to whichever cashier is free. The switchboard finds the cashiers by their **name tags** (labels)."
+background:
+  - "A **Service** has a stable name and address. It finds its pods with a **selector**: a set of labels that the pods must carry. The list of matching pods that are *ready* is kept in **EndpointSlices**. No matching ready pod means no endpoint - and every call fails."
+  - "A Service has two port numbers. `port` is the number callers use. `targetPort` is the number the container listens on. If `targetPort` is wrong, the Service sends requests to a door with nobody behind it."
+  - "Inside the cluster, a Service is reached by name: `NAME` from the same namespace, `NAME.NAMESPACE` from another one. A **NetworkPolicy** is a firewall rule between pods. Once a policy selects a pod, everything that no rule allows is dropped silently."
+terms:
+  - ["selector", "the labels a Service looks for on pods"]
+  - ["EndpointSlice", "the current list of ready pod addresses behind a Service"]
+  - ["ClusterIP / NodePort / LoadBalancer", "reachable inside the cluster only / on a port of every node / through a cloud load balancer"]
+commands:
+  - title: "Create and look"
+    cmd: |
+      kubectl expose deployment java-api-server --port=80 --target-port=8080 -n demo
+      kubectl get service,endpointslices -n demo
+      kubectl describe service java-api-server -n demo
+      kubectl get endpointslices -n demo -l kubernetes.io/service-name=java-api-server
+  - title: "Do selector and labels match?"
+    cmd: |
+      kubectl get service java-api-server -n demo -o jsonpath='{.spec.selector}'
+      kubectl get pods -n demo --show-labels
+  - title: "Call it from inside the cluster"
+    text: "A throw-away pod with `curl`. `--rm` deletes it when the command ends."
+    cmd: |
+      kubectl run tmp-curl --rm -it --restart=Never --image=curlimages/curl:8.24.0 -n demo -- curl -sS -m 5 http://java-api-server.demo.svc.cluster.local/
+      kubectl run tmp-dns --rm -it --restart=Never --image=busybox:1.37.0 -n demo -- nslookup java-api-server.demo.svc.cluster.local
+  - title: "Call it from your computer (testing only)"
+    cmd: "kubectl port-forward service/java-api-server 8081:80 -n demo"
+  - title: "Firewall rules between pods"
+    cmd: |
+      kubectl get networkpolicy -n demo
+      kubectl describe networkpolicy NAME -n demo
+options:
+  - name: "ClusterIP behind one shared gateway"
+    pros: ["One door to watch and to secure", "One public address for many apps"]
+    cons: ["Needs a gateway (Istio or another ingress)"]
+  - name: "LoadBalancer Service per app"
+    pros: ["Simple to start with"]
+    cons: ["Every app gets its own public address", "In a cloud each one costs money"]
+  - name: "`kubectl port-forward`"
+    pros: ["No change to the cluster", "Perfect for a quick test"]
+    cons: ["Only works while your terminal is open", "Not for real users"]
+best:
+  - "Name every Service port by its protocol (`http`, `grpc`, `tcp`). Istio needs the name to treat traffic correctly."
+  - "Check EndpointSlices first when a Service does not answer."
+  - "Start with a *deny all* NetworkPolicy per namespace and add what each app needs."
+  - "Do not expose with `LoadBalancer` what only other pods need."
+questions:
+  - id: svc-no-endpoints
+    problem: "A Service has no endpoints."
+    q: "Calls to a Service fail. All pods are `Running` and ready, but `kubectl get endpointslices` shows no addresses for it. What do you check next?"
+    options:
+      - "Whether the Service's selector matches the labels on the pods"
+      - "Whether the pods have enough CPU left to answer the Service"
+      - "Whether the Service was created before or after the pods"
+      - "Whether the cluster DNS has been restarted since the change"
+    why: "A Service only knows pods whose labels match its selector exactly. One different letter (`app: api` instead of `app: java-api-server`) and it finds nobody, even though the pods are healthy."
+    look:
+      - text: "Put selector and labels next to each other."
+        cmd: |
+          kubectl get service java-api-server -n demo -o jsonpath='{.spec.selector}'
+          kubectl get pods -n demo --show-labels
+          kubectl get endpointslices -n demo -l kubernetes.io/service-name=java-api-server
+    fix:
+      - text: "Make the selector equal to the pod labels."
+        cmd: "kubectl patch service java-api-server -n demo --type=merge -p '{\"spec\":{\"selector\":{\"app\":\"java-api-server\"}}}'"
+
+  - id: svc-target-port
+    problem: "Calls through a Service get: connection refused."
+    q: "A Service has endpoints, the pods are ready, and still every call ends with `connection refused`. The app listens on 8080. `kubectl get service` shows `80/TCP`, and the Service file says `targetPort: 80`. What is wrong?"
+    options:
+      - "`targetPort` must be the port the container listens on: 8080"
+      - "`port` must always be the same number as `targetPort`: 80"
+      - "The Service type must be `NodePort` to use a port below 1024"
+      - "Port 80 is reserved for the node and cannot be used by a Service"
+    why: "`port` is the caller's number and may be anything. `targetPort` must be the container's real port. Here requests are sent to port 80 in the pod, where nothing listens - *refused* means: the machine answered, the door is closed."
+    look:
+      - text: "Compare the Service's ports with the container's port."
+        cmd: |
+          kubectl get service java-api-server -n demo -o jsonpath='{.spec.ports}'
+          kubectl get pods -n demo -o jsonpath='{.items[0].spec.containers[*].ports}'
+    fix:
+      - text: "Set the right target port."
+        cmd: "kubectl patch service java-api-server -n demo --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":8080}]'"
+
+  - id: svc-dns-namespace
+    problem: "A service name is not found from another namespace."
+    q: "A pod in namespace `web` calls `http://java-api-server/` and gets `Could not resolve host`. The Service exists in namespace `demo`. What is the fix?"
+    options:
+      - "Use the name with its namespace: `java-api-server.demo`"
+      - "Create a copy of the Service in every namespace that calls it"
+      - "Restart the DNS pods in `kube-system`, then try again"
+      - "Use the pod's IP address, because names only work in `demo`"
+    why: "A short name is only looked up in the caller's own namespace. From elsewhere, add the namespace: `NAME.NAMESPACE`, or the full form `NAME.NAMESPACE.svc.cluster.local`. Pod IPs change at every restart and must never be used."
+    look:
+      - text: "Try both names from a pod in the calling namespace."
+        cmd: |
+          kubectl run tmp-dns --rm -it --restart=Never --image=busybox:1.37.0 -n web -- nslookup java-api-server
+          kubectl run tmp-dns --rm -it --restart=Never --image=busybox:1.37.0 -n web -- nslookup java-api-server.demo.svc.cluster.local
+    fix:
+      - text: "Change the address in the caller's settings to the name with namespace, then restart the caller."
+        cmd: |
+          kubectl set env deployment/java-web-client -n web API_URL=http://java-api-server.demo
+          kubectl rollout status deployment/java-web-client -n web
+
+  - id: svc-lb-pending
+    problem: "A LoadBalancer Service keeps EXTERNAL-IP <pending>."
+    q: "On a kind cluster a Service of type `LoadBalancer` has shown `EXTERNAL-IP <pending>` for an hour. Why?"
+    options:
+      - "Nothing in a plain kind cluster hands out external addresses; a cloud or an add-on does that"
+      - "The Service waits for all of its pods to become ready; the address is given out after that"
+      - "The node has no free port between 30000 and 32767, and the Service waits for one to open"
+      - "The address is there, but kubectl must be run as an administrator before it may show it"
+    why: "`LoadBalancer` asks the *platform* for an address. In AKS, Azure provides one. A kind cluster on a laptop has no such provider, so the request waits forever. For testing use `port-forward`."
+    look:
+      - text: "Read the Service events."
+        cmd: "kubectl describe service java-api-server -n demo"
+    fix:
+      - text: "On kind: use a tunnel for tests, or change the type back."
+        cmd: |
+          kubectl port-forward service/java-api-server 8081:80 -n demo
+          kubectl patch service java-api-server -n demo --type=merge -p '{"spec":{"type":"ClusterIP"}}'
+
+  - id: svc-networkpolicy-timeout
+    problem: "After a NetworkPolicy was added, calls hang and time out."
+    q: "After a *deny all* NetworkPolicy was applied to namespace `demo`, calls to the API do not fail at once: they hang for 30 seconds and then time out. What does the *hanging* tell you?"
+    options:
+      - "Packets are being dropped on the way, which is what a NetworkPolicy does"
+      - "The app is overloaded by the new policy and answers very, very slowly"
+      - "The Service points to the wrong `targetPort`, where nothing listens"
+      - "The container image is still being downloaded by a node in the background"
+    why: "*Connection refused* comes back at once: something answered `no`. A **time-out** means nothing came back at all - the packets were thrown away. That is the signature of a firewall rule. Now add a rule that allows what the app needs."
+    look:
+      - text: "See which policies select the pods."
+        cmd: |
+          kubectl get networkpolicy -n demo
+          kubectl describe networkpolicy -n demo
+    fix:
+      - text: "Allow the callers the app needs. This file lets pods of namespace `web` reach the API on 8080."
+        cmd: |
+          cat > allow-web-to-api.yaml <<'EOF'
+          apiVersion: networking.k8s.io/v1
+          kind: NetworkPolicy
+          metadata:
+            name: allow-web-to-api
+            namespace: demo
+          spec:
+            podSelector:
+              matchLabels:
+                app: java-api-server
+            ingress:
+              - from:
+                  - namespaceSelector:
+                      matchLabels:
+                        kubernetes.io/metadata.name: web
+                ports:
+                  - port: 8080
+          EOF
+          kubectl apply -f allow-web-to-api.yaml

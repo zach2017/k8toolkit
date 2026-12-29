@@ -1,0 +1,141 @@
+id: storage
+title: "Storage"
+short: "Storage"
+scripts: [12-storage]
+picture: "A pod's own disk is a whiteboard: wiped at every restart. For things that must stay, a pod hands in a **locker ticket** (a PersistentVolumeClaim). The school office (a StorageClass) gives it a locker (a PersistentVolume). Give the ticket back, and - depending on the house rule - the locker is emptied."
+background:
+  - "Files written inside a container are lost when the container is replaced. Data that must survive goes on a **volume**. A pod asks for one with a **PersistentVolumeClaim (PVC)**: *I need 10 GiB*. A **StorageClass** creates the real disk, called a **PersistentVolume (PV)**, and binds the two."
+  - "The **access mode** says who may use a volume at once. `ReadWriteOnce` (RWO): one node. `ReadWriteMany` (RWX): many nodes. A cloud disk is usually RWO; a file share is RWX."
+  - "The **reclaim policy** says what happens to the disk when the claim is deleted. `Delete`: the disk and its data are destroyed. `Retain`: the disk stays until a person removes it. Most StorageClasses use `Delete`."
+terms:
+  - ["PVC", "the request for storage, made by an app"]
+  - ["PV", "the real piece of storage"]
+  - ["StorageClass", "the recipe for creating storage on demand"]
+commands:
+  - title: "What storage is there?"
+    cmd: |
+      kubectl get storageclass
+      kubectl get pvc -A
+      kubectl get pv
+      kubectl describe pvc data-postgresql-0 -n database
+  - title: "What happens on delete, and can it grow?"
+    cmd: |
+      kubectl get pv PV -o jsonpath='{.spec.persistentVolumeReclaimPolicy}'
+      kubectl get storageclass NAME -o jsonpath='{.allowVolumeExpansion}'
+  - title: "Keep the disk even if the claim is deleted"
+    cmd: "kubectl patch pv PV -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'"
+  - title: "Make a volume larger"
+    cmd: "kubectl patch pvc data-postgresql-0 -n database -p '{\"spec\":{\"resources\":{\"requests\":{\"storage\":\"20Gi\"}}}}'"
+  - title: "How full is it?"
+    cmd: "kubectl exec postgresql-0 -n database -- df -h /var/lib/postgresql"
+  - title: "Are snapshots possible here?"
+    text: "Look before you try. Snapshots need a storage driver that supports them."
+    cmd: |
+      kubectl get volumesnapshotclass
+      kubectl get volumesnapshot -A
+options:
+  - name: "Reclaim policy `Delete`"
+    pros: ["Nothing is left behind to pay for"]
+    cons: ["One wrong `kubectl delete pvc` destroys the data for good"]
+  - name: "Reclaim policy `Retain`"
+    pros: ["Data survives a deleted claim"]
+    cons: ["Old disks pile up and cost money until someone removes them"]
+  - name: "RWO disk or RWX file share"
+    pros: ["RWO: fast, simple, right for one database pod", "RWX: several pods on several nodes can share files"]
+    cons: ["RWO: cannot follow pods to two nodes at once", "RWX: slower, and not every app is safe with shared files"]
+best:
+  - "Make a backup **before** you delete a claim, and read its reclaim policy first."
+  - "Use `Retain` for data you cannot rebuild."
+  - "Check that the cluster has a default StorageClass before installing charts that need storage."
+  - "Deleting a namespace deletes the claims in it. See the first point."
+questions:
+  - id: storage-pvc-pending-no-class
+    problem: "A PVC stays Pending: no storage class is set."
+    q: "A PVC has been `Pending` for minutes. Its events say `no persistent volumes available for this claim and no storage class is set`. What is missing?"
+    options:
+      - "A default StorageClass, or a StorageClass name in the claim"
+      - "A node with a hard disk that is larger than the claim"
+      - "A Secret that holds the password for the storage account"
+      - "A second replica of the pod that will use the claim"
+    why: "A claim without a class relies on the cluster's **default** StorageClass. If none is marked as default, nobody feels responsible for creating the disk."
+    look:
+      - text: "Is one class marked `(default)`? What does the claim say?"
+        cmd: |
+          kubectl get storageclass
+          kubectl describe pvc NAME -n demo
+    fix:
+      - text: "Mark a class as default, or name a class in the claim file and create the claim again."
+        cmd: "kubectl patch storageclass NAME -p '{\"metadata\":{\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"true\"}}}'"
+
+  - id: storage-wait-first-consumer
+    problem: "A PVC stays Pending: waiting for first consumer to be created before binding."
+    q: "A new PVC shows `Pending` with the event `waiting for first consumer to be created before binding`. No pod uses it yet. Is something broken?"
+    options:
+      - "No. This class creates the disk only when the first pod that uses the claim is scheduled"
+      - "Yes. The storage driver has crashed, and it must be installed again before claims can bind"
+      - "Yes. The claim asks for more space than the class allows, so it waits for a smaller request"
+      - "No. The claim is waiting for an admin to approve it, which is normal for every new claim"
+    why: "Many classes use `volumeBindingMode: WaitForFirstConsumer`. They wait to learn **where** the pod will run, so the disk is created in the same zone. `Pending` is normal until a pod uses the claim."
+    look:
+      - text: "Check the binding mode of the class."
+        cmd: "kubectl get storageclass NAME -o jsonpath='{.volumeBindingMode}'"
+    fix:
+      - text: "Nothing to fix. Start the pod that uses the claim; the claim binds a moment later."
+        cmd: "kubectl get pvc,pods -n demo"
+
+  - id: storage-multi-attach
+    problem: "A pod hangs in ContainerCreating: Multi-Attach error for volume."
+    q: "After a node failed, the replacement pod hangs in `ContainerCreating` with `Multi-Attach error for volume ... Volume is already used by pod(s)`. What does this say?"
+    options:
+      - "The volume is ReadWriteOnce and still attached to the other node"
+      - "The volume is full and must be made larger before it can be used"
+      - "Two namespaces use the same claim name, and both want the volume"
+      - "The StorageClass of the volume has been deleted in the meantime"
+    why: "A `ReadWriteOnce` disk can be attached to one node at a time. Until the old pod is really gone and the disk is released, the new node cannot have it. Two replicas sharing one RWO claim hit the same wall."
+    look:
+      - text: "Which pods use the claim, and on which nodes?"
+        cmd: |
+          kubectl describe pod POD -n demo
+          kubectl get pods -n demo -o wide
+          kubectl get pvc NAME -n demo -o jsonpath='{.spec.accessModes}'
+    fix:
+      - text: "Wait for the old pod to end (or remove it if its node is gone for good). For several replicas use a StatefulSet, which gives each pod its own claim, or RWX storage."
+        cmd: "kubectl get volumeattachment"
+
+  - id: storage-delete-pvc
+    problem: "Somebody wants to delete a PVC to free space."
+    q: "A colleague wants to run `kubectl delete pvc data-postgresql-0`. The volume's reclaim policy is `Delete`. What will happen to the data?"
+    options:
+      - "The disk and everything on it are destroyed"
+      - "The data is moved to a trash folder for 30 days"
+      - "The data stays on the node and is found again later"
+      - "Kubernetes makes a snapshot first, then deletes"
+    why: "With `Delete`, removing the claim removes the disk. Kubernetes has no trash folder and makes no automatic copy. Only a backup or snapshot you made yourself brings the data back."
+    look:
+      - text: "Read the policy of the volume behind the claim."
+        cmd: |
+          kubectl get pvc data-postgresql-0 -n database -o jsonpath='{.spec.volumeName}'
+          kubectl get pv PV -o jsonpath='{.spec.persistentVolumeReclaimPolicy}'
+    fix:
+      - text: "Make a backup first. If the data matters, switch the volume to `Retain` before anything else."
+        cmd: "kubectl patch pv PV -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'"
+
+  - id: storage-disk-full
+    problem: "The app logs: No space left on device."
+    q: "A database pod logs `No space left on device`. `df -h` in the pod shows the data volume at 100%. The StorageClass has `allowVolumeExpansion: true`. What is the clean fix?"
+    options:
+      - "Raise the size in the PVC; the volume is then grown"
+      - "Delete the PVC and create a larger one with the same name"
+      - "Add a second replica so the data is spread over two pods"
+      - "Raise the pod's memory limit, so that it has more room"
+    why: "If the class allows expansion, you only change the wanted size in the claim. The disk is enlarged and the data stays. Deleting the claim would delete the data. Volumes can grow, but never shrink."
+    look:
+      - text: "How full is it, and may it grow?"
+        cmd: |
+          kubectl exec postgresql-0 -n database -- df -h /var/lib/postgresql
+          kubectl get storageclass NAME -o jsonpath='{.allowVolumeExpansion}'
+    fix:
+      - text: "Ask for more space and watch the claim."
+        cmd: |
+          kubectl patch pvc data-postgresql-0 -n database -p '{"spec":{"resources":{"requests":{"storage":"20Gi"}}}}'
+          kubectl get pvc data-postgresql-0 -n database -w

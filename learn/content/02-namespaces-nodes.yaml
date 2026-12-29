@@ -1,0 +1,151 @@
+id: namespaces-nodes
+title: "Namespaces and nodes"
+short: "Namespaces, nodes"
+scripts: [04-namespaces, 05-nodes]
+picture: "A cluster is a school building. **Namespaces** are the classrooms: every class has its own things, and two classes may both own a box called `books`. **Nodes** are the floors that carry the weight. When a floor is closed for repair, the classes move to another floor first."
+background:
+  - "A **namespace** is a named room inside a cluster. Names only have to be unique inside one namespace. Rules such as quotas, permissions and network policies are usually set per namespace."
+  - "A **node** is a machine (often a virtual machine) that runs pods. A small program on it, the **kubelet**, reports every few seconds that the node is `Ready`. The **scheduler** picks a node for each new pod: one where the pod's *requests* for CPU and memory still fit."
+  - "For repair work you first **cordon** a node (no new pods) and then **drain** it (move the pods away politely). A **taint** on a node keeps pods away unless they carry a matching *toleration*."
+terms:
+  - ["request", "the CPU and memory a pod asks for; the scheduler books this amount on a node"]
+  - ["cordon / drain", "close a node for new pods / move its pods away"]
+  - ["PodDisruptionBudget (PDB)", "a rule that says how many pods of an app must stay up during planned work"]
+commands:
+  - title: "Namespaces"
+    cmd: |
+      kubectl get namespaces --show-labels
+      kubectl create namespace demo
+      kubectl label namespace demo team=shop
+      kubectl get all,configmap,secret,pvc -n demo
+      kubectl get resourcequota,limitrange -n demo
+  - title: "Nodes"
+    cmd: |
+      kubectl get nodes -o wide
+      kubectl describe node NODE
+      kubectl top node
+      kubectl get pods -A -o wide --field-selector spec.nodeName=NODE
+  - title: "Repair work on a node"
+    text: "`drain` respects PodDisruptionBudgets. If it waits, something is protecting an app - find out what, do not force it."
+    cmd: |
+      kubectl cordon NODE
+      kubectl drain NODE --ignore-daemonsets --delete-emptydir-data
+      kubectl uncordon NODE
+  - title: "Taints"
+    cmd: |
+      kubectl describe node NODE | grep -i taints
+      kubectl taint nodes NODE dedicated=batch:NoSchedule
+      # the minus at the end removes it again:
+      kubectl taint nodes NODE dedicated=batch:NoSchedule-
+options:
+  - name: "One namespace per team"
+    pros: ["Clear owner for everything inside", "Permissions and quotas match the team"]
+    cons: ["Test and production of a team share one room unless you split again"]
+  - name: "One namespace per environment (dev, test, prod)"
+    pros: ["Easy to keep production strict and test relaxed"]
+    cons: ["Several teams share a room and can get in each other's way"]
+best:
+  - "Deleting a namespace deletes **everything** in it, storage claims included. Look inside first."
+  - "Never delete or drain by force what you do not own: `kube-system`, `istio-system` and other system namespaces keep the cluster alive."
+  - "Give every pod CPU and memory requests. Without them the scheduler is guessing."
+  - "`--delete-emptydir-data` throws away the scratch data of pods on that node. Read the list `drain` prints before you agree."
+questions:
+  - id: ns-terminating
+    problem: "A namespace stays in Terminating for hours."
+    q: "`kubectl delete namespace demo` returned, but the namespace has shown `Terminating` for an hour. What is usually behind it?"
+    options:
+      - "Something inside still has a finalizer, and the controller that should finish it is gone"
+      - "The scheduler is still waiting for a free node on which it can run the deletion job"
+      - "Namespaces are only removed at night, when the cluster sees that traffic is low enough"
+      - "The same namespace name is still in use in another cluster of your kubeconfig file"
+    why: "A **finalizer** is a note on an object: `clean up X before you delete me`. If the program that does the cleaning was removed first (for example an operator), the object waits forever and holds the namespace with it."
+    look:
+      - text: "Ask the namespace what it is waiting for."
+        cmd: "kubectl get namespace demo -o jsonpath='{.status.conditions[*].message}'"
+      - text: "List what is still inside, including custom resources."
+        cmd: "kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get --show-kind --ignore-not-found -n demo"
+    fix:
+      - text: "Best: bring the controller back (reinstall the operator) and let it finish. Removing a finalizer by hand is the last resort, because the cleaning it stood for is then skipped."
+        cmd: "kubectl get KIND NAME -n demo -o jsonpath='{.metadata.finalizers}'"
+
+  - id: ns-pending-cpu
+    problem: "A pod stays Pending: 0/3 nodes are available, Insufficient cpu."
+    q: "A new pod stays `Pending`. Its events say `0/3 nodes are available: 3 Insufficient cpu`. What does that mean?"
+    options:
+      - "No node has enough unbooked CPU left for the amount this pod requests"
+      - "All three nodes are switched off or not Ready, so nothing can be placed"
+      - "The image of the pod is too large to download on any of the three nodes"
+      - "The pod asks for a type of CPU that none of the three nodes is built with"
+    why: "The scheduler adds up the **requests** of all pods on a node. If the new request does not fit anywhere, the pod waits. The nodes may be nearly idle in reality - what counts is what was booked."
+    look:
+      - text: "Read the scheduler's message at the end of the description."
+        cmd: "kubectl describe pod POD -n demo"
+      - text: "See how much each node has booked."
+        cmd: "kubectl describe nodes | grep -A 8 'Allocated resources'"
+    fix:
+      - text: "Ask for less if the request is larger than the app needs, or add capacity. A node more in a cloud costs money from the minute it starts."
+        cmd: |
+          kubectl set resources deployment/NAME -n demo --requests=cpu=100m,memory=128Mi
+          # AKS: add a node to the pool (this raises the Azure bill)
+          az aks nodepool scale --resource-group RG --cluster-name CLUSTER --name POOL --node-count 4
+
+  - id: ns-node-notready
+    problem: "A node shows NotReady."
+    q: "One node shows `NotReady`. Where do you find out why?"
+    options:
+      - "In the conditions and events of `kubectl describe node`"
+      - "In the logs of the pods that run on that node"
+      - "In the values file of the last Helm release"
+      - "In the history of the Deployment that was changed last"
+    why: "`NotReady` means the kubelet on that machine stopped reporting, or it reports a problem such as disk or memory pressure. The node's own conditions say which. After about five minutes Kubernetes starts pods from that node elsewhere."
+    look:
+      - text: "Read the conditions (`Ready`, `MemoryPressure`, `DiskPressure`) and the last events."
+        cmd: "kubectl describe node NODE"
+      - text: "kind only: is the node container still running?"
+        cmd: "docker ps -a --filter label=io.x-k8s.kind.cluster=tutorial"
+        podman: "podman ps -a --filter label=io.x-k8s.kind.cluster=tutorial"
+    fix:
+      - text: "Repair or replace the machine. Until then keep new pods away from it."
+        cmd: |
+          kubectl cordon NODE
+          # kind: start the stopped node container again
+          docker start tutorial-worker
+        podman: |
+          kubectl cordon NODE
+          podman start tutorial-worker
+
+  - id: ns-drain-pdb
+    problem: "kubectl drain does not finish: Cannot evict pod as it would violate the pod's disruption budget."
+    q: "`kubectl drain` keeps repeating `Cannot evict pod as it would violate the pod's disruption budget`. What is the right reaction?"
+    options:
+      - "Give the app enough ready pods on other nodes; then the budget allows the move"
+      - "Add `--disable-eviction` to the drain, so that the budget is skipped this one time"
+      - "Delete the PodDisruptionBudget now, and create it again when the drain is done"
+      - "Delete the pod by hand with `--grace-period=0`, because a delete skips the budget"
+    why: "The budget is doing its job: it stops planned work from taking the last pods of an app down. If the app has too few ready pods, add some - then the drain goes on by itself. Going around the budget causes the outage it was made to prevent."
+    look:
+      - text: "See which budget blocks and how many disruptions it allows right now."
+        cmd: |
+          kubectl get pdb -A
+          kubectl describe pdb NAME -n demo
+    fix:
+      - text: "Scale the app up (or fix its unready pods), then the drain continues."
+        cmd: |
+          kubectl scale deployment/NAME -n demo --replicas=3
+          kubectl get pods -n demo -o wide
+
+  - id: ns-taint
+    problem: "Pods are never placed on the new node."
+    q: "A new node is `Ready` and empty, but no pod is ever scheduled on it. `kubectl describe node` shows `Taints: dedicated=batch:NoSchedule`. What does this tell you?"
+    options:
+      - "The node only accepts pods that carry a matching toleration"
+      - "The node is cordoned and has to be uncordoned before use"
+      - "The node has too little free memory to hold any pod at all"
+      - "The node runs a Kubernetes version the pods cannot use"
+    why: "A taint is a `keep out` sign. Pods without a matching toleration are not placed there. That is useful for special nodes - and confusing when the taint was left behind by mistake."
+    look:
+      - text: "Show the taints of all nodes."
+        cmd: "kubectl get nodes -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints"
+    fix:
+      - text: "Remove the taint if every pod may run there. Otherwise add a toleration to the pods that should."
+        cmd: "kubectl taint nodes NODE dedicated=batch:NoSchedule-"

@@ -1,0 +1,153 @@
+id: rbac
+title: "Permissions and pod security"
+short: "Permissions"
+scripts: [15-rbac, 41-security]
+picture: "A school gives out keys by job. The **Role** is the list on the key cabinet: *this key opens the gym and the music room*. The **RoleBinding** is the line in the book: *the janitor has this key*. Nobody gets the master key just because it is easier."
+background:
+  - "Every request to a cluster answers two questions. **Who are you?** (authentication) and **May you do this?** (authorization). The second one is decided by **RBAC**: role-based access control."
+  - "A **Role** lists allowed actions (*verbs* such as `get`, `list`, `create`, `delete`) on kinds of objects in **one namespace**. A **ClusterRole** does the same for the whole cluster. A **RoleBinding** gives a Role to a user, a group or a **ServiceAccount**. A ServiceAccount is the identity of a pod."
+  - "**Pod Security Standards** are three ready-made levels of rules for pods: `privileged` (anything), `baseline` (no known dangerous settings) and `restricted` (today's best practice: not root, no extra powers). You switch a level on with a label on the namespace."
+terms:
+  - ["verb", "an action: get, list, watch, create, update, patch, delete"]
+  - ["ServiceAccount", "the identity a pod uses when it talks to the cluster"]
+  - ["least privilege", "give exactly the rights that are needed, and no more"]
+commands:
+  - title: "Who am I and what may I do?"
+    cmd: |
+      kubectl auth whoami
+      kubectl auth can-i list pods -n demo
+      kubectl auth can-i --list -n demo
+  - title: "What may a pod's ServiceAccount do?"
+    cmd: "kubectl auth can-i get secrets -n demo --as=system:serviceaccount:demo:java-api-server"
+  - title: "Give a ServiceAccount exactly one right"
+    cmd: |
+      kubectl create serviceaccount java-api-server -n demo
+      kubectl create role pod-reader -n demo --verb=get,list,watch --resource=pods
+      kubectl create rolebinding java-api-server-reads-pods -n demo --role=pod-reader --serviceaccount=demo:java-api-server
+  - title: "Who has which rights?"
+    cmd: |
+      kubectl get rolebindings -n demo -o wide
+      kubectl get clusterrolebindings -o wide
+      kubectl describe role pod-reader -n demo
+  - title: "Pod security levels, tried out before they are enforced"
+    text: "The first command changes nothing: it only lists the pods that would break the rule."
+    cmd: |
+      kubectl label --dry-run=server --overwrite namespace demo pod-security.kubernetes.io/enforce=restricted
+      kubectl label --overwrite namespace demo pod-security.kubernetes.io/warn=restricted
+      kubectl label --overwrite namespace demo pod-security.kubernetes.io/enforce=restricted
+options:
+  - name: "Role + RoleBinding (one namespace)"
+    pros: ["A mistake stays inside one namespace", "Easy to review"]
+    cons: ["Has to be repeated per namespace"]
+  - name: "ClusterRole + ClusterRoleBinding (whole cluster)"
+    pros: ["One place for rights that are truly cluster-wide"]
+    cons: ["A mistake reaches every namespace, including system ones"]
+  - name: "`cluster-admin` for everyone"
+    pros: ["Nothing is ever forbidden"]
+    cons: ["Nothing is ever forbidden - one stolen token or one typo can destroy the cluster"]
+best:
+  - "Give each app its **own** ServiceAccount with only the rights it needs. Most apps need none."
+  - "Read the `Forbidden` message: it names the verb, the kind and the namespace. That is exactly the right to add."
+  - "Turn pod security on in steps: `warn` first, fix the pods, then `enforce`."
+  - "Build images that run as a normal user. The toolkit's images use user 10001."
+questions:
+  - id: rbac-forbidden-user
+    problem: "kubectl says: Forbidden - User cannot list resource pods."
+    q: "You get `Error from server (Forbidden): pods is forbidden: User \"dana\" cannot list resource \"pods\" in API group \"\" in the namespace \"demo\"`. What does the cluster know about you?"
+    options:
+      - "It knows who you are, but no rule allows you to list pods in `demo`"
+      - "It does not know who you are, so you have to sign in to it again"
+      - "It knows who you are, but the namespace `demo` does not exist in it"
+      - "It knows who you are, but the API server is too busy to answer you"
+    why: "`Forbidden` (403) comes after a successful login. The message even names the user. What is missing is a Role with the verb `list` on `pods` in that namespace, bound to you."
+    look:
+      - text: "Ask the cluster directly."
+        cmd: |
+          kubectl auth whoami
+          kubectl auth can-i list pods -n demo
+    fix:
+      - text: "An admin gives the right, and only this right. `view` is a ready-made ClusterRole for reading."
+        cmd: "kubectl create rolebinding dana-view -n demo --clusterrole=view --user=dana"
+
+  - id: rbac-serviceaccount-403
+    problem: "An app gets 403 from the Kubernetes API."
+    q: "An app that lists pods to find its partners logs `403 Forbidden` from the Kubernetes API. How do you test what its ServiceAccount may do, without touching the app?"
+    options:
+      - "`kubectl auth can-i list pods -n demo --as=system:serviceaccount:demo:java-api-server`"
+      - "`kubectl logs` of the API server, searching the lines for the name of the app's pod"
+      - "`kubectl exec` into the app's pod, to print its token file and try the token by hand"
+      - "`kubectl get pods -n demo` as yourself: if it works for you, it also works for the app"
+    why: "`--as` asks the question in the name of somebody else. The pod runs as its ServiceAccount, written `system:serviceaccount:NAMESPACE:NAME`. Your own rights say nothing about the pod's."
+    look:
+      - text: "Which ServiceAccount does the pod use, and what may it do?"
+        cmd: |
+          kubectl get pod POD -n demo -o jsonpath='{.spec.serviceAccountName}'
+          kubectl auth can-i list pods -n demo --as=system:serviceaccount:demo:java-api-server
+    fix:
+      - text: "Give that account exactly the missing right."
+        cmd: |
+          kubectl create role pod-reader -n demo --verb=get,list,watch --resource=pods
+          kubectl create rolebinding java-api-server-reads-pods -n demo --role=pod-reader --serviceaccount=demo:java-api-server
+
+  - id: rbac-pod-security
+    problem: "New pods are rejected: violates PodSecurity restricted."
+    q: "After the label `pod-security.kubernetes.io/enforce=restricted` was set on a namespace, a Deployment creates no pods. The events say `violates PodSecurity \"restricted:latest\": allowPrivilegeEscalation != false, runAsNonRoot != true`. What is the right fix?"
+    options:
+      - "Add the missing security settings to the pod, so that it meets the level"
+      - "Remove the label from the namespace again, so that the pod is let in"
+      - "Move the Deployment to the `kube-system` namespace, which has no level"
+      - "Give the pod's ServiceAccount the `cluster-admin` role, which skips the check"
+    why: "The message lists exactly which settings are missing. A normal app needs none of the forbidden powers, so the fix is a few lines in the pod template. Lowering the level would switch off the protection for every pod in the namespace."
+    look:
+      - text: "List which pods would break the level - without changing anything."
+        cmd: "kubectl label --dry-run=server --overwrite namespace demo pod-security.kubernetes.io/enforce=restricted"
+      - text: "Read the events of the ReplicaSet that could not create pods."
+        cmd: "kubectl get events -n demo --sort-by=.lastTimestamp"
+    fix:
+      - text: "Add a security context to the container in the Deployment file, then apply."
+        cmd: |
+          # in deployment.yaml, under the container:
+          #   securityContext:
+          #     allowPrivilegeEscalation: false
+          #     runAsNonRoot: true
+          #     capabilities: {drop: ["ALL"]}
+          #     seccompProfile: {type: RuntimeDefault}
+          kubectl apply -f deployment.yaml
+
+  - id: rbac-rolebinding-scope
+    problem: "A right given in one namespace does not work in another."
+    q: "In namespace `demo` a RoleBinding gives the ClusterRole `view` to the user `dana`. Where may Dana now read objects?"
+    options:
+      - "Only in the namespace `demo`"
+      - "In every namespace of the cluster"
+      - "Only in `demo` and in `default`"
+      - "In all namespaces labelled like `demo`"
+    why: "A **RoleBinding** always lives in one namespace and gives rights only there - even when the role it points to is a ClusterRole. That is a handy pattern: define the list of rights once, hand it out namespace by namespace."
+    look:
+      - text: "Ask for two namespaces."
+        cmd: |
+          kubectl auth can-i list pods -n demo --as=dana
+          kubectl auth can-i list pods -n web --as=dana
+    fix:
+      - text: "Add a RoleBinding in each namespace where the right is needed."
+        cmd: "kubectl create rolebinding dana-view -n web --clusterrole=view --user=dana"
+
+  - id: rbac-run-as-root
+    problem: "A pod will not start: container has runAsNonRoot and image will run as root."
+    q: "A pod fails with `container has runAsNonRoot and image will run as root`. What does Kubernetes complain about?"
+    options:
+      - "The pod demands a non-root user, but the image names no user, so it would start as root"
+      - "The pod demands a non-root user, but the image was built by root on the build machine"
+      - "The pod demands a non-root disk, but the root disk of the node is the only one with space"
+      - "The pod demands a non-root account, but its ServiceAccount is the one that is called `root`"
+    why: "`runAsNonRoot: true` is a promise the kubelet checks. An image without a `USER` line starts as root (user 0), so the kubelet refuses. Either the image names a normal user, or the pod sets one."
+    look:
+      - text: "Which user does the image start as? (Empty or 0 means root.)"
+        cmd: "docker image inspect registry.example.com/shop/java-api-server:1.0.0 --format '{{.Config.User}}'"
+        podman: "podman image inspect registry.example.com/shop/java-api-server:1.0.0 --format '{{.Config.User}}'"
+    fix:
+      - text: "Best: add `USER 10001` to the Dockerfile and build a new tag. Quick: set the user in the pod."
+        cmd: |
+          # in deployment.yaml, under the container's securityContext:
+          #   runAsUser: 10001
+          kubectl apply -f deployment.yaml

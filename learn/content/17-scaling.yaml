@@ -1,0 +1,152 @@
+id: scaling
+title: "Autoscaling with HPA and KEDA"
+short: "Autoscaling"
+scripts: [32-keda, 33-autoscaling]
+picture: "A grocery store opens more checkouts when the queue grows and closes them when it is quiet. An **autoscaler** is the manager who watches the queue. The plain one (HPA) watches how hard the cashiers work. **KEDA** can also watch the car park, the delivery ramp or the clock - and may send everybody home when the store is empty."
+background:
+  - "A **HorizontalPodAutoscaler (HPA)** changes the number of pods to keep a number near a target, most often CPU use. The target is a share of what the pods **request**: *70%* means 70% of the requested CPU. No request, no percentage - the HPA then shows `<unknown>`. The numbers come from the **metrics-server**."
+  - "**KEDA** scales on events: the length of a queue, the result of a Prometheus query, a schedule. You describe it in a **ScaledObject**. KEDA then creates and feeds an HPA for you (named `keda-hpa-...`), and it can scale to **zero** pods, which a plain HPA cannot."
+  - "Only **one** autoscaler may manage a workload. And whoever manages the number of pods owns it: a number you set by hand lasts until the autoscaler looks again."
+terms:
+  - ["HPA", "the built-in autoscaler of Kubernetes"]
+  - ["ScaledObject", "KEDA's description of what to scale and on which signal"]
+  - ["metrics-server", "the add-on that collects CPU and memory use of pods"]
+commands:
+  - title: "Are CPU and memory numbers available?"
+    cmd: |
+      kubectl top pod -n demo
+      kubectl get apiservice v1beta1.metrics.k8s.io
+  - title: "A plain autoscaler on CPU"
+    text: "`--cpu=70%` is the current form (kubectl 1.34 and newer). Older versions call it `--cpu-percent=70`."
+    cmd: |
+      kubectl autoscale deployment java-api-server -n demo --cpu=70% --min=2 --max=6
+      kubectl get hpa -n demo
+      kubectl describe hpa java-api-server -n demo
+  - title: "KEDA"
+    cmd: |
+      kubectl get pods -n keda
+      kubectl get scaledobject,scaledjob -n demo
+      kubectl describe scaledobject java-api-server -n demo
+      kubectl get hpa -n demo
+      kubectl logs deployment/keda-operator -n keda --tail=50
+  - title: "Hold the size during maintenance, then let go again"
+    text: "The first line pauses at 3 pods. The minus at the end of the second line removes the pause."
+    cmd: |
+      kubectl annotate scaledobject java-api-server -n demo autoscaling.keda.sh/paused-replicas=3 --overwrite
+      kubectl annotate scaledobject java-api-server -n demo autoscaling.keda.sh/paused-replicas-
+options:
+  - name: "HPA on CPU or memory"
+    pros: ["Built in; needs only the metrics-server", "Easy to understand"]
+    cons: ["CPU often rises only after users already wait", "Cannot scale to zero"]
+  - name: "KEDA"
+    pros: ["Scales on the real signal: queue length, request rate, a schedule", "Can scale to zero and save money"]
+    cons: ["One more component to run", "The signal source (for example Prometheus) must be reachable"]
+  - name: "Scale to zero"
+    pros: ["Costs nothing while nobody uses the app"]
+    cons: ["The first request has to wait for a pod to start - or fails, unless something holds it"]
+best:
+  - "Set CPU and memory **requests** on every container that is autoscaled."
+  - "Keep a minimum of 2 pods for anything users talk to."
+  - "Never run two autoscalers on one workload."
+  - "Pause the autoscaler before long maintenance, and remember to resume it."
+  - "Load tests are run on purpose, with a limit on rate and time - never by accident."
+questions:
+  - id: scaling-unknown-target
+    problem: "An HPA shows TARGETS <unknown>/70%."
+    q: "`kubectl get hpa` shows `TARGETS <unknown>/70%`, and the number of pods never changes. What are the two usual reasons?"
+    options:
+      - "The metrics-server is missing or broken, or the pods have no CPU request to take a percentage of"
+      - "The Deployment already has too many pods, or the nodes are too large to be measured in percent"
+      - "The HPA has been paused by hand, or the namespace has a quota that hides the numbers from it"
+      - "The app uses no CPU at all at the moment, or it uses more CPU than a percentage can show"
+    why: "The HPA divides *use* by *request*. It needs the use (from the metrics-server) and the request (from the pod). If either is missing there is nothing to compute, and it shows `<unknown>`."
+    look:
+      - text: "Do numbers arrive, and do the pods have requests? The HPA's events say which is missing."
+        cmd: |
+          kubectl top pod -n demo
+          kubectl describe hpa java-api-server -n demo
+          kubectl get deployment java-api-server -n demo -o jsonpath='{.spec.template.spec.containers[*].resources.requests}'
+    fix:
+      - text: "Give the pods a request. (If `kubectl top` fails for every pod, the metrics-server must be installed or repaired first.)"
+        cmd: "kubectl set resources deployment/java-api-server -n demo --requests=cpu=100m,memory=256Mi"
+
+  - id: scaling-two-autoscalers
+    problem: "A workload has both a hand-made HPA and a KEDA ScaledObject."
+    q: "A Deployment was given an HPA by hand last year. Now someone adds a KEDA ScaledObject for the same Deployment. What goes wrong?"
+    options:
+      - "Two managers set the pod count; KEDA refuses the ScaledObject, or the count jumps back and forth"
+      - "Nothing goes wrong; the two work together, and the larger of their two numbers always wins"
+      - "KEDA deletes the Deployment and creates it again under its own name, with the old HPA removed"
+      - "The hand-made HPA is quietly upgraded into a ScaledObject, and the new one is thrown away"
+    why: "KEDA creates its own HPA for every ScaledObject. With the old one still there, two autoscalers would fight over one number. KEDA's admission check rejects that. The fix is to keep exactly one."
+    look:
+      - text: "Find every autoscaler that points at the Deployment."
+        cmd: |
+          kubectl get hpa -n demo
+          kubectl get scaledobject -n demo
+          kubectl describe scaledobject java-api-server -n demo
+    fix:
+      - text: "Remove the hand-made HPA and let KEDA manage the workload."
+        cmd: |
+          kubectl delete hpa java-api-server -n demo
+          kubectl get hpa,scaledobject -n demo
+
+  - id: scaling-keda-not-ready
+    problem: "A ScaledObject shows READY False."
+    q: "`kubectl get scaledobject` shows `READY False`, and the app never scales although requests pour in. The trigger is a Prometheus query. Where do you look?"
+    options:
+      - "In the ScaledObject's events and the KEDA operator's log: it often cannot reach Prometheus"
+      - "In the app's own log: the app has to report its load to KEDA, and that report is failing"
+      - "In the nodes' disk usage: KEDA needs free disk space on a node before it may scale an app"
+      - "In the Helm history of the app's release: an old revision has switched the scaling off"
+    why: "KEDA fetches the signal itself. If the server address is wrong, the query has a typing mistake or a network rule blocks the way, KEDA has no number to act on. It says so in the object's conditions and in its own log."
+    look:
+      - text: "Read the reason."
+        cmd: |
+          kubectl describe scaledobject java-api-server -n demo
+          kubectl logs deployment/keda-operator -n keda --tail=50
+      - text: "Open a tunnel to Prometheus and leave it running."
+        cmd: "kubectl port-forward -n monitoring service/prometheus-operated 9090:9090"
+      - text: "In a second terminal, try the same query yourself."
+        cmd: |
+          curl -sS http://localhost:9090/api/v1/query --data-urlencode 'query=sum(rate(istio_requests_total{destination_workload="java-api-server"}[1m]))'
+    fix:
+      - text: "Correct the server address or the query in the ScaledObject file and apply it."
+        cmd: "kubectl apply -f scaledobject.yaml"
+
+  - id: scaling-zero-first-request
+    problem: "After a quiet night the first request of the day fails."
+    q: "A web app is scaled by KEDA with a minimum of 0. Every morning the first visitor gets an error, and a minute later all is well. Why?"
+    options:
+      - "With zero pods nobody is there to answer; the request fails while the first pod is still starting"
+      - "KEDA deletes the Service every night and creates it again when the first request of the day arrives"
+      - "The image is removed from the nodes while the app has zero pods, and the download takes a minute"
+      - "The first request of each day is used up by KEDA as a test, and is never passed on to the app"
+    why: "Scale to zero saves money, but something must **hold** the first request until a pod is up - for example KEDA's HTTP add-on. Without that, apps that people use need at least one pod (better two) at all times. Zero is fine for workers that read from a queue: the queue holds the work."
+    look:
+      - text: "Read the minimum and the current number of pods."
+        cmd: |
+          kubectl get scaledobject java-web-client -n demo -o jsonpath='{.spec.minReplicaCount}'
+          kubectl get pods -n demo
+    fix:
+      - text: "Set the minimum to 2 in the ScaledObject."
+        cmd: "kubectl patch scaledobject java-web-client -n demo --type=merge -p '{\"spec\":{\"minReplicaCount\":2}}'"
+
+  - id: scaling-pause-keda
+    problem: "The autoscaler should keep its hands off during maintenance."
+    q: "For a two-hour maintenance you want a KEDA-scaled app to stay at exactly 3 pods, whatever the load. What is the clean way?"
+    options:
+      - "Annotate the ScaledObject with `autoscaling.keda.sh/paused-replicas=3`; remove it afterwards"
+      - "Run `kubectl scale --replicas=3` on the Deployment once a minute until the two hours are over"
+      - "Delete the ScaledObject for the two hours, and create it again from the file afterwards"
+      - "Stop the KEDA operator for the whole cluster, and start it again when the work is done"
+    why: "The annotation tells KEDA: go to this number and stop scaling. Removing it resumes normal work. `kubectl scale` would be overruled within seconds, and stopping the operator would freeze every app in the cluster."
+    look:
+      - text: "Is it paused already?"
+        cmd: "kubectl get scaledobject java-api-server -n demo -o jsonpath='{.metadata.annotations}'"
+    fix:
+      - text: "Pause, do the work, resume."
+        cmd: |
+          kubectl annotate scaledobject java-api-server -n demo autoscaling.keda.sh/paused-replicas=3 --overwrite
+          kubectl get pods -n demo
+          kubectl annotate scaledobject java-api-server -n demo autoscaling.keda.sh/paused-replicas-

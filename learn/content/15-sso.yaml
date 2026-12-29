@@ -1,0 +1,149 @@
+id: sso
+title: "Keycloak and single sign-on"
+short: "Keycloak, SSO"
+scripts: [24-keycloak, 25-keycloak-realms, 26-keycloak-clients, 27-keycloak-users, 31-sso]
+picture: "Single sign-on works like a wristband at a school fair. You show your ticket **once** at the entrance (Keycloak) and get a wristband (a **token**). Every stall only looks at the wristband: is it real, is it from today, does it say *may ride the carousel*? The stalls never see your ticket - or your password."
+background:
+  - "**Keycloak** is the place where people sign in. A **realm** is one closed world of users and apps. A **client** is an app that is registered in the realm. After a sign-in, Keycloak hands out **tokens**: signed pieces of text (JWTs) that say who you are, who issued the token (`iss`), who it is for (`aud`), when it ends (`exp`) and which roles you have."
+  - "An app checks a token with Keycloak's **public keys**, which it downloads from the realm's key address (JWKS). Every realm publishes its addresses in one document: `/realms/REALM/.well-known/openid-configuration`."
+  - "Browsers and programs are treated differently. A **browser** without a session is sent to the sign-in page (a redirect). An **API** must never do that: it answers `401` (*I do not know you*) or `403` (*I know you, but you may not do this*). A program that receives a sign-in page instead of data cannot do anything with it."
+  - "Istio can check tokens at the door (RequestAuthentication). That is a check of tokens - it is **not** a sign-in page for browsers. The sign-in itself is done by the app or by a helper such as oauth2-proxy."
+terms:
+  - ["realm", "one separate set of users, roles and apps in Keycloak"]
+  - ["client", "an app registered in a realm"]
+  - ["issuer (`iss`)", "the address of the realm that signed a token; apps compare it letter by letter"]
+  - ["redirect URI", "the address Keycloak may send the browser back to after sign-in"]
+commands:
+  - title: "Is Keycloak up, and what does the realm publish?"
+    cmd: |
+      kubectl get pods -n identity
+      kubectl logs statefulset/keycloak -n identity --tail=50
+      curl -sS https://keycloak.demo.local/realms/demorealm/.well-known/openid-configuration | jq '{issuer, jwks_uri, token_endpoint}'
+  - title: "Get a token for a service client (the secret is read from a file)"
+    cmd: |
+      curl -sS -X POST https://keycloak.demo.local/realms/demorealm/protocol/openid-connect/token -d grant_type=client_credentials -d client_id=java-service-client --data-urlencode client_secret@client-secret.txt | jq -r .access_token > token.txt
+  - title: "Read what is inside a token"
+    text: "The middle part of a token is plain data. This prints issuer, audience, end time and roles. Never paste a real token into a web page."
+    cmd: |
+      jq -R 'split(".")[1] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson | {iss, aud, exp, azp, roles: .realm_access.roles}' token.txt
+  - title: "Call an API with and without the token"
+    cmd: |
+      curl -sS -o /dev/null -w '%{http_code}\n' https://api.demo.local/api/hello
+      curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $(cat token.txt)" https://api.demo.local/api/hello
+  - title: "Look at realm settings with Keycloak's admin tool"
+    text: "The first command asks for the admin password; it is not typed as an argument. `ADMIN` is the name of the admin account - the toolkit keeps it in the Secret `keycloak-admin`."
+    cmd: |
+      kubectl exec -it keycloak-0 -n identity -- /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user ADMIN
+      kubectl exec -it keycloak-0 -n identity -- /opt/keycloak/bin/kcadm.sh get clients -r demorealm --fields clientId,redirectUris
+      kubectl exec -it keycloak-0 -n identity -- /opt/keycloak/bin/kcadm.sh get users -r demorealm --fields username,enabled
+  - title: "What does Istio check?"
+    cmd: "kubectl get requestauthentication -n demo -o yaml"
+options:
+  - name: "Sign-in flow: authorization code with PKCE (browsers)"
+    pros: ["The password is only ever typed at Keycloak", "The standard for web and mobile apps"]
+    cons: ["Needs redirect addresses that are set up exactly"]
+  - name: "Client credentials (one program calling another)"
+    pros: ["No person involved; simple"]
+    cons: ["The client secret must be stored safely and renewed"]
+  - name: "Password grant (the app collects the password)"
+    pros: ["Looks simple"]
+    cons: ["The app sees every password", "Removed from current OAuth guidance - do not use it"]
+  - name: "Check tokens in Istio, in the app, or both"
+    pros: ["Istio: one rule for many services", "App: can decide by role and by data", "Both: a second lock if one is misconfigured"]
+    cons: ["Istio: cannot show a sign-in page", "App: every app must be set up right", "Both: two places to keep in step"]
+best:
+  - "List redirect addresses **exactly**. Never use a wildcard for everything."
+  - "The issuer must be the same in the token and in every checker, letter for letter - `http` or `https`, host name, no extra slash."
+  - "APIs answer `401` or `403`. Only pages for people redirect to the sign-in."
+  - "Keep token lifetimes short, and client secrets out of realm files, Helm values and Git."
+  - "Keep the clocks of all machines in step: tokens are valid for minutes."
+questions:
+  - id: sso-issuer-mismatch
+    problem: "A valid-looking token is refused: Jwt issuer is not configured."
+    q: "An API behind Istio answers `401` with `Jwt issuer is not configured`. The token is fresh. Inside it you read `\"iss\": \"http://keycloak.identity.svc.cluster.local:8080/realms/demorealm\"`. The RequestAuthentication says `issuer: https://keycloak.demo.local/realms/demorealm`. What is wrong?"
+    options:
+      - "The issuer in the token and the issuer in the rule are not the same text"
+      - "The token in the request has expired and must be requested once more"
+      - "The user who owns the token is missing a role in the realm `demorealm`"
+      - "The sidecar of the API has no certificate to check the token against"
+    why: "A checker accepts only tokens whose `iss` equals its configured issuer **exactly**. Here the token was requested through Keycloak's inside address, so Keycloak wrote that address into it. Both must use one public address."
+    look:
+      - text: "Put the two issuers next to each other."
+        cmd: |
+          jq -R 'split(".")[1] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson | .iss' token.txt
+          kubectl get requestauthentication -n demo -o jsonpath='{.items[*].spec.jwtRules[*].issuer}'
+          curl -sS https://keycloak.demo.local/realms/demorealm/.well-known/openid-configuration | jq -r .issuer
+    fix:
+      - text: "Give Keycloak one fixed public host name, so that every token carries it, and request tokens through that address. In Keycloak 26 the setting is `KC_HOSTNAME`. Put the same value into the values file of the Keycloak release, or the next Helm upgrade removes it again. Then get a new token."
+        cmd: |
+          kubectl set env statefulset/keycloak -n identity KC_HOSTNAME=https://keycloak.demo.local
+          kubectl rollout status statefulset/keycloak -n identity
+
+  - id: sso-redirect-uri
+    problem: "The sign-in page shows: Invalid parameter: redirect_uri."
+    q: "A user clicks *Sign in* and Keycloak shows `Invalid parameter: redirect_uri`. The app was moved from `app.test.local` to `app.demo.local` yesterday. What has to change?"
+    options:
+      - "The client's list of valid redirect addresses in Keycloak must contain the new address"
+      - "The user's password must be reset, because it was tied to the old address of the app"
+      - "The realm must be deleted and imported again, so that it learns the new host name"
+      - "The browser's cookies for Keycloak must be allowed again for the new address of the app"
+    why: "After sign-in, Keycloak sends the browser back to the app - but only to addresses on the client's list. That stops a thief's page from collecting the result. The new host name is not on the list yet."
+    look:
+      - text: "Read the client's allowed addresses."
+        cmd: "kubectl exec -it keycloak-0 -n identity -- /opt/keycloak/bin/kcadm.sh get clients -r demorealm -q clientId=java-web-client --fields id,clientId,redirectUris"
+    fix:
+      - text: "Add the exact new address (use the `id` from the command above). No catch-all wildcard."
+        cmd: "kubectl exec -it keycloak-0 -n identity -- /opt/keycloak/bin/kcadm.sh update clients/CLIENT_UUID -r demorealm -s 'redirectUris=[\"https://app.demo.local/login/oauth2/code/keycloak\"]'"
+
+  - id: sso-jwks-kid
+    problem: "Every token is refused after Keycloak was reinstalled: Jwks doesn't have key to match kid."
+    q: "After the realm was deleted and imported again, the API answers `401` with `Jwks doesn't have key to match kid or alg from Jwt` to users who were signed in before. What does that mean?"
+    options:
+      - "The old tokens were signed with keys the realm no longer has; users need new tokens"
+      - "The users' passwords were lost in the import; each user must set a new password"
+      - "The API is reading from the wrong database; its settings must be imported again"
+      - "The old tokens are too long for the HTTP header; users need shorter user names"
+    why: "A token names the key that signed it (`kid`). A re-created realm makes **new** keys, so the checker cannot find the old one. That is correct behaviour: those tokens can no longer be trusted. Signing in again gives tokens signed with the new keys."
+    look:
+      - text: "Compare the key id in the token with the keys the realm publishes."
+        cmd: |
+          jq -R 'split(".")[0] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson | .kid' token.txt
+          curl -sS https://keycloak.demo.local/realms/demorealm/protocol/openid-connect/certs | jq -r '.keys[].kid'
+    fix:
+      - text: "Get a fresh token (users sign in again). If new tokens fail too, check that istiod can reach the key address."
+        cmd: "kubectl logs deployment/istiod -n istio-system --tail=100 | grep -i jwks"
+
+  - id: sso-api-gets-login-page
+    problem: "A program that calls the API receives an HTML sign-in page."
+    q: "A script calls `https://api.demo.local/api/orders` without a token. Instead of an error code it receives `302` and then a page of HTML. Why is that wrong, and what should the API do?"
+    options:
+      - "An API must answer `401` when there is no valid token; redirects to a sign-in page are for browsers"
+      - "An API must answer `200` with an empty list when there is no token, so that scripts keep running"
+      - "An API must hold the request open until the script has signed in, however long that may take"
+      - "Nothing is wrong: every client, also a script, can follow the redirect and fill in the sign-in page"
+    why: "A person can read a sign-in page and type a password. A program cannot. It needs a clear code: `401` means *get a token and try again*. Browser sign-in and API protection must be set up as two different things."
+    look:
+      - text: "See what the API answers without and with a token."
+        cmd: |
+          curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://api.demo.local/api/orders
+          curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $(cat token.txt)" https://api.demo.local/api/orders
+    fix:
+      - text: "Protect the API as a **resource server** (it only checks bearer tokens) and keep the browser sign-in on the routes for pages. In the mesh, a RequestAuthentication plus an AuthorizationPolicy gives the API a clean `401` or `403`."
+        cmd: "kubectl get requestauthentication,authorizationpolicy -n demo"
+
+  - id: sso-403-role
+    problem: "A signed-in user gets 403 from one page."
+    q: "A user signs in without trouble, but the admin page answers `403`. Her token is valid. Which part of the token do you look at?"
+    options:
+      - "The roles: `403` means she is known but lacks the role the page demands"
+      - "The end time: `403` means the token has expired and must be renewed"
+      - "The issuer: `403` means the token was made by the wrong realm for this page"
+      - "The signature: `403` means the token was changed on its way to the page"
+    why: "Expired, wrong issuer and bad signature all make a token **invalid**, and the answer to that is `401`. `403` comes after the token was accepted: the rules looked at who she is and said no. So compare her roles with the role the page needs."
+    look:
+      - text: "List the roles in her token."
+        cmd: |
+          jq -R 'split(".")[1] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson | .realm_access.roles' token.txt
+    fix:
+      - text: "Give the user the role in Keycloak (if she should have it), then let her sign in again: roles are written into the token at sign-in."
+        cmd: "kubectl exec -it keycloak-0 -n identity -- /opt/keycloak/bin/kcadm.sh add-roles -r demorealm --uusername USERNAME --rolename admin"

@@ -1,0 +1,150 @@
+id: helm
+title: "Helm"
+short: "Helm"
+scripts: [16-helm]
+picture: "A Helm **chart** is a furniture kit: all the parts plus a manual with blanks to fill in (*colour: ___, shelves: ___*). Your **values** fill in the blanks. Each time you build it, Helm writes down what it built - a **release** with a number - so it can take it apart again or go back to the build before."
+background:
+  - "An app in Kubernetes is many objects: a Deployment, a Service, settings, permissions. A **chart** packs them as templates with default **values**. `helm upgrade --install` fills the templates with your values and applies the result. The installed thing is called a **release**."
+  - "Every install, upgrade and rollback gets a **revision** number. Helm stores the revisions as Secrets in the release's namespace. That is how `helm rollback` knows what the app looked like before."
+  - "The current major version is **Helm 4**. It replaced the old `--atomic` flag with `--rollback-on-failure`. Charts written for Helm 3 still install."
+terms:
+  - ["chart", "a package of templates and default values"]
+  - ["release", "one installed copy of a chart, with a name, in a namespace"]
+  - ["values", "your answers to the chart's blanks"]
+commands:
+  - title: "Find a chart and its blanks"
+    cmd: |
+      helm repo add kedacore https://kedacore.github.io/charts
+      helm repo update
+      helm search repo kedacore/keda --versions
+      helm show values kedacore/keda --version 2.21.2 > keda-values.yaml
+  - title: "See what would be applied - without touching the cluster"
+    cmd: |
+      helm template keda kedacore/keda --version 2.21.2 -n keda -f keda-values.yaml
+      helm upgrade --install keda kedacore/keda --version 2.21.2 -n keda -f keda-values.yaml --dry-run=server
+  - title: "Install or upgrade, and go back by itself if it fails"
+    cmd: "helm upgrade --install keda kedacore/keda --version 2.21.2 -n keda --create-namespace -f keda-values.yaml --wait --timeout 5m --rollback-on-failure"
+  - title: "Look at releases"
+    cmd: |
+      helm list -A
+      helm status keda -n keda
+      helm history keda -n keda
+      helm get values keda -n keda
+      helm get manifest keda -n keda
+  - title: "Go back, or remove"
+    cmd: |
+      helm rollback keda 3 -n keda --wait
+      helm uninstall keda -n keda
+  - title: "Your own chart"
+    cmd: |
+      helm lint ./helm/java-application
+      helm template java-api-server ./helm/java-application -f values.yaml
+options:
+  - name: "Helm chart"
+    pros: ["One command installs many objects", "History and rollback are built in", "The same chart serves test and production with different values"]
+    cons: ["Templates are harder to read than plain YAML", "Changes made by hand are overwritten at the next upgrade"]
+  - name: "Plain YAML with `kubectl apply`"
+    pros: ["What you read is what you get"]
+    cons: ["No history, no rollback, no blanks to fill"]
+  - name: "Values in a file (`-f`) or on the command line (`--set`)"
+    pros: ["File: reviewable, repeatable", "`--set`: quick for one value"]
+    cons: ["File: one more thing to keep", "`--set`: forgotten by the next person, and by you next month"]
+best:
+  - "Always name the chart **version**. Without it you get whatever is newest that day."
+  - "Keep your values file in version control. Never put passwords in it."
+  - "Look at `helm template` or `--dry-run=server` before a real upgrade."
+  - "Use `--wait` with `--rollback-on-failure`, so a failed upgrade does not stay half done."
+  - "Do not edit objects of a release with `kubectl edit`. Change the values and upgrade."
+questions:
+  - id: helm-operation-in-progress
+    problem: "helm upgrade says: another operation (install/upgrade/rollback) is in progress."
+    q: "`helm upgrade` fails at once with `another operation (install/upgrade/rollback) is in progress`. Nobody else is working on the cluster. What happened?"
+    options:
+      - "An earlier Helm run was interrupted and left the release in a `pending` state"
+      - "Helm allows only one upgrade per release each day, and today's was already used"
+      - "The chart is being downloaded right now by another user of your computer"
+      - "The namespace of the release is being deleted somewhere in the background"
+    why: "Helm marks a release as `pending-upgrade` or `pending-install` while it works. If the run is killed (Ctrl+C, lost connection, CI time-out), the mark stays and blocks the next run."
+    look:
+      - text: "Find the stuck revision."
+        cmd: |
+          helm list -n keda --pending
+          helm history keda -n keda
+    fix:
+      - text: "Roll back to the last revision that says `deployed`. That clears the mark."
+        cmd: "helm rollback keda 3 -n keda --wait"
+
+  - id: helm-rollback
+    problem: "An upgrade made things worse."
+    q: "A Helm upgrade finished, but the app misbehaves. How do you return to the state before the upgrade?"
+    options:
+      - "`helm history` to find the last good revision, then `helm rollback RELEASE REVISION`"
+      - "`helm uninstall` to remove the release, then install the old chart version by hand"
+      - "`kubectl rollout undo` on every object that belongs to the release, one after another"
+      - "`helm repo update`, so that Helm fetches the old state from the repository again"
+    why: "Helm stores every revision. `helm rollback` applies an older one as a new revision - Deployment, Service, settings and all. Uninstalling would cause downtime and can delete data. `kubectl rollout undo` only knows Deployments, and Helm would not know about it."
+    look:
+      - text: "See the revisions and which one was last `deployed` without trouble."
+        cmd: "helm history java-api-server -n demo"
+    fix:
+      - text: "Go back and wait until the pods are ready."
+        cmd: |
+          helm rollback java-api-server 4 -n demo --wait
+          helm status java-api-server -n demo
+
+  - id: helm-values-lost
+    problem: "After an upgrade, earlier settings are gone."
+    q: "Last month someone installed a release with `--set replicaCount=3`. Today you ran `helm upgrade` with only a new image tag, and the app is back at 1 replica. Why?"
+    options:
+      - "An upgrade uses only the values you pass this time, unless you ask Helm to reuse the old ones"
+      - "An upgrade forgets every value that is older than 30 days, unless you renew it in time"
+      - "An upgrade may not change `replicaCount`: that value can only be set at the first install"
+      - "An upgrade with a new image tag always resets the replicas, so that the roll-out is fast"
+    why: "As soon as an upgrade is given **any** value, Helm uses the chart's defaults plus only the values of this one command. The `--set` from last month is not among them. `--reuse-values` would have kept it. Safer: keep all values in one file and pass that file every time."
+    look:
+      - text: "See which values the release has now, and which it had before."
+        cmd: |
+          helm get values java-api-server -n demo
+          helm get values java-api-server -n demo --revision 4
+    fix:
+      - text: "Write the values down once, and pass the file at every upgrade."
+        cmd: |
+          helm get values java-api-server -n demo --revision 4 -o yaml > values.yaml
+          helm upgrade java-api-server ./helm/java-application -n demo -f values.yaml --set-string image.tag=1.0.1 --wait --rollback-on-failure
+
+  - id: helm-name-in-use
+    problem: "helm install says: cannot re-use a name that is still in use."
+    q: "`helm install keda ...` answers `cannot re-use a name that is still in use`, but `kubectl get pods -n keda` shows nothing. What is going on?"
+    options:
+      - "A release with that name already exists - perhaps a failed one without running pods"
+      - "The chart name `keda` is reserved by Helm itself, so a release needs another name"
+      - "Another cluster in your kubeconfig has a release that is also called `keda`"
+      - "The namespace must be deleted before a chart can be installed into it again"
+    why: "Helm remembers a release even if its install failed half-way. `helm install` refuses to overwrite it. `helm upgrade --install` handles both cases: it installs if there is nothing, and upgrades if there is something."
+    look:
+      - text: "List the releases in the namespace, and only the failed ones."
+        cmd: |
+          helm list -n keda
+          helm list -n keda --failed
+          helm history keda -n keda
+    fix:
+      - text: "Use the command that works either way."
+        cmd: "helm upgrade --install keda kedacore/keda --version 2.21.2 -n keda --create-namespace -f keda-values.yaml --wait --rollback-on-failure"
+
+  - id: helm-preview
+    problem: "You want to know what an upgrade will change before it runs."
+    q: "Before a risky upgrade you want to read the exact YAML Helm would send, and let the cluster check it, **without** changing anything. Which command does that?"
+    options:
+      - "`helm upgrade --install ... --dry-run=server`"
+      - "`helm upgrade --install ... --wait --timeout 5m`"
+      - "`helm rollback ... --wait --timeout 5m`"
+      - "`helm uninstall ... --keep-history --wait`"
+    why: "`--dry-run=server` renders the templates with your values and asks the API server to validate them, but stores nothing. `helm template` renders too, without talking to a cluster at all. `--wait` only waits; it does not preview."
+    look:
+      - text: "Render locally, or render and let the cluster validate."
+        cmd: |
+          helm template java-api-server ./helm/java-application -n demo -f values.yaml
+          helm upgrade --install java-api-server ./helm/java-application -n demo -f values.yaml --dry-run=server
+    fix:
+      - text: "When the preview looks right, run the same command without the dry run."
+        cmd: "helm upgrade --install java-api-server ./helm/java-application -n demo -f values.yaml --wait --rollback-on-failure"

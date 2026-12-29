@@ -1,0 +1,181 @@
+id: pods
+title: "Pods, logs and errors"
+short: "Pods and logs"
+scripts: [07-pods, 08-logs, 09-errors]
+picture: "A pod is a lunch box with one or more containers inside. The words on a sick pod are like the note a school nurse writes: `CrashLoopBackOff` means *keeps fainting*, `ImagePullBackOff` means *never arrived*, `Pending` means *no seat found yet*. The note tells you where to look - not yet why."
+background:
+  - "A **pod** is the smallest thing Kubernetes runs: one or more containers that share one network address. Pods are replaceable. You do not repair a pod; you fix what it is made from (the image, the settings) and let a new one be created."
+  - "Three places hold the answer to almost every pod problem. The **status** says what state it is in. The **events** (at the end of `kubectl describe`) say what Kubernetes tried. The **logs** say what the app itself printed. Events are kept for about one hour."
+  - "After a crash the container is started again, so the current log is the log of the *new* try. The reason for the crash is in the log of the try **before**: `--previous`."
+terms:
+  - ["CrashLoopBackOff", "the container starts, stops, and is restarted with growing pauses"]
+  - ["ImagePullBackOff", "the node cannot download the image"]
+  - ["OOMKilled", "the container used more memory than its limit and was stopped (exit code 137)"]
+  - ["exit code", "the number a program leaves when it ends: 0 is good, anything else is an error"]
+commands:
+  - title: "Status"
+    cmd: |
+      kubectl get pods -n demo -o wide
+      kubectl describe pod POD -n demo
+      kubectl get pod POD -n demo -o jsonpath='{.status.containerStatuses[*].lastState}'
+  - title: "Events"
+    cmd: |
+      kubectl get events -n demo --sort-by=.lastTimestamp
+      kubectl events -n demo --for pod/POD
+  - title: "Logs"
+    cmd: |
+      kubectl logs POD -n demo --tail=100
+      kubectl logs POD -n demo --previous
+      kubectl logs POD -n demo -c CONTAINER --since=15m
+      kubectl logs deployment/java-api-server -n demo --all-containers -f
+  - title: "Look inside"
+    text: "`exec` needs a shell in the image. Small, safe images have none; then `debug` adds a helper container next to the app."
+    cmd: |
+      kubectl exec -it POD -n demo -- sh
+      kubectl debug -it POD -n demo --image=busybox:1.37.0 --target=CONTAINER
+  - title: "Use of CPU and memory"
+    cmd: |
+      kubectl top pod -n demo
+      kubectl top pod POD -n demo --containers
+options:
+  - name: "`kubectl exec` into the app container"
+    pros: ["Fast", "You see exactly what the app sees"]
+    cons: ["Needs a shell in the image", "Tempting to fix things by hand that are gone at the next restart"]
+  - name: "`kubectl debug` with a helper container"
+    pros: ["Works with images that have no shell", "Brings its own tools"]
+    cons: ["A little more to type", "Needs permission for ephemeral containers"]
+  - name: "`kubectl logs` or a central log store"
+    pros: ["`kubectl logs` needs nothing installed", "A log store keeps logs after the pod is gone"]
+    cons: ["`kubectl logs` loses everything when the pod is deleted", "A log store must be run and paid for"]
+best:
+  - "Read the **events first**. They usually name the problem in one line."
+  - "For a crash, read `--previous`."
+  - "Do not repair inside a running container. Fix the image or the settings and roll out."
+  - "Do not print the environment of a pod into a ticket or chat (`env` shows passwords)."
+  - "Give containers memory limits and requests, so that one leak cannot take a node down."
+questions:
+  - id: pods-crashloop
+    problem: "A pod restarts again and again (CrashLoopBackOff)."
+    q: "A pod shows `CrashLoopBackOff` and 7 restarts. `kubectl logs POD` prints only two harmless start-up lines. Where is the reason for the crash?"
+    options:
+      - "In the log of the try before: `kubectl logs POD --previous`"
+      - "In the log of the node's kubelet, which only admins can read"
+      - "Nowhere: logs of crashed containers are always deleted"
+      - "In the Deployment's rollout history, under the last revision"
+    why: "After a crash Kubernetes starts a fresh container. `kubectl logs` shows that fresh one, which has not failed yet. `--previous` shows the container that died, with its last lines."
+    look:
+      - text: "See the last state and exit code."
+        cmd: "kubectl describe pod POD -n demo"
+      - text: "Read what the app printed before it stopped."
+        cmd: "kubectl logs POD -n demo --previous --tail=50"
+    fix:
+      - text: "Repair what the log names (a missing setting, a database that cannot be reached, a bug), then roll out. If the last release caused it, go back first."
+        cmd: "kubectl rollout undo deployment/java-api-server -n demo"
+
+  - id: pods-oomkilled
+    problem: "A container is stopped with OOMKilled (exit code 137)."
+    q: "`kubectl describe pod` shows `Last State: Terminated, Reason: OOMKilled, Exit Code: 137`. What happened?"
+    options:
+      - "The container used more memory than its limit, and the node stopped it"
+      - "The node ran out of disk space, and the kubelet removed the pod to free some"
+      - "The readiness probe failed 137 times in a row, and the pod was given up"
+      - "Another pod with a higher priority needed the place, and this one had to go"
+    why: "A memory **limit** is a hard wall. A container that goes over it is stopped at once. Either the limit is too small for honest work, or the app is leaking memory."
+    look:
+      - text: "Compare what the pod uses with what it may use."
+        cmd: |
+          kubectl top pod POD -n demo --containers
+          kubectl get pod POD -n demo -o jsonpath='{.spec.containers[*].resources}'
+    fix:
+      - text: "Raise the limit if the app really needs more. If the use only ever grows, it is a leak: fix the app."
+        cmd: |
+          kubectl set resources deployment/java-api-server -n demo --requests=memory=512Mi --limits=memory=768Mi
+          kubectl rollout status deployment/java-api-server -n demo
+
+  - id: pods-imagepull
+    problem: "A pod shows ImagePullBackOff."
+    q: "A pod is in `ImagePullBackOff`. One event says `manifest unknown`, another pod's event says `unauthorized: authentication required`. What is the difference?"
+    options:
+      - "`manifest unknown`: this name or tag does not exist. `unauthorized`: the node may not download it"
+      - "`manifest unknown`: the registry is offline. `unauthorized`: the image is too large for the node"
+      - "Both mean the same thing: the registry is busy. Only the registry software words it differently"
+      - "`manifest unknown`: the node's disk is full. `unauthorized`: the namespace has no quota left"
+    why: "The event text tells you which of the two usual causes you have: a wrong **name or tag**, or missing **credentials** for a private registry. They need different fixes."
+    look:
+      - text: "Read the exact message and the image name."
+        cmd: |
+          kubectl describe pod POD -n demo
+          kubectl get pod POD -n demo -o jsonpath='{.spec.containers[*].image}'
+      - text: "Does the tag exist? Try to pull it yourself."
+        cmd: "docker pull registry.example.com/shop/java-api-server:1.0.1"
+        podman: "podman pull registry.example.com/shop/java-api-server:1.0.1"
+    fix:
+      - text: "Wrong tag: set the right one."
+        cmd: "kubectl set image deployment/java-api-server java-api-server=registry.example.com/shop/java-api-server:1.0.1 -n demo"
+      - text: "No access: store the registry login as a pull secret and let the service account use it. The login file comes from `docker login` or `podman login`."
+        cmd: |
+          kubectl create secret generic regcred -n demo --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$HOME/.docker/config.json"
+          kubectl patch serviceaccount default -n demo -p '{"imagePullSecrets":[{"name":"regcred"}]}'
+        podman: |
+          kubectl create secret generic regcred -n demo --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="${XDG_RUNTIME_DIR}/containers/auth.json"
+          kubectl patch serviceaccount default -n demo -p '{"imagePullSecrets":[{"name":"regcred"}]}'
+
+  - id: pods-config-error
+    problem: "A pod shows CreateContainerConfigError."
+    q: "A new pod stays in `CreateContainerConfigError`. The image was downloaded without trouble. What is the usual cause?"
+    options:
+      - "The pod refers to a ConfigMap or Secret that does not exist in its namespace"
+      - "The pod uses a container image that was built for another type of CPU"
+      - "The pod asks for a port that is already taken by another pod on the node"
+      - "The pod has a name that the cluster's DNS service is not able to resolve"
+    why: "Before a container starts, Kubernetes collects its settings. If a ConfigMap or Secret named in the pod is missing, it cannot build the container's configuration and waits. The event names the missing object."
+    look:
+      - text: "The event says which object is missing."
+        cmd: |
+          kubectl describe pod POD -n demo
+          kubectl get configmap,secret -n demo
+    fix:
+      - text: "Create the missing object (here a ConfigMap). The pod starts by itself a moment later."
+        cmd: "kubectl create configmap app-config -n demo --from-literal=GREETING=hello"
+
+  - id: pods-no-shell
+    problem: "kubectl exec fails: executable file not found."
+    q: "`kubectl exec -it POD -- sh` answers `exec: \"sh\": executable file not found in $PATH`. How do you still look inside the pod?"
+    options:
+      - "Start a helper container next to it with `kubectl debug`"
+      - "Rebuild the image with the root user and try again"
+      - "Restart the pod again and again until a shell appears"
+      - "Open a shell on the node and search the disk for the pod"
+    why: "Small images often contain only the app - no shell, no tools. That is good for safety. `kubectl debug` adds a temporary container with tools that shares the pod's network and, with `--target`, sees the app's processes."
+    look:
+      - text: "Add a helper with a shell. It disappears with the pod."
+        cmd: "kubectl debug -it POD -n demo --image=busybox:1.37.0 --target=CONTAINER"
+    fix:
+      - text: "Inside the helper, test what you wanted to know - for example whether the app answers on its port."
+        cmd: |
+          wget -qO- http://localhost:8080/
+          nslookup java-api-server.demo.svc.cluster.local
+
+  - id: pods-liveness-slow-start
+    problem: "A slow-starting app is restarted before it is up: Liveness probe failed."
+    q: "A Java app needs 60 seconds to start. Its pod is restarted every 30 seconds, and the events say `Liveness probe failed`. What is the right fix?"
+    options:
+      - "Add a startup probe, so the liveness probe only begins after the app has started"
+      - "Remove every probe from the pod, so that nothing can restart it while it starts"
+      - "Give the Deployment more replicas, so that at least one of them survives the start"
+      - "Raise the memory limit step by step, until the app starts in less than 30 seconds"
+    why: "The **liveness probe** restarts a container that stopped answering. If it starts checking too early, it kills an app that is simply still starting - forever. A **startup probe** gives the app time; the other probes wait until it has passed once."
+    look:
+      - text: "Read the probe settings and the events."
+        cmd: |
+          kubectl describe pod POD -n demo
+          kubectl get deployment java-api-server -n demo -o jsonpath='{.spec.template.spec.containers[0].livenessProbe}'
+    fix:
+      - text: "Add a startup probe to the container in the Deployment file (here: up to 30 tries, 5 seconds apart = 150 seconds), then apply."
+        cmd: |
+          # in deployment.yaml, under the container:
+          #   startupProbe:
+          #     httpGet: {path: /actuator/health/liveness, port: 8081}
+          #     periodSeconds: 5
+          #     failureThreshold: 30
+          kubectl apply -f deployment.yaml

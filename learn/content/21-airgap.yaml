@@ -1,0 +1,175 @@
+id: airgap
+title: "Air-gapped clusters and cleaning up"
+short: "Air gap, cleanup"
+scripts: [45-cleanup, 47-airgap]
+picture: "An air-gapped cluster is a school on an island with no bridge. Nothing can be ordered by phone. Everything the school needs - every book (image), every lesson plan (chart), every tool - is packed into boxes on the mainland, **counted**, shipped, **counted again**, and put on the island's own shelf (the internal registry)."
+background:
+  - "**Air-gapped** means the cluster cannot reach the internet. A pod that asks for `docker.io/...` will wait forever. So every image and every chart is first downloaded on a connected computer, carried across (as files), and loaded into a registry **inside** the closed network. Then every reference is rewritten to point at that registry."
+  - "Because files travel, they are **checked**: a checksum (`sha256sum`) made before the trip must match after it. And a list of everything shipped - name, version, checksum - tells you later what is really running."
+  - "**Cleaning up** is the same care in the other direction: remove only what you own. Labels say what belongs together, and a dry run shows what a delete would hit before it happens. Storage claims hold data and get a second look."
+terms:
+  - ["internal registry", "an image registry inside the closed network"]
+  - ["checksum", "a short fingerprint of a file; if one bit changes, the fingerprint changes"]
+  - ["mirror", "to copy an image from a public registry into your own"]
+commands:
+  - title: "Which images does a chart need?"
+    cmd: |
+      helm template keda kedacore/keda --version 2.21.2 -n keda | grep -E '^\s*image:' | sort -u
+  - title: "On the connected computer: download and pack"
+    text: "KEDA needs three images; the command above lists them. With Podman, several images in one file need the flag `-m`. On macOS the checksum tool is `shasum -a 256`."
+    cmd: |
+      docker pull ghcr.io/kedacore/keda:2.21.2
+      docker pull ghcr.io/kedacore/keda-metrics-apiserver:2.21.2
+      docker pull ghcr.io/kedacore/keda-admission-webhooks:2.21.2
+      docker save -o keda-images.tar ghcr.io/kedacore/keda:2.21.2 ghcr.io/kedacore/keda-metrics-apiserver:2.21.2 ghcr.io/kedacore/keda-admission-webhooks:2.21.2
+      helm pull kedacore/keda --version 2.21.2
+      sha256sum keda-images.tar keda-2.21.2.tgz > SHA256SUMS
+    podman: |
+      podman pull ghcr.io/kedacore/keda:2.21.2
+      podman pull ghcr.io/kedacore/keda-metrics-apiserver:2.21.2
+      podman pull ghcr.io/kedacore/keda-admission-webhooks:2.21.2
+      podman save -m -o keda-images.tar ghcr.io/kedacore/keda:2.21.2 ghcr.io/kedacore/keda-metrics-apiserver:2.21.2 ghcr.io/kedacore/keda-admission-webhooks:2.21.2
+      helm pull kedacore/keda --version 2.21.2
+      sha256sum keda-images.tar keda-2.21.2.tgz > SHA256SUMS
+  - title: "Inside the closed network: check, load, rename, push"
+    text: "The `tag` and `push` lines are shown for one image. Repeat them for the other two."
+    cmd: |
+      sha256sum -c SHA256SUMS
+      docker load -i keda-images.tar
+      docker tag ghcr.io/kedacore/keda:2.21.2 registry.internal/mirror/kedacore/keda:2.21.2
+      docker push registry.internal/mirror/kedacore/keda:2.21.2
+      helm push keda-2.21.2.tgz oci://registry.internal/charts
+    podman: |
+      sha256sum -c SHA256SUMS
+      podman load -i keda-images.tar
+      podman tag ghcr.io/kedacore/keda:2.21.2 registry.internal/mirror/kedacore/keda:2.21.2
+      podman push registry.internal/mirror/kedacore/keda:2.21.2
+      helm push keda-2.21.2.tgz oci://registry.internal/charts
+  - title: "Install from inside, and prove that nothing points outside"
+    text: "Which value sets the registry differs from chart to chart: read `helm show values`."
+    cmd: |
+      helm upgrade --install keda oci://registry.internal/charts/keda --version 2.21.2 -n keda --create-namespace -f keda-values.yaml --wait
+      kubectl get pods -A -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u | grep -v '^registry.internal/'
+  - title: "Clean up: look, rehearse, then delete"
+    cmd: |
+      kubectl get all,configmap,secret,pvc -n demo -l app.kubernetes.io/instance=java-api-server
+      kubectl delete deployment,service -n demo -l app.kubernetes.io/instance=java-api-server --dry-run=server
+      helm uninstall java-api-server -n demo
+      kubectl get pvc -n demo
+options:
+  - name: "An internal registry that mirrors what you need"
+    pros: ["Every node pulls as usual", "One place to scan and to control"]
+    cons: ["A registry to run and to back up"]
+  - name: "Loading image files onto every node by hand"
+    pros: ["No registry needed"]
+    cons: ["A new node has nothing; a restarted pod may not find its image", "Does not scale past a few nodes"]
+  - name: "`save` and `load` files, or a direct copy with `skopeo copy`"
+    pros: ["Files: work across a true air gap, on a USB disk", "`skopeo copy`: one step, keeps all CPU types, no local storage"]
+    cons: ["Files: big, and multi-arch images need care", "`skopeo copy`: needs a machine that reaches both registries"]
+best:
+  - "Refer to mirrored images by **digest**, and keep a list of every image and chart with its version and checksum."
+  - "Check checksums after every transfer. A file that does not match is not loaded."
+  - "Search the running cluster for images that do **not** come from the internal registry."
+  - "Delete by label and with `--dry-run=server` first. Never clean up `kube-system` or other system namespaces."
+  - "Before deleting storage claims: is there a backup, and has it been restored once?"
+questions:
+  - id: airgap-public-reference
+    problem: "In an air-gapped cluster a pod waits in ImagePullBackOff."
+    q: "In an air-gapped cluster a new pod shows `ImagePullBackOff`. The event says `dial tcp: lookup registry-1.docker.io: no such host`. What does that tell you?"
+    options:
+      - "The pod still asks a public registry for its image; the name was not rewritten to the internal one"
+      - "The internal registry has run out of disk space; it sends the nodes on to a public one instead"
+      - "The image was built for the wrong CPU type; the node is looking for a better one on the internet"
+      - "The cluster's DNS service has crashed; no name can be resolved, not even the internal registry"
+    why: "`registry-1.docker.io` is Docker Hub. An image name without a registry (or with `docker.io`) leads there, and from a closed network that name cannot even be looked up. The image must be mirrored and the reference changed."
+    look:
+      - text: "Find every image that does not come from the internal registry."
+        cmd: |
+          kubectl get pods -A -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u | grep -v '^registry.internal/'
+    fix:
+      - text: "Mirror the image, then point the workload at the mirror."
+        cmd: |
+          docker tag docker.io/library/busybox:1.37.0 registry.internal/mirror/library/busybox:1.37.0
+          docker push registry.internal/mirror/library/busybox:1.37.0
+          kubectl set image deployment/NAME CONTAINER=registry.internal/mirror/library/busybox:1.37.0 -n demo
+        podman: |
+          podman tag docker.io/library/busybox:1.37.0 registry.internal/mirror/library/busybox:1.37.0
+          podman push registry.internal/mirror/library/busybox:1.37.0
+          kubectl set image deployment/NAME CONTAINER=registry.internal/mirror/library/busybox:1.37.0 -n demo
+
+  - id: airgap-checksum
+    problem: "After the transfer, sha256sum -c reports FAILED."
+    q: "After carrying the image archive into the closed network, `sha256sum -c SHA256SUMS` prints `keda-images.tar: FAILED`. What do you do?"
+    options:
+      - "Do not load it; the file changed on the way - copy it again and check again"
+      - "Load it anyway; a few wrong bytes in a large image file do not matter"
+      - "Make a new checksum file inside the network, so that the check passes"
+      - "Rename the file to its old name and run the check a second time"
+    why: "The checksum is the only proof that the file inside is the file you packed outside. A mismatch means damage - or tampering. Writing a new checksum over it would throw that proof away."
+    look:
+      - text: "Compare the fingerprint with the one made before the trip."
+        cmd: |
+          sha256sum keda-images.tar
+          grep keda-images.tar SHA256SUMS
+    fix:
+      - text: "Transfer the file again, then verify before loading."
+        cmd: |
+          sha256sum -c SHA256SUMS
+          docker load -i keda-images.tar
+        podman: |
+          sha256sum -c SHA256SUMS
+          podman load -i keda-images.tar
+
+  - id: airgap-chart-repo
+    problem: "helm cannot reach the chart repository from inside."
+    q: "Inside the closed network, `helm upgrade --install keda kedacore/keda` fails with `looks like \"https://kedacore.github.io/charts\" is not a valid chart repository or cannot be reached`. How do you install the chart?"
+    options:
+      - "From the chart file you carried in, or from the internal registry where you pushed it"
+      - "By adding the repository once more with `helm repo add`, and then updating it"
+      - "By waiting and trying again every hour, until the repository can be reached"
+      - "By installing an older Helm version, which needs no repository to find a chart"
+    why: "A chart repository is a web address - unreachable from here. But a chart is just a `.tgz` file. Helm installs from a file path, or from an OCI registry inside the network."
+    look:
+      - text: "See which repositories Helm knows; all of them point outside."
+        cmd: "helm repo list"
+    fix:
+      - text: "Install from the file, or from the internal registry."
+        cmd: |
+          helm upgrade --install keda ./keda-2.21.2.tgz -n keda --create-namespace -f keda-values.yaml --wait
+          helm upgrade --install keda oci://registry.internal/charts/keda --version 2.21.2 -n keda --create-namespace -f keda-values.yaml --wait
+
+  - id: cleanup-dry-run
+    problem: "You are about to delete by label and want to be sure what it hits."
+    q: "Before `kubectl delete deployment,service -n demo -l team=shop`, how do you see exactly which objects would be removed - without removing any?"
+    options:
+      - "Add `--dry-run=server`: the cluster answers with the list and deletes nothing"
+      - "Add `--force`: the cluster prints a warning before each delete and waits"
+      - "Add `--wait=false`: the delete is only planned and shown, never carried out"
+      - "Add `--grace-period=0`: nothing is deleted before you have seen the list"
+    why: "`--dry-run=server` sends the request to the API server, which checks it and reports what would happen, but stores nothing. `--force` and `--grace-period=0` make deletes **harsher**, not safer."
+    look:
+      - text: "List what carries the label, then rehearse the delete."
+        cmd: |
+          kubectl get deployment,service -n demo -l team=shop
+          kubectl delete deployment,service -n demo -l team=shop --dry-run=server
+    fix:
+      - text: "If the list is what you expect, run it for real."
+        cmd: "kubectl delete deployment,service -n demo -l team=shop"
+
+  - id: cleanup-namespace-data
+    problem: "A namespace is about to be deleted to tidy up."
+    q: "To tidy up after a demo, someone wants to run `kubectl delete namespace demo`. What should be checked first?"
+    options:
+      - "Whether storage claims or secrets in it are still needed - they are deleted with the namespace"
+      - "Whether the namespace has more than ten pods - large namespaces can only be deleted by an admin"
+      - "Whether the namespace was created today - a namespace cannot be deleted on its first day"
+      - "Whether another cluster has a namespace of the same name - both would be deleted together"
+    why: "Deleting a namespace deletes **everything** in it: workloads, settings, secrets and storage claims. With the usual reclaim policy the disks behind the claims are destroyed too. There is no undo."
+    look:
+      - text: "Look inside before you delete."
+        cmd: |
+          kubectl get all,configmap,secret,pvc -n demo
+          kubectl get pv -o custom-columns=PV:.metadata.name,CLAIM:.spec.claimRef.name,NAMESPACE:.spec.claimRef.namespace,POLICY:.spec.persistentVolumeReclaimPolicy
+    fix:
+      - text: "Back up what matters (see the chapter on backup). Then delete."
+        cmd: "kubectl delete namespace demo"

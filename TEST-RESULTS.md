@@ -12,6 +12,7 @@ It says what was tested before delivery, how, and with which result - and, just 
 - The seven **Java applications were not compiled** and their tests were not run: the test environment has no JDK 25 and cannot reach Maven Central.
 - Charts of other projects (Istio, KEDA, cert-manager, Prometheus and so on) were **never downloaded**, so installing them is untested.
 - The **image upgrade** (`upgrade-image`, `rollback-image-upgrade`) ran from end to end on the simulated cluster in both shells: second lane, tests, route changes, promotion, rollback, and going back by itself when a test fails or the new pods turn unhealthy. The VirtualServices really changed and the API server checked them against the resource definitions of Istio. **No Istio proxy ran, so no request was ever moved**: whether users see no failed request during an upgrade is NOT TESTED (section 7).
+- The **tutorial and the quiz** (`learn/`) were tested as files in a headless Chromium: 29 checks, 29 passed, 0 failed, 0 not run. Every `kubectl`, `helm` and `docker` line of the tutorial was compared with the built-in help of the installed tools. Its `podman`, `kind`, `az` and `istioctl` commands were **not run**, no Docker engine was available, and no other browser was tried (section 5.5).
 
 Please read section 7 before you rely on a part of the toolkit, and run the suites in section 9 on your own system.
 
@@ -48,10 +49,12 @@ Please read section 7 before you rely on a part of the toolkit, and run the suit
 | OpenSSL / keytool | 3.0.13 / from Java 21 |
 | Java | 21.0.13 (the applications need 25: not compiled) |
 | Maven | 3.9.11 (Maven Central not reachable) |
-| Docker | client 29.10.2 without a running engine |
-| kind, istioctl, Azure CLI, kubelogin | not installed |
+| Docker | client 29.10.2 with buildx 0.39.1, without a running engine (used to check the spelling of the tutorial's docker commands) |
+| kind, istioctl, Azure CLI, kubelogin, Podman | not installed |
 | Python / Node.js | 3.13.18 / 22.24.0 (generator and document tools) |
 | actionlint | 1.7.12 |
+| Chromium / Playwright | 159.0.8154.112 (headless) / 1.63.0 (browser tests of the quiz and the tutorial; no other browser) |
+| Tailwind CSS | 4.3.5, compiled into the two pages of learn/ |
 | LibreOffice / pandoc | 24.2.7 / 3.1.3 (Word, PDF and HTML documents) |
 | Network | Only package registries reachable. Chart repositories, container registries and Maven Central are not. |
 
@@ -102,6 +105,7 @@ So a green result here means: the script builds valid requests, handles answers 
 | Optional components (48) | STATICALLY VALIDATED | Previews and "not installed" reports only. NOT TESTED with the real charts. |
 | Image list (49: `list-images`, `get-running-images`, `compare-images`, `set-image-version`) | UNIT TESTED | Both shells give the same rows from the same list; reading the pods and deployments ran against the simulated cluster; writing the list was compared byte for byte between the shells, also for files with Windows line endings (sections 5.2 and 5.3). |
 | Image upgrade with two lanes (49: `upgrade-image`, `rollback-image-upgrade` and the single steps) | UNIT TESTED on the simulated cluster; NOT TESTED with a real mesh | Section 5.3. What is shown: the second lane is installed correctly, its pods are never behind the main Service, the VirtualServices get the right weights and are put back, a failing test or unhealthy pods send everything back, requests are not sent back to a main lane without a Ready pod, the image list is updated. What is NOT shown: that Istio proxies follow the weights without a failed request, and the behaviour under load. Run `run-image-upgrade-tests` on a test cluster with Istio. |
+| Tutorial and quiz (`learn/TUTORIAL.md`, `learn/tutorial.html`, `learn/quiz.html`) | The pages: UNIT TESTED in a headless Chromium. The commands: STATICALLY VALIDATED in part, NOT TESTED on real tools | Section 5.5. The quiz logic (score in local storage, the 75% line, certificate, print, download, hints, switch, keyboard) was exercised in a browser. `kubectl`, `helm` and `docker` lines were compared with the help of the installed tools; `podman`, `kind`, `az` and `istioctl` lines were only read. Nothing of the tutorial ran on a real cluster. |
 | Examples (23 folders) | UNIT TESTED in part | Both example runners agree on help, listing and error cases. Two examples ran on the simulated cluster; all 115 step files list valid steps (the builder refuses an unknown script or option). Example 23 (image upgrade) also ran there, in Bash only, all five steps with a copy of the image list: upgrade and hold, verify, go back, upgrade completely, and return to the first version in the cleanup step (which refuses to start without `--yes`). With the PowerShell runner only step 1 was run (same output as in Bash). The `.bat` files were not run. |
 | Documentation (46 guides, Prometheus guide) | STATICALLY VALIDATED | Built from the registry, so every command, option and configuration key named in a guide exists. Relative links are checked by `tools/check-links.py`. All Mermaid diagrams parse and render. |
 | Word and PDF guides | STATICALLY VALIDATED | The `.docx` files pass an Office schema check and were rendered to PDF; the page numbers in the table of contents were compared with the real pages. |
@@ -458,7 +462,7 @@ These ran for real against the API server, with real Helm - not as dry runs. Rem
 | Options written after a script path in READMEs, chart notes, alert rules, CI files and examples | Checked by `tools/check-references.py`; every option exists. |
 | Relative links in Markdown files (`tools/check-links.py`) | No broken link. |
 | Mermaid diagrams (`docs/diagrams/*.mmd`) | All parse with the Mermaid parser and render to images. |
-| Facts about Istio that the upgrade relies on | Looked up in the Istio documentation while the scripts were written: weights between two destinations move a share of the requests; a route bound to a gateway does not apply to sidecars unless `mesh` is listed; the protocol of a port comes from its name or `appProtocol`. The behaviour itself was not observed (no mesh). |
+| Facts about Istio that the upgrade relies on | Looked up in the Istio documentation while the scripts were written: weights between two destinations move a share of the requests; a route bound to a gateway does not apply to sidecars unless `mesh` is listed; the protocol of a port is taken from its name or `appProtocol`, and Istio tries to detect it from the traffic when neither says it. The behaviour itself was not observed (no mesh). |
 | The page `IMAGES.md` (`tools/build-images-doc.py --check`) | Matches the image list; the rows come from `list-images` itself. |
 | PromQL in the Prometheus guide | All queries parse (syntax only - they were not run against a real Prometheus). |
 | Application sources shared between the seven projects (`tools/sync-applications.py --check`) | In sync. |
@@ -466,6 +470,53 @@ These ran for real against the API server, with real Helm - not as dry runs. Rem
 | Secrets in the project (suite check "no private keys") | No private key and no real credential is part of the delivery. |
 | Image tags (suite check "no latest tags") | No chart or manifest uses the tag `latest`. |
 | GitHub Actions workflow (`actionlint`) | No finding. |
+
+### 5.5 The tutorial and the quiz
+
+`learn/quiz.html` and `learn/tutorial.html` were opened as files in a headless Chromium by `tests/learn/browser-test.js`. No web server and no cluster is involved. To reach a wanted score the test clicks the option it knows to be right or wrong. It does **not** judge whether the answers of the quiz are correct: the 115 questions and their explanations were written and reviewed by hand, by one author.
+
+Result: **PASS** - 29 checks, 29 passed, 0 failed, 0 not run.
+
+| Check | Result | Detail |
+|---|---|---|
+| The three files match their source (tools/build-learn.py --check) | PASS | 22 chapters, 115 questions, 13 steps in the worked example; average sentence 9.6 words, 4% long words; right answer clearly the longest in 0 of 115 questions. |
+| Every kubectl, helm and docker line exists in the installed tools: sub-commands and flags (--verify-tools) | PASS | 629 command lines of kubectl, helm, docker match the help of the installed tools (sub-commands and flags); kubectl v1.38.0, Helm v4.3.3+conda-forge+g0f39e9e, Docker version 29.10.2 (client only, no engine) |
+| Every question has a hint and a fix with commands typed by hand, never a toolkit script | PASS | 115 questions in 22 areas, 265 command blocks |
+| Image commands come in a Docker and a Podman version | PASS | 18 steps of the questions |
+| Quiz: loads without a network request and without a script error | PASS | Chromium 159.0.8154.112, 218 KB in one file |
+| Quiz: the start page lists every area and an empty report card | PASS | 22 areas, pass mark 75% |
+| Quiz: the hint shows the commands to look with, and on a second request the steps that fix it | PASS | 1 command block(s) to look, 1 to fix; first: kubectl get pods -A |
+| Quiz: an unfinished round and its answers survive a reload (local storage) | PASS | continued at question 2 of 44 |
+| Quiz: one right answer below 75% gives no certificate | PASS | 32 of 44 = 72% |
+| Quiz: the result lists the wrong answers with the right answer, the reason and the fix | PASS | 12 wrong answers, each with look and fix |
+| Quiz: exactly 75% gives the certificate | PASS | 33 of 44 = 75% |
+| Certificate: shows the name, the score and the date; no name, no print | PASS | name, 33 of 44, date, number |
+| Certificate: Print opens the print dialog, and the print is one landscape page | PASS | 1 page, 792 x 612 points |
+| Certificate: Download saves a PNG picture with the name in the file name | PASS | Kubernetes-by-hand-certificate-Dana-Example.png, 2200 x 1556 pixels; also shown on the page for saving by hand |
+| Quiz: score, report card and certificate survive a reload | PASS | best exam 33 of 44, 2 rounds |
+| Quiz: the full exam asks every question once, and the options are shuffled | PASS | 115 questions; the right answer is listed first in 26 |
+| Quiz: H opens the hint (twice: the fix as well), A to D answer | PASS | hint and answer by keyboard |
+| Quiz: a link from the tutorial sets up practice for one area | PASS | quiz.html#practice=images |
+| Quiz: practice does not count for the certificate, even with every answer right | PASS | 6 of 6 right, no certificate |
+| Quiz: the Docker/Podman switch changes the commands and is remembered | PASS | podman images |
+| Quiz: "Wipe my score" asks first and then removes everything from the browser | PASS | key k8s-toolkit-quiz-v1 removed |
+| Quiz: works when the browser refuses local storage, and says that the score is not kept | PASS | a round of 5 questions finished in memory |
+| Quiz: fits a phone screen 360 pixels wide (start page, question, result, certificate) | PASS | no sideways scrolling |
+| Tutorial: loads without a network request and without a script error | PASS | 574 KB in one file |
+| Tutorial: has a chapter for every area and a card for every question of the quiz | PASS | 22 chapters, 115 cards, 13 steps in the worked example |
+| Tutorial: every link inside the page, to the quiz and to the script folders leads somewhere | PASS | 53 inside the page, 25 to the quiz, 47 to files of the toolkit |
+| Tutorial: the Docker/Podman switch shows one version of each image command | PASS | 42 command blocks have both versions |
+| Tutorial: Copy puts the command on the clipboard | PASS | clipboard holds the 6 lines of the block |
+| Tutorial: fits a phone screen 360 pixels wide | PASS | no sideways scrolling; long commands scroll inside their block |
+
+Also done, by hand:
+
+- Pictures of every view were looked at: start page, a question with its hint, an answered question, both results, the certificate on screen, as a printed page and as the downloaded picture, and the pages in a window 360 pixels wide. Three layout defects were found this way (section 6).
+- The 17 `kubectl` lines of the worked example (Part 1, steps 7 and 9 to 13) were run against the simulated cluster: exit code 0 each time. That cluster marks every pod as running, so the step "break it on purpose" did not break anything there; the outputs the tutorial describes are those of a kind cluster and were not recorded from a run.
+- The `podman`, `kind`, `az`, `istioctl`, `cmctl`, `kubelogin`, `openssl`, `curl` and `jq` lines were read one by one. Four mistakes in the content were found this way (section 6).
+- Facts that are easy to get wrong were looked up in the official documentation while the content was written, among them: the flags `--cpu` and `--memory` of `kubectl autoscale` (kubectl 1.34 and newer), `az acr login` with Podman and with `--expose-token`, what `az aks check-acr` does, the Istio add-on commands of AKS, the KEDA annotations that pause a ScaledObject, building for two CPU types with Podman, and loading images into kind with Podman.
+
+What these checks do not show: that a command does on a real cluster what the tutorial says; anything about `podman`, `kind`, `az` and `istioctl` beyond careful reading; the pages in Firefox, Safari or on a real phone; a certificate on paper.
 
 ## 6. Defects found by these tests and fixed
 
@@ -502,6 +553,10 @@ Found while the image list and the image upgrade were built (all fixed before de
 | `tests/parity/compare.sh` reported the time stamp that Helm prints as a difference between the shells. | Reading a difference of one line. | The time stamp is left out of the comparison, as in the regression pass. |
 | Going back could send every request to a main lane without pods. An autoscaler shrinks the main lane while the new lane takes the requests - with KEDA and a minimum of 0, down to nothing - and the toolkit's own KEDA chart scales the very service that the image list upgrades with two lanes. | Review of what can go wrong, then a test that provokes it (the main lane scaled to zero during a held upgrade). | The scripts count the Ready pods of the main lane before requests go back to it and refuse (exit code 15, nothing changed) when there is none while the new lane still answers; `--force` goes on. `check-image-upgrade-prerequisites` warns about an autoscaler and names `pause-scaled-object`. Tested in both shells and in the unit tests. |
 | The help of nine new scripts said under "What it runs" only that library functions are used. | Reading the help of the new scripts next to older ones. | The help now lists the kubectl and helm commands of every step. |
+| In 101 of the 115 quiz questions the right answer was the longest option, so the quiz could be passed by picking the longest text. | A measurement added to the build of the quiz. | The options of 109 questions were rewritten to the same length and shape. The build now reports in how many questions the right answer is clearly the longest (now 0). |
+| The tutorial's own "safe" way to create a Secret wrote the password on a command line (`printf` into a file), which puts it into the shell history; one quiz question showed a sample password on a command line. | Reading the commands again against the toolkit's rule "never place passwords on a command line". | The password is now typed at a hidden prompt (`stty -echo`, `read`) and written to a file that only the user can read; the sample passwords are gone. |
+| The air-gap chapter saved an image it had never pulled and left out one of KEDA's three images. The route example for callers inside the mesh listed `mesh` but not the Service name they call, so the route would not have applied to them. One question said that Istio treats a port without a protocol in its name as plain TCP; in fact Istio first tries to detect the protocol and falls back to TCP only when that fails. | Reading every command of the tutorial line by line, and comparing doubtful answers with the documentation of the product. | All three images are pulled and saved. The route names both hosts, and the quiz question explains both conditions. The question about port names was rewritten after the Istio documentation. |
+| On the tutorial page the commands in the dark blocks could not be read (pale text on a pale strip). On a phone the Copy button covered the end of a command, and the date, the stamp and the number of the certificate overlapped. | Looking at pictures of the pages; the browser test only checks behaviour. | The rule for words of code in running text no longer reaches into command blocks; the button stands beside the command; the certificate stacks its last row on a narrow screen. |
 | The help of 49 older scripts ended the line "Possible downtime" with two periods. | Reading the help of a new script that showed the same mistake. | The generator removes the extra period. Only help text changed; the help of all 49 was compared again in both shells. |
 | The help of eight older scripts that have no dry run named `--dry-run` under "Expected output" (`exec-pod`, `test-helm-release`, `restore-keycloak`, `restore-keycloak-database`, `get-kiali-login-token` and the three load generators). | Checking a sentence of the troubleshooting guide against the scripts. | The help now says "This script has no dry run". Only help text changed; the help of the eight was compared again in both shells. |
 
@@ -526,6 +581,9 @@ Found while the image list and the image upgrade were built (all fixed before de
 | Schema check of rendered charts with kubeconform | Not installed | Install kubeconform and run `run-helm-tests` |
 | The CI pipelines on GitHub Actions, Azure DevOps and Jenkins | No CI system | Start with the stages "static checks" and "unit tests" |
 | Browser tests (`tests/e2e`, Playwright) | Need a running single sign-on setup | Run them after `run-sso-demo` |
+| The commands of the tutorial and of the quiz hints on real tools: every `podman`, `kind`, `az` and `istioctl` line; the `docker` lines beyond the spelling of their sub-commands and flags | Podman, kind, the Azure CLI and istioctl are not installed; the Docker client has no engine | Work through Part 1 of `learn/TUTORIAL.md` once with Docker and once with Podman; try the chapter commands on a test cluster |
+| The quiz and the tutorial in Firefox, Safari and on a real phone; printing the certificate on paper | Only a headless Chromium was available | Open `learn/quiz.html`, finish a round, print and download the certificate |
+| Whether each of the 115 answers of the quiz is right, by a second reviewer | Written and reviewed by one author | Read `learn/content` and correct what is wrong; `python3 tools/build-learn.py` rebuilds the pages |
 
 ## 8. Tested versions
 
@@ -538,6 +596,10 @@ The versions that the toolkit **installs** are pinned in `config/versions.yaml` 
 ./scripts/42-testing/run-unit-tests.sh
 ./scripts/42-testing/run-helm-tests.sh
 ./scripts/42-testing/run-cross-platform-tests.sh
+
+# The tutorial and the quiz. Needs python3 with PyYAML; the browser part needs Node.js with Playwright and its Chromium:
+python3 tools/build-learn.py --check --verify-tools
+node tests/learn/browser-test.js
 
 # Needs a JDK 25 and internet access (or your Maven mirror):
 ./scripts/42-testing/run-java-tests.sh

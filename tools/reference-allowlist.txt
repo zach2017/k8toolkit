@@ -85,7 +85,13 @@ deny-admin-writes
 deny-all
 deny-by-default
 wait-for-dependency
+# names of example objects in the tutorial (learn/)
+allow-monitoring
+allow-web-client
+allow-web-to-api
 # other tools and products
+build-learn
+get-revisions
 azure-cli
 azure-keyvault-secrets-provider
 azure-servicebus

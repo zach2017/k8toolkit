@@ -1,0 +1,169 @@
+id: access
+title: "Tools, kubeconfig and contexts"
+short: "Cluster access"
+scripts: [00-prerequisites, 01-configuration, 02-cluster, 03-contexts]
+picture: "A kubeconfig file is a key ring. Each **context** is one key with a tag on it: which door it opens (the cluster), who you are there (the user) and which room you walk into first (the namespace). Most accidents happen because somebody used the wrong key without looking at the tag."
+background:
+  - "`kubectl` never talks to pods directly. It sends every request to the **API server** of a cluster. Where that server is, and how you prove who you are, is written in a **kubeconfig** file (by default `~/.kube/config`)."
+  - "A kubeconfig can hold many clusters and users. A **context** joins one cluster, one user and one default namespace under a name. Exactly one context is the *current* one, and every command goes there unless you say `--context`."
+  - "Two different answers mean two different problems. **Unauthorized (401)** means the cluster does not accept who you are - your login ran out or is wrong. **Forbidden (403)** means the cluster knows you, but you are not allowed to do this (see the chapter on permissions)."
+terms:
+  - ["API server", "the front desk of a cluster; every command goes through it"]
+  - ["kubeconfig", "the file with clusters, users and contexts"]
+  - ["context", "one cluster + one user + one default namespace, under a name"]
+commands:
+  - title: "Which tools do I have?"
+    cmd: |
+      kubectl version
+      helm version
+      kind version
+      az version
+      docker version
+    podman: |
+      kubectl version
+      helm version
+      kind version
+      az version
+      podman version
+  - title: "Where am I?"
+    text: "Run these before every change. They change nothing."
+    cmd: |
+      kubectl config get-contexts
+      kubectl config current-context
+      kubectl cluster-info
+      kubectl get nodes -o wide
+      kubectl auth whoami
+  - title: "Switch cluster or default namespace"
+    cmd: |
+      kubectl config use-context kind-tutorial
+      kubectl config set-context --current --namespace=demo
+      # one command against another cluster, without switching:
+      kubectl --context aks-shop get pods -n demo
+  - title: "Is the API server healthy, and what may I do?"
+    cmd: |
+      kubectl get --raw='/readyz?verbose'
+      kubectl auth can-i create deployments -n demo
+      kubectl auth can-i --list -n demo
+  - title: "Use another kubeconfig file"
+    cmd: |
+      kubectl --kubeconfig ./aks-shop.yaml get nodes
+      export KUBECONFIG=./aks-shop.yaml
+options:
+  - name: "One kubeconfig with many contexts"
+    pros: ["Everything in one place", "Switching is one short command"]
+    cons: ["Easy to be in the wrong cluster without noticing", "One leaked file opens every cluster"]
+  - name: "One kubeconfig file per cluster (`KUBECONFIG` or `--kubeconfig`)"
+    pros: ["A terminal can only reach the cluster you chose for it", "Easy to hand out or delete access to one cluster"]
+    cons: ["You must remember to set the variable in every new terminal"]
+best:
+  - "Look at the current context **before every change**, and write `--context` and `-n` in runbooks so that a copied command cannot hit the wrong place."
+  - "Keep `kubectl` within one minor version of the cluster (cluster 1.36: kubectl 1.35, 1.36 or 1.37)."
+  - "Give each context a default namespace instead of working in `default`."
+  - "Treat a kubeconfig like a password. Do not mail it, and do not commit it."
+questions:
+  - id: access-wrong-context
+    problem: "kubectl shows pods you have never seen."
+    q: "You run `kubectl get pods -n demo` and see pods you do not know. Nothing looks broken. What is the most likely cause?"
+    options:
+      - "The current context points to another cluster"
+      - "The pods were renamed by the scheduler overnight"
+      - "The namespace `demo` was merged with another one"
+      - "kubectl shows cached results from yesterday"
+    why: "kubectl always uses the current context. If somebody (or a tool like `az aks get-credentials`) switched it, the same command now asks a different cluster. kubectl has no cache of pod lists, and pods are never renamed."
+    look:
+      - text: "List all contexts. The star marks the current one."
+        cmd: "kubectl config get-contexts"
+      - text: "Ask the cluster who it is."
+        cmd: |
+          kubectl config current-context
+          kubectl cluster-info
+    fix:
+      - text: "Switch to the context you meant, and set its default namespace."
+        cmd: |
+          kubectl config use-context kind-tutorial
+          kubectl config set-context --current --namespace=demo
+
+  - id: access-localhost-8080
+    problem: "kubectl says: The connection to the server localhost:8080 was refused."
+    q: "A new terminal answers every kubectl command with `The connection to the server localhost:8080 was refused`. What does that tell you?"
+    options:
+      - "kubectl found no kubeconfig or no current context, and fell back to its default address"
+      - "The cluster moved its API server to port 8080, and kubectl is waiting for it to restart"
+      - "A firewall on your computer blocks port 8080, so kubectl cannot leave your machine at all"
+      - "Your user has no permission to list pods, and the cluster hides its address from you"
+    why: "`localhost:8080` is only the built-in fallback when kubectl has nothing configured. No real cluster is being asked. A permission problem would give `Forbidden`, not a refused connection."
+    look:
+      - text: "See whether a kubeconfig is found and whether a context is current."
+        cmd: |
+          echo "$KUBECONFIG"
+          kubectl config view --minify
+          kubectl config get-contexts
+    fix:
+      - text: "Point kubectl at the right file, or fetch the kubeconfig again."
+        cmd: |
+          export KUBECONFIG="$HOME/.kube/config"
+          # kind:
+          kind export kubeconfig --name tutorial
+          # AKS:
+          az aks get-credentials --resource-group RG --name CLUSTER
+
+  - id: access-x509
+    problem: "kubectl says: x509: certificate signed by unknown authority."
+    q: "You deleted a kind cluster and created it again with the same name. Now kubectl says `x509: certificate signed by unknown authority`. Why?"
+    options:
+      - "The kubeconfig still holds the certificate authority of the old cluster"
+      - "The new cluster has not finished starting its DNS service, so names fail"
+      - "kubectl is two minor versions older than the cluster and refuses its certificate"
+      - "The container engine blocked the API server's port after the cluster was recreated"
+    why: "Every new cluster creates its own certificate authority. An old kubeconfig entry trusts the old one, so the new server looks like a stranger. Fetch the kubeconfig again. Do **not** switch certificate checks off."
+    look:
+      - text: "Look at which server and which context are used."
+        cmd: |
+          kubectl config view --minify
+          kubectl cluster-info
+    fix:
+      - text: "Replace the old entry with fresh credentials."
+        cmd: |
+          kind export kubeconfig --name tutorial
+          # AKS:
+          az aks get-credentials --resource-group RG --name CLUSTER --overwrite-existing
+
+  - id: access-unauthorized
+    problem: "kubectl says: error: You must be logged in to the server (Unauthorized)."
+    q: "Yesterday everything worked. Today each kubectl command against AKS answers `You must be logged in to the server (Unauthorized)`. What is the right first step?"
+    options:
+      - "Sign in again: the login token has run out"
+      - "Ask an admin for a new Role and RoleBinding"
+      - "Delete the namespace and create it again"
+      - "Restart the nodes of the cluster"
+    why: "`Unauthorized` (401) is about **who you are**. Tokens from Microsoft Entra ID are short-lived. A Role would help against `Forbidden` (403), which is about **what you may do**."
+    look:
+      - text: "Check whether Azure still knows you, and which identity kubectl sends."
+        cmd: |
+          az account show --query user.name -o tsv
+          kubectl auth whoami
+    fix:
+      - text: "Sign in again and refresh the kubeconfig."
+        cmd: |
+          az login
+          az aks get-credentials --resource-group RG --name CLUSTER --overwrite-existing
+          kubelogin convert-kubeconfig -l azurecli
+          kubectl get nodes
+
+  - id: access-wrong-namespace
+    problem: "kubectl says: No resources found in default namespace."
+    q: "`kubectl get pods` prints `No resources found in default namespace`, but the shop is online. What should you check?"
+    options:
+      - "Which namespace the pods are in: the command only looked in `default`"
+      - "Whether the scheduler has been switched off, so that no pod can be listed"
+      - "Whether the pods use the newest image tag, because old ones are hidden"
+      - "Whether the API server ran out of memory and lost its list of pods"
+    why: "Without `-n`, kubectl looks in the default namespace of the current context. The pods are fine - they live in another namespace."
+    look:
+      - text: "Look in all namespaces."
+        cmd: "kubectl get pods -A"
+    fix:
+      - text: "Name the namespace, or make it the default of your context."
+        cmd: |
+          kubectl get pods -n demo
+          kubectl config set-context --current --namespace=demo

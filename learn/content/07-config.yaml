@@ -1,0 +1,152 @@
+id: config
+title: "ConfigMaps and Secrets"
+short: "Config, secrets"
+scripts: [13-configmaps, 14-secrets]
+picture: "An image is a lunch that is the same for everyone. **ConfigMaps** are the notes taped to the box (*no nuts*, *table 4*) - anyone may read them. **Secrets** are the notes in a sealed envelope. But the envelope is only paper: whoever is allowed to pick it up can open it."
+background:
+  - "Settings that differ between test and production do not belong inside an image. A **ConfigMap** holds ordinary settings. A **Secret** holds sensitive ones: passwords, keys, tokens. Both reach the app as **environment variables** or as **files**."
+  - "A Secret looks scrambled because it is stored in **base64**. That is an *encoding*, like writing a word backwards - not encryption. Anyone who may read the Secret can turn it back in one second. What protects a Secret is who is allowed to read it (permissions), encryption on the cluster's disk, or keeping the real value in an outside vault such as Azure Key Vault."
+  - "Environment variables are read **once**, when the container starts. Change a ConfigMap, and running pods keep the old values until they are restarted. Files from a mounted ConfigMap are refreshed after a minute or so - unless they were mounted with `subPath`, which never refreshes."
+terms:
+  - ["ConfigMap", "settings that are not secret"]
+  - ["Secret", "settings that are sensitive; base64-encoded, not encrypted"]
+  - ["base64", "a way to write any data with plain letters; anyone can decode it"]
+commands:
+  - title: "ConfigMaps"
+    cmd: |
+      kubectl create configmap app-config -n demo --from-literal=GREETING=hello
+      kubectl create configmap app-files -n demo --from-file=application.yaml
+      kubectl get configmap app-config -n demo -o yaml
+      kubectl set env deployment/java-api-server -n demo --from=configmap/app-config
+  - title: "Secrets, without a password on the command line"
+    text: "Line 1 makes new files readable by you alone. Line 2 waits while you type the password and press Enter: nothing is shown, and nothing lands in the shell history. Line 3 writes it to a file **without** a line break at the end and forgets the variable. Then the Secret is made from the file, and the file is deleted."
+    cmd: |
+      umask 077
+      stty -echo; IFS= read -r DB_PASSWORD; stty echo
+      printf '%s' "$DB_PASSWORD" > password.txt; unset DB_PASSWORD
+      kubectl create secret generic db-credentials -n demo --from-file=password=./password.txt
+      rm password.txt
+      kubectl describe secret db-credentials -n demo
+  - title: "Read one value (shows it on screen - only when you must)"
+    cmd: "kubectl get secret db-credentials -n demo -o jsonpath='{.data.password}' | base64 -d"
+  - title: "Make running pods pick up a change"
+    cmd: |
+      kubectl rollout restart deployment/java-api-server -n demo
+      kubectl rollout status deployment/java-api-server -n demo
+  - title: "A certificate as a Secret"
+    cmd: "kubectl create secret tls api-tls -n demo --cert=tls.crt --key=tls.key"
+options:
+  - name: "Settings as environment variables"
+    pros: ["Simple; every language can read them"]
+    cons: ["Need a restart to change", "Show up in `env` output and crash dumps"]
+  - name: "Settings as mounted files"
+    pros: ["Refresh without a restart (not with `subPath`)", "Good for whole config files and certificates"]
+    cons: ["The app must re-read the file to notice a change"]
+  - name: "Kubernetes Secret or an outside vault (Azure Key Vault, External Secrets)"
+    pros: ["Secret: built in, nothing to install", "Vault: one guarded place, with rotation and an access log"]
+    cons: ["Secret: only as safe as the permissions on it", "Vault: one more system to run and to reach"]
+best:
+  - "Never put a real password in Git, in an image, in a Helm values file or on a command line."
+  - "Give read access to Secrets only to the accounts that need it."
+  - "After changing a ConfigMap or Secret used as environment variables, restart the pods."
+  - "Do not paste the output of `kubectl get secret -o yaml` or of `env` anywhere."
+questions:
+  - id: config-env-not-updated
+    problem: "A changed ConfigMap has no effect."
+    q: "You changed `GREETING` in a ConfigMap. The pods read it as an environment variable and still show the old text after ten minutes. Why?"
+    options:
+      - "Environment variables are read only when a container starts; the pods must be restarted"
+      - "ConfigMaps are copied to the nodes once a day at midnight; the pods will see it tomorrow"
+      - "A ConfigMap change must first be approved with `kubectl certificate approve` by an admin"
+      - "The ConfigMap is larger than allowed, so the cluster skipped the update without a warning"
+    why: "The value was copied into the container's environment at start-up. Kubernetes does not reach into a running process to change it. A restart creates new containers with the new value."
+    look:
+      - text: "Compare the ConfigMap with what the running container has."
+        cmd: |
+          kubectl get configmap app-config -n demo -o jsonpath='{.data.GREETING}'
+          kubectl exec deployment/java-api-server -n demo -- printenv GREETING
+    fix:
+      - text: "Restart the pods one by one."
+        cmd: |
+          kubectl rollout restart deployment/java-api-server -n demo
+          kubectl rollout status deployment/java-api-server -n demo
+
+  - id: config-base64
+    problem: "Someone thinks a Secret is encrypted."
+    q: "A teammate says: *The password in our Secret is safe to show, it is encrypted - look, it is unreadable.* What is true?"
+    options:
+      - "It is only base64-encoded; anyone who can read the Secret can decode it at once"
+      - "It is encrypted with the cluster's own key, so it is safe to show and to publish"
+      - "It is hashed, so nobody can ever turn the text back into the real password"
+      - "It is encrypted with the namespace's name as the key, which only the team knows"
+    why: "base64 is an encoding without any key. `base64 -d` turns it back. So a Secret pasted into a ticket, a chat or Git **is** the password, and it must be changed."
+    look:
+      - text: "See for yourself (on a test Secret)."
+        cmd: "kubectl get secret db-credentials -n demo -o jsonpath='{.data.password}' | base64 -d"
+      - text: "Who may read Secrets in this namespace?"
+        cmd: "kubectl auth can-i get secrets -n demo --as=system:serviceaccount:demo:default"
+    fix:
+      - text: "If a value was shown: change the password at its source, store the new one, restart the app."
+        cmd: |
+          kubectl create secret generic db-credentials -n demo --from-file=password=./password.txt --dry-run=client -o yaml | kubectl apply -f -
+          kubectl rollout restart deployment/java-api-server -n demo
+
+  - id: config-key-missing
+    problem: "A pod will not start: couldn't find key password in Secret."
+    q: "A pod stays in `CreateContainerConfigError`. The event says `couldn't find key password in Secret demo/db-credentials`. The Secret exists. What is wrong?"
+    options:
+      - "The Secret has no key with exactly that name"
+      - "The Secret is in use by another pod at the moment"
+      - "The password inside the Secret is not correct"
+      - "The Secret is older than the pod and has expired"
+    why: "A Secret is a small table of **keys** and values. The pod asks for the key `password`; if the Secret calls it `PASSWORD` or `db-password`, there is no match. Kubernetes does not check whether a password is *right* - only whether the key exists."
+    look:
+      - text: "List the keys (not the values) of the Secret, and see what the pod asks for."
+        cmd: |
+          kubectl describe secret db-credentials -n demo
+          kubectl get deployment java-api-server -n demo -o jsonpath='{.spec.template.spec.containers[0].env}'
+    fix:
+      - text: "Create the Secret again with the key name the pod expects."
+        cmd: "kubectl create secret generic db-credentials -n demo --from-file=password=./password.txt --dry-run=client -o yaml | kubectl apply -f -"
+
+  - id: config-password-cli
+    problem: "A password is typed on the command line."
+    q: "Which way of creating a Secret keeps the password out of your shell history and out of the list of running programs?"
+    options:
+      - "`--from-file=password=./password.txt`, with the value in a protected file"
+      - "`--from-literal=password=VALUE`, with the value typed on the command line"
+      - "`echo VALUE | base64`, then pasted into a YAML file that is kept in Git"
+      - "`export PASSWORD=VALUE`, then `--from-literal=password=$PASSWORD`"
+    why: "Whatever you type as an argument is saved in the shell history and is visible to other users of the machine while the command runs. A file that only you can read avoids both. base64 in Git is not protection at all."
+    look:
+      - text: "See how much a typed argument gives away."
+        cmd: "history | tail -5"
+    fix:
+      - text: "Type the password at a hidden prompt, write it to a file that only you can read, create the Secret from the file, then delete the file."
+        cmd: |
+          umask 077
+          stty -echo; IFS= read -r DB_PASSWORD; stty echo
+          printf '%s' "$DB_PASSWORD" > password.txt; unset DB_PASSWORD
+          kubectl create secret generic db-credentials -n demo --from-file=password=./password.txt
+          rm password.txt
+
+  - id: config-trailing-newline
+    problem: "Login fails although the password in the Secret looks right."
+    q: "The database rejects the app's password. You decode the Secret and it looks exactly right. The Secret was made from a file that a colleague filled with `echo`. What is the hidden problem?"
+    options:
+      - "`echo` added a line break, and it became part of the password"
+      - "`echo` turned the capital letters of the password into small ones"
+      - "The file name must be `password`, without the ending `.txt`"
+      - "Secrets cannot hold passwords shorter than eight letters"
+    why: "`echo` ends its output with a line break. The Secret stores every byte of the file, so the password became the right letters plus one invisible extra character. On screen the two look the same. Many text editors end a file the same way."
+    look:
+      - text: "Show the bytes. A `\\n` at the end gives it away."
+        cmd: "kubectl get secret db-credentials -n demo -o jsonpath='{.data.password}' | base64 -d | od -c | tail -3"
+    fix:
+      - text: "Copy the file without its last line break, create the Secret again from the clean copy, restart the app, and delete both files."
+        cmd: |
+          umask 077
+          printf '%s' "$(cat password.txt)" > password.clean
+          kubectl create secret generic db-credentials -n demo --from-file=password=./password.clean --dry-run=client -o yaml | kubectl apply -f -
+          kubectl rollout restart deployment/java-api-server -n demo
+          rm password.txt password.clean

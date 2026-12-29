@@ -44,6 +44,7 @@ stages:
               python3 tools/build-prometheus-doc.py --check
               python3 tools/build-version-matrix.py --check
               python3 tools/build-images-doc.py --check
+              python3 tools/build-learn.py --check
               python3 tools/check-links.py
             displayName: "Stage 1-2: structure and script metadata"
           - script: ci/run-suite.sh scripts/42-testing/run-unit-tests.sh

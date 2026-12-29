@@ -33,6 +33,7 @@ pipeline {
           python3 tools/build-prometheus-doc.py --check
           python3 tools/build-version-matrix.py --check
           python3 tools/build-images-doc.py --check
+          python3 tools/build-learn.py --check
           python3 tools/check-links.py
         '''
       }

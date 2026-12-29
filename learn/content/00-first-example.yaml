@@ -1,0 +1,181 @@
+# Part 1 of the tutorial: one example from start to finish, typed by hand.
+# No toolkit script is used here on purpose.
+id: first-example
+title: "One example from start to finish"
+intro:
+  - "Before any theory, do the whole trip once: **build** a tiny web image, **run** it on your computer, **put** it into a small Kubernetes cluster, **open** it in a browser, **break** it, **fix** it, **upgrade** it and **clean up**. It takes about 20 minutes."
+  - "Every step shows the command for **Docker** and, where it differs, for **Podman**. Use one of the two. Words in CAPITALS in later chapters are placeholders; in this example every name is filled in, so you can copy each line."
+needs:
+  - "`kubectl` 1.36 (within one minor version of the cluster)"
+  - "`kind` 0.33 - it runs a small cluster inside containers on your computer"
+  - "Docker (Docker Desktop or Docker Engine) **or** Podman 6"
+  - "`curl`, and an empty folder to work in"
+steps:
+  - title: "Check your tools"
+    text:
+      - "A tool that is missing or very old is the most common reason a first try fails. Ask each tool for its version."
+    cmd: |
+      kubectl version --client
+      kind version
+      docker version
+    podman: |
+      kubectl version --client
+      kind version
+      podman version
+      # macOS and Windows only: Podman runs inside a small Linux machine
+      podman machine init
+      podman machine start
+    expect: "Each command prints a version. `docker version` must also show a **Server** part: that means the Docker engine is running."
+
+  - title: "Write the web page and the build recipe"
+    text:
+      - "An image is built from a recipe. Docker calls the file `Dockerfile`; Podman reads `Containerfile` first and `Dockerfile` too, so one file named `Dockerfile` works for both."
+      - "The recipe starts from a small base image with a fixed version, adds one web page, switches to a user that is **not** root, and says which program to start."
+    file:
+      name: "Dockerfile"
+      content: |
+        # A fixed version, never "latest": the same recipe must give the same image next month.
+        FROM docker.io/library/busybox:1.37.0
+        RUN mkdir -p /www && echo "Hello from version 1.0.0" > /www/index.html
+        # Do not run as root. 65534 is the user "nobody".
+        USER 65534
+        EXPOSE 8080
+        # httpd is a tiny web server that is part of busybox. -f keeps it in the foreground.
+        CMD ["httpd", "-f", "-p", "8080", "-h", "/www"]
+
+  - title: "Build the image"
+    text:
+      - "Give the image a full name: **registry/project/name:version**. We never push this image, but a full name behaves the same in Docker and Podman. (Podman would otherwise put `localhost/` in front of a short name, and then the name in the cluster would not match.)"
+    cmd: |
+      docker build -t registry.example.com/shop/hello-shop:1.0.0 .
+      docker images registry.example.com/shop/hello-shop
+    podman: |
+      podman build -t registry.example.com/shop/hello-shop:1.0.0 .
+      podman images registry.example.com/shop/hello-shop
+    expect: "One image, tag `1.0.0`, a few megabytes in size."
+
+  - title: "Run it on your computer first"
+    text:
+      - "Test the image before Kubernetes is involved. If it does not work here, it will not work in a cluster either - and here the problem is much easier to see."
+    cmd: |
+      docker run --rm -d --name hello-shop -p 8080:8080 registry.example.com/shop/hello-shop:1.0.0
+      curl -sS http://localhost:8080/
+      docker logs hello-shop
+      docker stop hello-shop
+    podman: |
+      podman run --rm -d --name hello-shop -p 8080:8080 registry.example.com/shop/hello-shop:1.0.0
+      curl -sS http://localhost:8080/
+      podman logs hello-shop
+      podman stop hello-shop
+    expect: "`curl` prints `Hello from version 1.0.0`."
+
+  - title: "Create a small cluster"
+    text:
+      - "kind starts one container per cluster node. This cluster has one control plane and two workers, so that two copies of the app can run on different nodes."
+    file:
+      name: "kind-config.yaml"
+      content: |
+        kind: Cluster
+        apiVersion: kind.x-k8s.io/v1alpha4
+        nodes:
+          - role: control-plane
+          - role: worker
+          - role: worker
+    cmd: |
+      kind create cluster --name tutorial --config kind-config.yaml
+      kubectl config current-context
+      kubectl get nodes
+    podman: |
+      KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name tutorial --config kind-config.yaml
+      kubectl config current-context
+      kubectl get nodes
+    expect: "The context is `kind-tutorial`. After about a minute all three nodes say `Ready`."
+    note: "kind calls its Podman support experimental. If the cluster does not start with rootless Podman, read the kind page about rootless mode, or use Docker for this example."
+
+  - title: "Put the image into the cluster"
+    text:
+      - "The nodes of a kind cluster are containers of their own. They cannot see the images on your computer. You have to load the image into them. This is the step people forget most often."
+    cmd: |
+      kind load docker-image registry.example.com/shop/hello-shop:1.0.0 --name tutorial
+    podman: |
+      podman save registry.example.com/shop/hello-shop:1.0.0 -o hello-shop-1.0.0.tar
+      KIND_EXPERIMENTAL_PROVIDER=podman kind load image-archive hello-shop-1.0.0.tar --name tutorial
+    expect: "kind reports that the image was loaded on every node."
+
+  - title: "Deploy two copies and give them one address"
+    text:
+      - "A **Deployment** keeps the wanted number of copies (pods) running. A **Service** gives all copies one stable name and address."
+    cmd: |
+      kubectl create namespace tutorial
+      kubectl create deployment hello-shop --image=registry.example.com/shop/hello-shop:1.0.0 --replicas=2 --port=8080 -n tutorial
+      kubectl rollout status deployment/hello-shop -n tutorial
+      kubectl expose deployment hello-shop --port=80 --target-port=8080 -n tutorial
+      kubectl get pods,service -n tutorial -o wide
+    expect: "Two pods with `1/1 Running` and one service `hello-shop` of type `ClusterIP`."
+
+  - title: "Open it"
+    text:
+      - "A `ClusterIP` service can only be reached inside the cluster. `kubectl port-forward` builds a tunnel from your computer to it. This is for testing only; real users come in through a gateway (see the Istio chapter)."
+    cmd: |
+      kubectl port-forward service/hello-shop 8081:80 -n tutorial
+    expect: "Leave it running. In a **second terminal** run `curl -sS http://localhost:8081/` - it prints `Hello from version 1.0.0`. Stop the tunnel with Ctrl+C."
+
+  - title: "Break it on purpose"
+    text:
+      - "Ask for a version that does not exist. This is what a typing mistake in a real release looks like."
+    cmd: |
+      kubectl set image deployment/hello-shop hello-shop=registry.example.com/shop/hello-shop:9.9.9 -n tutorial
+      kubectl get pods -n tutorial
+    expect: "One new pod shows `ErrImagePull` and then `ImagePullBackOff`. The two old pods keep running: Kubernetes does not stop a working pod before its replacement is ready. Your users notice nothing."
+
+  - title: "Find the cause"
+    text:
+      - "Always look before you change anything. Three commands answer most questions: the list, the description (with its events at the end) and the logs."
+    cmd: |
+      kubectl get pods -n tutorial
+      kubectl describe pod -l app=hello-shop -n tutorial
+      kubectl get events -n tutorial --sort-by=.lastTimestamp
+      kubectl rollout status deployment/hello-shop -n tutorial --timeout=10s
+    expect: "The events say `Failed to pull image ... 9.9.9`. The rollout status says it is still waiting. The cause is the image name, not the cluster."
+
+  - title: "Fix it by going back"
+    text:
+      - "The fastest fix for a bad release is to return to the version that worked. Find the reason afterwards, without users waiting."
+    cmd: |
+      kubectl rollout undo deployment/hello-shop -n tutorial
+      kubectl rollout status deployment/hello-shop -n tutorial
+      kubectl rollout history deployment/hello-shop -n tutorial
+    expect: "Two pods `1/1 Running` again, with image `1.0.0`."
+
+  - title: "Upgrade the right way"
+    text:
+      - "Change the text in the `Dockerfile` to `Hello from version 1.0.1`, build with a **new tag**, load it, and roll it out. Never build different content under a tag you already used."
+    cmd: |
+      docker build -t registry.example.com/shop/hello-shop:1.0.1 .
+      kind load docker-image registry.example.com/shop/hello-shop:1.0.1 --name tutorial
+      kubectl set image deployment/hello-shop hello-shop=registry.example.com/shop/hello-shop:1.0.1 -n tutorial
+      kubectl rollout status deployment/hello-shop -n tutorial
+    podman: |
+      podman build -t registry.example.com/shop/hello-shop:1.0.1 .
+      podman save registry.example.com/shop/hello-shop:1.0.1 -o hello-shop-1.0.1.tar
+      KIND_EXPERIMENTAL_PROVIDER=podman kind load image-archive hello-shop-1.0.1.tar --name tutorial
+      kubectl set image deployment/hello-shop hello-shop=registry.example.com/shop/hello-shop:1.0.1 -n tutorial
+      kubectl rollout status deployment/hello-shop -n tutorial
+    expect: "With the tunnel from step 8 open again, `curl` prints `Hello from version 1.0.1`."
+
+  - title: "Clean up"
+    text:
+      - "Deleting the namespace removes everything inside it. Deleting the cluster removes the node containers. Nothing is left running on your computer."
+    cmd: |
+      kubectl delete namespace tutorial
+      kind delete cluster --name tutorial
+    podman: |
+      kubectl delete namespace tutorial
+      KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name tutorial
+    expect: "`kind get clusters` no longer lists `tutorial`."
+learned:
+  - "An image has a full name with a fixed version. A new build gets a new tag."
+  - "Test the image alone before you put it into a cluster."
+  - "A local cluster cannot see your local images: load them."
+  - "A Deployment keeps old pods until new ones are ready, so a bad image does not cause an outage."
+  - "Look first (`get`, `describe`, events, logs), then fix. Going back is the fastest fix."

@@ -23,6 +23,8 @@ goes back into the drawer.
 | find a script | [SCRIPT-INDEX.html](SCRIPT-INDEX.html) (searchable, works offline) or [SCRIPT-INDEX.md](SCRIPT-INDEX.md) |
 | understand a topic | [docs/README.md](docs/README.md) - 46 guides in plain language |
 | learn by doing | [examples/README.md](examples/README.md) - 23 worked examples |
+| learn the commands behind the scripts, typed by hand | [learn/tutorial.html](learn/tutorial.html) (or [learn/TUTORIAL.md](learn/TUTORIAL.md)) - one worked example, then 22 chapters with `kubectl`, `helm`, `az`, Docker and Podman |
+| test myself | [learn/quiz.html](learn/quiz.html) - 115 troubleshooting questions with hints; 75% right gives a certificate to print or download |
 | know what was tested | [TEST-RESULTS.md](TEST-RESULTS.md) and [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md) |
 | know which versions are used | [VERSION-MATRIX.md](VERSION-MATRIX.md) (the platform) and [IMAGES.md](IMAGES.md) (every image, also of your services) |
 | bring a service to a new image version without downtime | [docs/46-Image-List-and-Upgrades.md](docs/46-Image-List-and-Upgrades.md) |
@@ -58,6 +60,7 @@ The options are the same on every platform: `--namespace`, `--context`,
 | `applications/` | Seven Java 25 Spring Boot applications: public home page, web client with login, protected API, service client, administration, and an mTLS server and client |
 | `examples/` | 23 examples, five steps each (check, setup, verify, test, cleanup) |
 | `docs/` | 46 guides, the Prometheus query guide, and all diagrams |
+| `learn/` | The tutorial "Kubernetes by hand" (Markdown and one HTML page) and the quiz (one HTML page), both built from `learn/content` |
 | `manifests/` | Ready-made RBAC roles, a Kind cluster file, optional components |
 | `tests/` | Bats and PowerShell tests with stand-ins for kubectl, helm, docker and az; parity tests; browser tests |
 | `ci/` | Pipelines for GitHub Actions, Azure DevOps and Jenkins |
@@ -127,6 +130,29 @@ what to do. Each step is also a script of its own
 The route switch was tested against the Kubernetes API of a simulated cluster,
 not with a real Istio mesh - run `run-image-upgrade-tests` on a test cluster
 before you rely on it.
+
+## Learn the commands, then take the quiz
+
+A script saves typing - and hides what is typed. The folder [learn/](learn/README.md)
+is the other half of the toolkit: the **raw commands**, and how to find and
+fix what breaks by hand.
+
+- **[The tutorial](learn/tutorial.html)** ([Markdown](learn/TUTORIAL.md)) starts
+  with one example you type from start to finish - build an image, run it in a
+  kind cluster, break it, fix it, upgrade it - with every step for Docker and
+  for Podman. Then come 22 short chapters: background, commands, options with
+  their good and bad sides, good habits, and 115 "fix-it cards".
+- **[The quiz](learn/quiz.html)** asks those 115 cards as questions. The hint
+  shows the commands to look with - `kubectl`, `helm`, `az`, `docker` or
+  `podman`, never a toolkit script - and, asked a second time, the steps that
+  fix the problem. Your score stays in your browser. With 75% right in an exam
+  you get a certificate to print or to download as a picture.
+
+Both are single files that open with a double click and load nothing from the
+network. What was checked and what was not is said in
+[TEST-RESULTS.md](TEST-RESULTS.md): the `kubectl`, `helm` and `docker` lines
+were compared with the help of those tools, but the `docker`, `podman`,
+`kind`, `az` and `istioctl` commands of the tutorial were not run.
 
 ## Safety, in five lines
 

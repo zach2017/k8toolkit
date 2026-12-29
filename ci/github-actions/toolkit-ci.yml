@@ -54,6 +54,7 @@ jobs:
           python3 tools/build-prometheus-doc.py --check
           python3 tools/build-version-matrix.py --check
           python3 tools/build-images-doc.py --check
+          python3 tools/build-learn.py --check
           python3 tools/check-links.py
 
       # Stage 3, 4, 7 and 12: shell scripts, Windows scripts, YAML, security checks

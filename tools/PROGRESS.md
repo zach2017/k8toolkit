@@ -25,6 +25,12 @@ the project root; this file is the working checklist behind it.
       (registry/49-image-upgrades.yaml, 13 scripts; run-image-upgrade-tests in 42); guide 46, example 23; unit tests (images.bats, Images.Tests.ps1), chart tests (lanes_test.yaml)
 - [x] Image upgrade: requests are not sent back to a main lane without a Ready pod (exit code 15, --force goes on); warning for services with an autoscaler;
       TK_MOCK_RULES in the stand-in tools so that unit tests can give single calls their own answers
+- [x] Tutorial "Kubernetes by hand" (learn/TUTORIAL.md, learn/tutorial.html): one worked example in 13 steps, 22 chapters, every docker step also for Podman
+- [x] Quiz (learn/quiz.html): 115 questions, hint in two steps (look, then fix) with commands typed by hand, score in local storage,
+      certificate from 75% (print on one page, PNG download); Tailwind CSS 4.3.5 compiled into the page, no network
+- [x] tools/build-learn.py builds the three files from learn/content, checks the content rules, and compares kubectl, helm and docker lines with the installed tools (--verify-tools)
+- [x] tests/learn/browser-test.js: 29 checks in a headless Chromium; results in tests/results/suites/learn.tsv and TEST-RESULTS.md section 5.5
+- [x] Answer options rewritten so that the right answer is not the longest (was: 101 of 115 questions; now 0)
 
 ## Open - needs a system this project was not built on
 
@@ -39,6 +45,10 @@ TEST-RESULTS.md section 7 has the full list and what to run.
 - [ ] Run run-image-upgrade-tests on a test cluster with a real Istio mesh and with load on the service (here the routes changed, but no proxy carried traffic)
 - [ ] Upgrade a service that a real autoscaler or KEDA scales (here the number of pods was set by hand to provoke the safeguard)
 - [ ] Run PSScriptAnalyzer, Pester 5 and kubeconform (not installed where the project was built)
+- [ ] Work through Part 1 of learn/TUTORIAL.md with Docker and with Podman on a computer with kind; try the az and istioctl commands of the chapters (none of them ran here)
+- [ ] Open learn/quiz.html in Firefox, Safari and on a phone: finish a round, print and download the certificate (only Chromium was used)
+- [ ] Have a second person review the 115 answers in learn/content
+- [ ] Mention the tutorial and the quiz in the Word and PDF guides (tools/build-guides.py) at their next rebuild
 - [ ] Run the three CI pipelines on their CI systems
 - [ ] Confirm the licence (MIT was chosen as a default)
 
@@ -50,6 +60,10 @@ TEST-RESULTS.md section 7 has the full list and what to run.
 - Examples: change tools/build-examples.py, then run it. It refuses unknown scripts and options.
 - The image list: config/images.yaml is data that scripts change (upgrade-image, set-image-version). After it changed, run `python3 tools/build-images-doc.py` (CI checks IMAGES.md).
 - A test must never change config/images.yaml: pass --image-list with a copy (run-image-upgrade-tests and the unit tests do).
+- The tutorial and the quiz: change learn/content/*.yaml (the first option of a question is the right answer), then run `python3 tools/build-learn.py`.
+  A new style class needs the styles compiled again: `--tailwind-dir DIR` (see learn/README.md). Then `node tests/learn/browser-test.js --record`
+  and `python3 tools/build-test-results.py`.
+- A command in learn/content never names a toolkit script, and a docker step always has a `podman:` version (the build refuses otherwise).
 - After a change run `python3 tools/check-references.py --strict` and `python3 tools/check-links.py`.
 - "Both shells agree" is not "correct". Read non-zero results; tests/parity/smoke.sh flags tool usage errors, but only you can tell whether "not found" is the right answer.
 - Never commit output/, secrets/, certificates/*.key, backups/*.

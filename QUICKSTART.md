@@ -160,3 +160,5 @@ kind delete cluster --name demo-cluster
 - One topic at a time: [examples/README.md](examples/README.md)
 - The ideas behind it: [docs/01-Getting-Started.md](docs/01-Getting-Started.md)
 - Something went wrong: [docs/33-Troubleshooting.md](docs/33-Troubleshooting.md)
+- What the scripts type, by hand, with Docker or Podman: [learn/tutorial.html](learn/tutorial.html)
+- Test yourself and print a certificate: [learn/quiz.html](learn/quiz.html)

@@ -39,6 +39,28 @@ Added after the first release. The scripts still report version 1.0.0.
   section in the quick start, and an entry in the operational runbook.
 - Unit tests for the new scripts in Bash and PowerShell (23 cases each) and
   ten chart tests for the second lane.
+- **A tutorial with the raw commands** (`learn/TUTORIAL.md`, and the same as
+  one page: `learn/tutorial.html`). It starts with one example that is typed
+  from start to finish - build an image, run it in a kind cluster, break it,
+  find the cause, go back, upgrade, clean up - and continues with 22 chapters:
+  a picture to hold on to, background, the commands of `kubectl`, `helm`,
+  `az`, `kind` and `istioctl`, options with their good and bad sides, good
+  habits, and 115 "fix-it cards" (a problem, how to look at it, how to fix
+  it). Every step that uses `docker` is also shown for **Podman**.
+- **A quiz** (`learn/quiz.html`): the 115 fix-it cards as questions, as a
+  short exam (44 questions), a full exam or practice by area. The hint shows
+  the commands to look with and, asked a second time, the steps that fix the
+  problem - always typed by hand, never a toolkit script. The score is kept
+  in the browser's local storage. 75% right in an exam gives a certificate
+  with the name, to print (one landscape page) or to download as a PNG.
+- Both pages are static: Tailwind CSS 4.3.5 is compiled into them, the script
+  is plain JavaScript, nothing is loaded from the network.
+  `tools/build-learn.py` builds the three files from `learn/content` and
+  refuses a command that names a toolkit script, a `docker` step without a
+  Podman version and a question without four options; `--verify-tools`
+  compares every `kubectl`, `helm` and `docker` line with the built-in help
+  of the installed tools.
+  `tests/learn/browser-test.js` tests the pages in a headless browser.
 
 ### Changed
 
@@ -62,6 +84,13 @@ Added after the first release. The scripts still report version 1.0.0.
 
 ### Known limits
 
+- The tutorial's `podman`, `kind`, `az` and `istioctl` commands were written
+  from the current documentation and were not run: those tools were not
+  available in the test environment. Its `kubectl`, `helm` and `docker` lines
+  were compared with the help of kubectl 1.38.0, Helm 4.3.3 and the Docker
+  client 29.10.2 (sub-commands and flags), but no Docker engine ran, so no
+  image was built. The two pages were tested in Chromium only. The Word and
+  PDF guides do not mention the tutorial and the quiz yet.
 - The route switch was tested against the Kubernetes API of a simulated
   cluster with the real Istio resource definitions: the VirtualServices
   really change, in Bash and in PowerShell. No Istio proxy carried requests,
