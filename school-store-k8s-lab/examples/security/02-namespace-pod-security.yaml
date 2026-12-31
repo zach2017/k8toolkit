@@ -1,0 +1,28 @@
+# POD SAFETY RULES FOR A WHOLE NAMESPACE (Pod Security Admission).
+#
+# Three labels, three jobs:
+#   enforce  refuse pods that break the rule book
+#   warn     show a warning to the person applying the YAML
+#   audit    write a line in the cluster's audit log
+#
+# Rule books: privileged (anything goes) < baseline < restricted (strictest).
+#
+# A gentle way to roll this out on a namespace that already has apps:
+#   1. Set only warn + audit to "restricted". Nothing is refused yet.
+#   2. Fix the apps until the warnings stop
+#      (dry run: security/45-scan-pod-security.sh <namespace>).
+#   3. Then set enforce.
+#
+# Namespaces with Istio sidecars: the injected "istio-init" helper needs
+# network powers that "baseline" forbids. Install Istio with its CNI plugin
+# to remove that helper, or keep enforce at "privileged" for those namespaces
+# and use warn/audit to watch your own containers.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: strict-zone
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

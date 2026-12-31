@@ -1,0 +1,16 @@
+# FIX 03 - Stop mounting the node's disk into the pod.
+#
+# "$patch: delete" means: find the list item with this name and remove it.
+#   - the volumeMount is found by its mountPath
+#   - the volume is found by its name
+spec:
+  template:
+    spec:
+      containers:
+        - name: messy-store
+          volumeMounts:
+            - mountPath: /host
+              $patch: delete
+      volumes:
+        - name: whole-node
+          $patch: delete

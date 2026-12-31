@@ -1,0 +1,32 @@
+# FIX 08 (part 2) - Open ONE door for ONE visitor.
+#
+# "Pods with the label app=school-store, living in the namespace called
+#  school, may reach the messy-store pods on port 8080. Nobody else."
+#
+# To make more rules like this, copy the file and change four things:
+#   1. metadata.name          a name that says who may visit
+#   2. spec.podSelector       WHICH pods the rule protects
+#   3. the two selectors      WHO is allowed in (namespace + pod labels)
+#   4. ports                  WHICH port they may use
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-school-store-to-messy-store
+  namespace: practice
+spec:
+  podSelector:
+    matchLabels:
+      app: messy-store
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: school
+          podSelector:
+            matchLabels:
+              app: school-store
+      ports:
+        - protocol: TCP
+          port: 8080

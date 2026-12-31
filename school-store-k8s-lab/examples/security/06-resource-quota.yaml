@@ -1,0 +1,25 @@
+# A BUDGET FOR THE WHOLE NAMESPACE (ResourceQuota).
+#
+# A LimitRange (lab fix 06) sets limits for ONE container.
+# A ResourceQuota caps what the WHOLE namespace may use, added together.
+#
+# "Everything in this namespace together may request at most 2 CPUs and 4 GB
+#  of memory, and there may be at most 20 pods."
+#
+# Store:   each department gets a budget. Produce cannot spend the bakery's
+#          money, however many oranges it wants.
+#
+# Once a quota covers cpu/memory, every pod MUST state requests and limits,
+# or it is refused. Pair a quota with a LimitRange so forgetful pods get
+# defaults instead of an error.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: namespace-budget
+  namespace: examples
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.memory: 8Gi
+    pods: "20"

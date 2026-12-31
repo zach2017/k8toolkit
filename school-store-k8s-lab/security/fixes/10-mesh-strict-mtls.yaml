@@ -1,0 +1,16 @@
+# FIX 10 - Sealed envelopes only (strict mutual TLS) in the school namespace.
+#
+# With Istio, pods already TRY to talk in sealed envelopes (encrypted, and
+# both sides show an ID badge). But by default they still ACCEPT plain
+# postcards from pods outside the mesh. STRICT says: no badge, no entry.
+#
+# To protect the whole mesh instead of one namespace, put the same object in
+# the istio-system namespace (see examples/security/09-mtls-strict-mesh-wide.yaml).
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: school
+spec:
+  mtls:
+    mode: STRICT

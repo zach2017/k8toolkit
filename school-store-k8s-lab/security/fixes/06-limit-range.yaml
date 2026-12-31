@@ -1,0 +1,18 @@
+# FIX 06 (part 2) - A house rule for the whole namespace.
+#
+# A LimitRange fills in requests and limits for any container that forgets
+# to ask. It is the cafeteria rule "one tray per student" - it applies even
+# to students who did not read the rules.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-container-limits
+  namespace: practice
+spec:
+  limits:
+    - type: Container
+      defaultRequest:        # used when a container sets no requests
+        cpu: 50m
+        memory: 64Mi
+      default:               # used when a container sets no limits
+        memory: 256Mi

@@ -1,0 +1,44 @@
+# A SAFE POD - the pattern to copy for every new app.
+#
+# This pod passes the "restricted" Pod Security Standard, the strictest of
+# Kubernetes' three built-in rule books. Seven lines do the work:
+#
+#   runAsNonRoot: true               never root
+#   runAsUser: 10001                 a plain user number
+#   allowPrivilegeEscalation: false  may not gain power later
+#   capabilities: drop ALL           no special permissions
+#   seccompProfile: RuntimeDefault   only normal system calls
+#   readOnlyRootFilesystem: true     cannot change its own files
+#   automountServiceAccountToken: false  no key to the Kubernetes office
+#
+# Make your own: copy the two securityContext blocks into your Deployment's
+# pod template. Add an emptyDir at /tmp if the app needs to write temp files.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: safe-pod-demo
+  namespace: examples
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: demo
+      image: school-store:1.0.0-java25
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}
+      volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: tmp
+      emptyDir: {}

@@ -1,0 +1,17 @@
+# FIX 07 - Use an exact image tag instead of "latest".
+#
+# "latest" is a sticky note that can be moved to a different box at any time.
+# An exact tag says which box you mean. The strongest choice is a digest - the
+# image's fingerprint, which can never point at anything else:
+#
+#   image: registry.example.com/school-store@sha256:<64 letters and numbers>
+#
+# Find a digest with:  docker image inspect --format '{{index .RepoDigests 0}}' <image>
+# (Images built on your laptop get a digest once they are pushed to a registry.)
+spec:
+  template:
+    spec:
+      containers:
+        - name: messy-store
+          image: school-store:1.0.0-java25
+          imagePullPolicy: IfNotPresent

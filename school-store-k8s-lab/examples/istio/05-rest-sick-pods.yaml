@@ -1,0 +1,34 @@
+# SEND SICK CASHIERS ON A BREAK - outlier detection.
+#
+# This is the lab's DestinationRule plus one extra block. If one pod answers
+# with errors 5 times in a row, Istio stops sending it shoppers for 30
+# seconds, then lets it try again. At most half of the pods may be resting.
+#
+# Store:   a cashier whose register keeps jamming is asked to step aside for
+#          a minute while the others keep the line moving.
+#
+# Applying this REPLACES the lab's DestinationRule (same name). To go back:
+#   kubectl apply -f k8s/destination-rule.yaml
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: school-store
+  namespace: school
+spec:
+  host: school-store
+  trafficPolicy:
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+  subsets:
+    - name: v17
+      labels:
+        version: v17
+    - name: v21
+      labels:
+        version: v21
+    - name: v25
+      labels:
+        version: v25

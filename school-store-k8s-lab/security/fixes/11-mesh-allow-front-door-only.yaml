@@ -1,0 +1,33 @@
+# FIX 11 - A guest list for the School Store.
+#
+# "Only the doorman (Istio's ingress gateway) may call the School Store,
+#  and only with GET requests. Everyone else is turned away with a 403."
+#
+# As soon as an ALLOW policy exists for a pod, anything NOT on the list is
+# refused. The list names the caller by its ID badge (service account), which
+# only works because fix 10 made badges mandatory.
+#
+# The rule selects app=school-store, not one version. So Java 17, 21 and 25
+# pods are all protected, and the next version will be too.
+#
+# To make more: copy the file, change the selector (who is protected) and the
+# principals (who is allowed). A principal looks like
+#   cluster.local/ns/<namespace>/sa/<service account>
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: school-store-allow-front-door
+  namespace: school
+spec:
+  selector:
+    matchLabels:
+      app: school-store
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account
+      to:
+        - operation:
+            methods: ["GET"]

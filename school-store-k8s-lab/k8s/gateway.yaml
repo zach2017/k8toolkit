@@ -1,0 +1,20 @@
+# The FRONT DOOR of the store.
+#
+# A Gateway tells Istio's ingress gateway (the doorman): "open the HTTP door
+# on port 80 and let shoppers in". It does not say where they go next - the
+# VirtualService (the greeter's instruction card) does that.
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: school-store-gateway
+  namespace: school
+spec:
+  selector:
+    istio: ingressgateway     # use Istio's built-in doorman
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "*"

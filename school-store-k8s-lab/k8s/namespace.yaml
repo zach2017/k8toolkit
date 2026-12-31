@@ -1,0 +1,11 @@
+# A namespace is like one wing of the school. Everything for the School Store
+# lives in the "school" wing.
+#
+# The label tells Istio: "give every pod in this wing a helper" (the sidecar).
+# The helper is what lets Istio steer traffic and encrypt it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: school
+  labels:
+    istio-injection: enabled

@@ -1,0 +1,29 @@
+# MUST-HAVE rule (required node affinity).
+#
+# "This pod MUST sit in a room whose door sign says pool=apps."
+# No such room? The pod waits in the hallway (status Pending) until one appears.
+#
+# Store:   ice cream MUST go in an aisle with the sign FREEZER.
+#
+# Make your own: change key, operator and values. Check that a node matches
+# first:  kubectl get nodes -l pool=apps
+apiVersion: v1
+kind: Pod
+metadata:
+  name: must-have-demo
+  namespace: examples
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: pool
+                operator: In
+                values: ["apps"]
+  containers:
+    - name: demo
+      image: school-store:1.0.0-java25
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}

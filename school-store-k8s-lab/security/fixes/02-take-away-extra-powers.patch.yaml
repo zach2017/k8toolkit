@@ -1,0 +1,30 @@
+# FIX 02 - Take away the powers the app does not need.
+#
+#   privileged: false               no master key to the node
+#   allowPrivilegeEscalation: false may not gain more power later
+#   capabilities drop ALL           hand back every special permission
+#   seccompProfile RuntimeDefault   only the normal, safe set of system calls
+#   readOnlyRootFilesystem: true    the app cannot change its own files
+#
+# A read-only app still needs one small place to scribble, so we add an empty
+# /tmp folder that lives and dies with the pod.
+spec:
+  template:
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: messy-store
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

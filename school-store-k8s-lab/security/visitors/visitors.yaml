@@ -1,0 +1,121 @@
+# =============================================================================
+# THE VISITORS - two harmless test pods that "knock on doors".
+#
+# They let you SEE a security rule working, instead of just trusting it.
+#
+#   visitor-no-badge    has NO Istio sidecar. It is a stranger off the street:
+#                       it cannot prove who it is.
+#   visitor-with-badge  HAS an Istio sidecar. It is inside the mesh and carries
+#                       an ID badge - but it is still not the School Store.
+#
+# Script 33-knock-on-doors.sh asks both of them to visit the apps.
+# These pods follow the safety rules themselves (non-root, no extra powers).
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: visitors
+  labels:
+    istio-injection: enabled
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: visitor
+  namespace: visitors
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: visitor-no-badge
+  namespace: visitors
+  labels:
+    app: visitor-no-badge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: visitor-no-badge
+  template:
+    metadata:
+      labels:
+        app: visitor-no-badge
+        sidecar.istio.io/inject: "false"     # no helper = no ID badge
+    spec:
+      serviceAccountName: visitor
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: visitor
+          image: school-store:1.0.0-java25
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "infinity"]     # just wait until someone asks us to knock
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: visitor-with-badge
+  namespace: visitors
+  labels:
+    app: visitor-with-badge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: visitor-with-badge
+  template:
+    metadata:
+      labels:
+        app: visitor-with-badge              # the namespace label gives it a sidecar
+    spec:
+      serviceAccountName: visitor
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: visitor
+          image: school-store:1.0.0-java25
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "infinity"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

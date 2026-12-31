@@ -1,0 +1,36 @@
+# A GUEST LIST BY NAMESPACE (Istio AuthorizationPolicy).
+#
+# The lab's fix 11 lets in ONE caller by its exact ID badge. Sometimes you
+# want "anything from that team's namespace":
+#
+#   "Pods from the namespace 'visitors' may send GET requests to /healthz on
+#    the School Store. Nothing else from them is allowed."
+#
+# Guest lists ADD UP: a request is let in if ANY allow policy matches it.
+# So this file can sit next to fix 11 and both keep working.
+#
+# The knobs you can turn:
+#   from.source.principals   exact ID badges
+#   from.source.namespaces   whole namespaces
+#   to.operation.methods     GET, POST, ...
+#   to.operation.paths       which web paths
+#
+# Needs strict mTLS (fix 10), because namespaces are read from the ID badge.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: school-store-allow-visitors-healthz
+  namespace: school
+spec:
+  selector:
+    matchLabels:
+      app: school-store
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["visitors"]
+      to:
+        - operation:
+            methods: ["GET"]
+            paths: ["/healthz"]

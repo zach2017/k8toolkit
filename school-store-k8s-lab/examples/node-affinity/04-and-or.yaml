@@ -1,0 +1,39 @@
+# AND and OR in one rule.
+#
+#   Lines inside ONE matchExpressions list are joined with AND.
+#   Separate nodeSelectorTerms are joined with OR.
+#
+# This rule reads:
+#   (pool is apps AND speed is fast)   OR   (pool is science-lab)
+#
+# School:  "a classroom with a smart board, OR the science lab."
+#
+# Most mistakes with node affinity come from mixing these two up. Say the
+# rule out loud with AND / OR before you apply it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: and-or-demo
+  namespace: examples
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:            # term 1: BOTH lines must match
+              - key: pool
+                operator: In
+                values: ["apps"]
+              - key: speed
+                operator: In
+                values: ["fast"]
+          - matchExpressions:            # OR term 2
+              - key: pool
+                operator: In
+                values: ["science-lab"]
+  containers:
+    - name: demo
+      image: school-store:1.0.0-java25
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}

@@ -1,0 +1,30 @@
+# NAME TAGS for the checkout lanes.
+#
+# A DestinationRule sorts the pods behind one Service into named groups
+# ("subsets"). Here the groups are made by the "version" label:
+#
+#   subset v17 = every pod with label version=v17  (the Java 17 lane)
+#   subset v21 = every pod with label version=v21  (the Java 21 lane)
+#   subset v25 = every pod with label version=v25  (the Java 25 lane)
+#
+# The VirtualService can then say "90% to lane v17, 10% to lane v21".
+#
+# All three lanes are named up front. A lane with no cashiers is harmless as
+# long as the greeter sends nobody there.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: school-store
+  namespace: school
+spec:
+  host: school-store
+  subsets:
+    - name: v17
+      labels:
+        version: v17
+    - name: v21
+      labels:
+        version: v21
+    - name: v25
+      labels:
+        version: v25

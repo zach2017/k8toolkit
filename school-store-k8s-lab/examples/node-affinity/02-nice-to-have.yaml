@@ -1,0 +1,38 @@
+# NICE-TO-HAVE rule (preferred node affinity).
+#
+# "We would LIKE a fast room. A room in the east wing would be nice too."
+# The scheduler gives each node points (the weight, 1 to 100) for every wish
+# it grants and picks the node with the most points. If no node grants any
+# wish, the pod still gets a room.
+#
+# Store:   bread should be near the front if there is space. If not, any
+#          shelf will do - the bread still gets stocked.
+#
+# Make your own: add more wishes, give the most important one the biggest weight.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nice-to-have-demo
+  namespace: examples
+spec:
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 80                      # a strong wish
+          preference:
+            matchExpressions:
+              - key: speed
+                operator: In
+                values: ["fast"]
+        - weight: 20                      # a small wish
+          preference:
+            matchExpressions:
+              - key: wing
+                operator: In
+                values: ["east"]
+  containers:
+    - name: demo
+      image: school-store:1.0.0-java25
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}

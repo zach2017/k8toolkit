@@ -1,0 +1,16 @@
+# The "Today's special" chalkboard.
+#
+# Best practice: give every version of your settings its OWN name (v1, v2...)
+# and mark it immutable (cannot be edited). To change a setting you write a
+# NEW board and point the app at it. The old board is still there, so going
+# back is easy.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: school-store-config-v1
+  namespace: school
+  labels:
+    app: school-store
+immutable: true
+data:
+  TODAYS_SPECIAL: "Apples"

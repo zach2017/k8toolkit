@@ -1,0 +1,18 @@
+# FIX 08 (part 1) - Lock every door in the namespace.
+#
+# An empty podSelector ({}) means "every pod in this namespace".
+# Listing "Ingress" with no allow rules means "nobody may come in".
+#
+# Always start with this lock-everything rule, then add small rules that open
+# exactly the doors you need (see part 2).
+#
+# To reuse it: change only the namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: practice
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress

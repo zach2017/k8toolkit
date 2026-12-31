@@ -1,0 +1,46 @@
+# LOCK THE DOORS BOTH WAYS (ingress + egress), but keep the phone book.
+#
+# The lab's fix 08 only locks traffic coming IN. This example also locks
+# traffic going OUT, so a broken-into pod cannot call out to the internet or
+# to other apps.
+#
+# Almost every app needs DNS (the phone book that turns names into
+# addresses), so the second policy lets pods ask the cluster's DNS service.
+# Forgetting this is the number one reason "everything broke" after an
+# egress lock.
+#
+# Make your own: copy, change the namespace, then add one small "allow"
+# policy for each thing the app really needs to reach.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: examples
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: examples
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

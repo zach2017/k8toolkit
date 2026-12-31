@@ -1,0 +1,35 @@
+# STAY-AWAY rules (the operators NotIn and DoesNotExist).
+#
+# "Any room is fine, EXCEPT rooms in the spare pool, and EXCEPT rooms that
+#  have a 'being-repaired' sign at all."
+#
+# The six operators:
+#   In            the sign's value is one of these
+#   NotIn         the sign's value is none of these
+#   Exists        the room has this sign (any value)
+#   DoesNotExist  the room does not have this sign
+#   Gt, Lt        the sign's value is a number greater / less than this
+#
+# Store:   keep the chocolate away from the heater aisle.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: stay-away-demo
+  namespace: examples
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: pool
+                operator: NotIn
+                values: ["spare"]
+              - key: being-repaired
+                operator: DoesNotExist
+  containers:
+    - name: demo
+      image: school-store:1.0.0-java25
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}

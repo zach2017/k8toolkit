@@ -1,0 +1,42 @@
+# PRIVATE PREVIEW - only testers see the new version.
+#
+# Rules are read from top to bottom and the first match wins:
+#   1. A request that carries the header  x-preview: java25  goes to Java 25.
+#   2. Everybody else goes to Java 21.
+#
+# So the new version can be tried on the real system with ZERO real shoppers:
+#   curl -H "x-preview: java25" http://localhost:8080/
+#
+# Store:   the chef lets the staff taste the new soup in the kitchen before
+#          it goes on the menu.
+#
+# This is a good step between "deployed with 0%" and "10% canary".
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: school-store
+  namespace: school
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - school-store-gateway
+  http:
+    - name: testers-only
+      match:
+        - headers:
+            x-preview:
+              exact: java25
+      route:
+        - destination:
+            host: school-store
+            subset: v25
+            port:
+              number: 8080
+    - name: everyone-else
+      route:
+        - destination:
+            host: school-store
+            subset: v21
+            port:
+              number: 8080

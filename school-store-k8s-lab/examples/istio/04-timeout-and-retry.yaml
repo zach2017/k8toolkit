@@ -1,0 +1,33 @@
+# PATIENCE RULES - timeouts and retries.
+#
+#   timeout   "if the cashier has not answered in 5 seconds, stop waiting"
+#   retries   "if a lane is suddenly closed, quietly try another lane, up to
+#              2 more times, waiting at most 2 seconds each time"
+#
+# These help during upgrades: when a pod is shutting down, a retry lands on
+# a healthy pod and the shopper never notices.
+#
+# Careful: only retry requests that are safe to repeat.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: school-store
+  namespace: school
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - school-store-gateway
+  http:
+    - timeout: 5s
+      retries:
+        attempts: 2
+        perTryTimeout: 2s
+        retryOn: connect-failure,refused-stream,unavailable
+      route:
+        - destination:
+            host: school-store
+            subset: v21
+            port:
+              number: 8080
+          weight: 100

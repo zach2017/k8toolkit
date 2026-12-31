@@ -1,0 +1,50 @@
+# SPREAD OUT (topology spread + pod anti-affinity).
+#
+# Node affinity decides WHICH rooms are allowed. These two decide how the
+# copies of one app are SHARED OUT among the allowed rooms.
+#
+#   topologySpreadConstraints  "keep the numbers even: no node may have more
+#                               than 1 extra copy compared with another"
+#   podAntiAffinity            "try not to sit next to another copy of me"
+#
+# Store:   do not put all the cashiers on one lane. If that lane's register
+#          breaks, the whole store stops.
+#
+# whenUnsatisfiable: ScheduleAnyway = a wish.  DoNotSchedule = a hard rule.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spread-out-demo
+  namespace: examples
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: spread-out-demo
+  template:
+    metadata:
+      labels:
+        app: spread-out-demo
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: spread-out-demo
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: spread-out-demo
+      containers:
+        - name: demo
+          image: school-store:1.0.0-java25
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}

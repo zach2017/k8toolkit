@@ -1,0 +1,43 @@
+# A RESERVED ROOM (taint + toleration + node affinity together).
+#
+# Node affinity pulls a pod TOWARD certain nodes. It does not keep OTHER pods
+# away from them. For a truly reserved node you need both halves:
+#
+#   1. TAINT the node = a "STAFF ONLY" sign that pushes everyone away:
+#        kubectl taint node school-worker3 reserved=payments:NoSchedule
+#        kubectl label node school-worker3 pool=payments
+#
+#   2. Give the chosen pods a TOLERATION = a staff badge that lets them past
+#      the sign, plus NODE AFFINITY so they go there and nowhere else.
+#
+# Remove the sign again:
+#        kubectl taint node school-worker3 reserved=payments:NoSchedule-
+#
+# School:  the teachers' lounge. The sign keeps students out (taint), the
+#          badge lets teachers in (toleration), and the timetable sends the
+#          staff meeting there (affinity).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reserved-room-demo
+  namespace: examples
+spec:
+  tolerations:
+    - key: reserved
+      operator: Equal
+      value: payments
+      effect: NoSchedule
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: pool
+                operator: In
+                values: ["payments"]
+  containers:
+    - name: demo
+      image: school-store:1.0.0-java25
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}

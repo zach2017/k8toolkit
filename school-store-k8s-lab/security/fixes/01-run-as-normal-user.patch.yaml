@@ -1,0 +1,15 @@
+# FIX 01 - Run as a normal user, never as root.
+#
+# This is a PATCH: it only lists the lines to change. Apply it with:
+#   kubectl -n practice patch deployment messy-store --patch-file <this file>
+#
+# To reuse it for another app, change the container "name" to match that app.
+spec:
+  template:
+    spec:
+      containers:
+        - name: messy-store
+          securityContext:
+            runAsNonRoot: true     # Kubernetes refuses to start the container as root
+            runAsUser: 10001       # a plain user number with no special powers
+            runAsGroup: 10001

@@ -1,0 +1,111 @@
+# =============================================================================
+# THE MESSY STORE - INSECURE ON PURPOSE.
+#
+#   !!  NEVER copy this file into a real cluster.  !!
+#
+# This is a practice target, like a crash-test car. It has nine safety
+# problems built in. The scanners and the check-*.sh scripts find them, and
+# each fix-*.sh script repairs exactly one.
+#
+#   PROBLEM 01  runs as root                  (the all-powerful user)
+#   PROBLEM 02  privileged, can gain powers   (master key to the node)
+#   PROBLEM 03  mounts the node's whole disk  (hostPath /)
+#   PROBLEM 04  password in plain text        (in a ConfigMap)
+#   PROBLEM 05  shared badge + cluster-admin  (can do ANYTHING in the cluster)
+#   PROBLEM 06  no resource limits            (can eat all the memory)
+#   PROBLEM 07  image tag "latest"            (nobody knows what is inside)
+#   PROBLEM 08  no network rules              (any pod may walk in)
+#   PROBLEM 09  namespace has no pod rules    (nothing stops the next mess)
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: practice               # PROBLEM 09: no pod-security labels on this namespace
+  labels:
+    purpose: security-practice
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: messy-store-config
+  namespace: practice
+data:
+  TODAYS_SPECIAL: "Mystery Meat"
+  DB_PASSWORD: "pretend-password-12345"   # PROBLEM 04: a password anyone can read
+---
+# PROBLEM 05: this gives the shared "default" badge of the practice namespace
+# the power to do anything, anywhere in the cluster.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: messy-store-is-cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: practice
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: messy-store
+  namespace: practice
+  labels:
+    app: messy-store
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: messy-store
+  template:
+    metadata:
+      labels:
+        app: messy-store
+    spec:
+      # PROBLEM 05: no serviceAccountName, so it uses the shared "default"
+      # badge, and Kubernetes hands the pod a key (token) for the API.
+      containers:
+        - name: messy-store
+          image: school-store:latest          # PROBLEM 07: "latest" is not a real version
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: APP_VERSION
+              value: messy
+          envFrom:
+            - configMapRef:
+                name: messy-store-config      # PROBLEM 04 arrives here as a plain variable
+          securityContext:
+            runAsUser: 0                      # PROBLEM 01: root
+            privileged: true                  # PROBLEM 02: master key to the node
+            allowPrivilegeEscalation: true    # PROBLEM 02: may gain even more power
+          volumeMounts:
+            - name: whole-node
+              mountPath: /host                # PROBLEM 03: the node's entire disk
+          # PROBLEM 06: no "resources:" at all
+      volumes:
+        - name: whole-node
+          hostPath:
+            path: /
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: messy-store
+  namespace: practice
+  labels:
+    app: messy-store
+spec:
+  selector:
+    app: messy-store
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+# PROBLEM 08: there is no NetworkPolicy in this namespace, so every pod in the
+# whole cluster can reach this Service.

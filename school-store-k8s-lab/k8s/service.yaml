@@ -1,0 +1,23 @@
+# The "CHECKOUT" sign.
+#
+# Shoppers do not look for one special cashier. They follow the CHECKOUT sign
+# and any open cashier helps them. A Service is that sign: one steady name
+# (school-store) in front of pods that come and go.
+#
+# Notice the selector only says app=school-store. It does NOT name a version,
+# so Java 17, 21 and 25 pods all stand behind the same sign. Istio decides
+# which version each shopper is sent to.
+apiVersion: v1
+kind: Service
+metadata:
+  name: school-store
+  namespace: school
+  labels:
+    app: school-store
+spec:
+  selector:
+    app: school-store
+  ports:
+    - name: http        # the name "http" tells Istio what kind of traffic this is
+      port: 8080
+      targetPort: http

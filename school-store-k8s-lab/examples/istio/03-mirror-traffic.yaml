@@ -1,0 +1,36 @@
+# DRESS REHEARSAL - mirror real traffic to the new version.
+#
+# Every shopper is served by Java 21 as usual. Istio also sends a COPY of
+# each request to Java 25 and throws that answer away. Shoppers never see it.
+# You watch the Java 25 logs and error counts under real load, with no risk.
+#
+# School:  the understudy says every line backstage while the real actor is
+#          on stage.
+#
+# Careful: the copy is a real request. Only mirror to an app where a repeated
+# request is harmless (reading is fine; "place an order" would happen twice).
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: school-store
+  namespace: school
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - school-store-gateway
+  http:
+    - route:
+        - destination:
+            host: school-store
+            subset: v21
+            port:
+              number: 8080
+          weight: 100
+      mirror:
+        host: school-store
+        subset: v25
+        port:
+          number: 8080
+      mirrorPercentage:
+        value: 100.0

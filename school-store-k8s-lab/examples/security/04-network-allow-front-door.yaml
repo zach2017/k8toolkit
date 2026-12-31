@@ -1,0 +1,31 @@
+# A NETWORK WALL FOR THE SCHOOL STORE ITSELF.
+#
+# "Only pods in the istio-system namespace (the front door lives there) may
+#  reach the School Store pods on port 8080."
+#
+# This is the same idea as the lab's fix 11 (the Istio guest list), one layer
+# lower. Fix 11 checks WHO is calling by ID badge. This wall checks WHERE the
+# call comes from. Using both is called defense in depth: two locks, so one
+# mistake does not leave the door open.
+#
+# School:  the hall monitor checks your ID (Istio) AND the classroom door is
+#          locked from the hallway side (NetworkPolicy).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-front-door-to-school-store
+  namespace: school
+spec:
+  podSelector:
+    matchLabels:
+      app: school-store
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+      ports:
+        - protocol: TCP
+          port: 8080

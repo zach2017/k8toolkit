@@ -1,0 +1,17 @@
+# FIX 06 (part 1) - Give the app a fair share and a ceiling.
+#
+#   requests = what the pod is promised (the scheduler uses this to pick a node)
+#   limits   = the most it may ever use (it is stopped if it goes over memory)
+#
+# Without a memory limit, one runaway app can starve every neighbor on its node.
+spec:
+  template:
+    spec:
+      containers:
+        - name: messy-store
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi

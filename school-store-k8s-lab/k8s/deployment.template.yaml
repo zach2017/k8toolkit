@@ -1,0 +1,156 @@
+# School Store - one Deployment per Java version.
+#
+# This is a TEMPLATE. The scripts replace __JAVA__ with 17, 21 or 25 and save
+# the finished file in the generated/ folder, so you can always read exactly
+# what was sent to the cluster.
+#
+# A Deployment is the shift schedule: "keep 2 cashiers of this kind working".
+# If one goes home sick (a pod crashes), Kubernetes brings in another.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: school-store-v__JAVA__
+  namespace: school
+  labels:
+    app: school-store
+    version: v__JAVA__
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5            # keep 5 old copies so "undo" has something to go back to
+  selector:
+    matchLabels:
+      app: school-store
+      version: v__JAVA__
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1                    # bring in 1 new cashier first...
+      maxUnavailable: 0              # ...and never have fewer than 2 working
+  template:
+    metadata:
+      labels:
+        app: school-store
+        version: v__JAVA__
+    spec:
+      serviceAccountName: school-store
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+
+      # ---- NODE AFFINITY: which classrooms may this class use? -------------
+      affinity:
+        nodeAffinity:
+          # REQUIRED = a must-have. "Our class MUST be in a room whose door
+          # sign says pool=apps." No such room? The pod waits (Pending).
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: pool
+                    operator: In
+                    values: ["apps"]
+          # PREFERRED = a nice-to-have. "We would LIKE a room with a smart
+          # board (speed=fast)." The scheduler tries, but will not refuse.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 80
+              preference:
+                matchExpressions:
+                  - key: speed
+                    operator: In
+                    values: ["fast"]
+
+      # Do not put all your eggs in one basket: spread the pods over
+      # different nodes, so one broken node cannot take them all out.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: school-store
+              version: v__JAVA__
+
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: school-store
+          # A full, exact tag. Never "latest" - you could not tell what is running.
+          image: school-store:1.0.0-java__JAVA__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: APP_VERSION
+              value: v__JAVA__
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          envFrom:
+            - configMapRef:
+                name: school-store-config-v1
+
+          # ---- Health checks: "is the cashier ready?" ----------------------
+          startupProbe:              # give Java time to start
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:            # only send shoppers when this passes
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:             # restart the pod if this keeps failing
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+
+          lifecycle:
+            preStop:                 # wait a moment so no new shoppers arrive mid-close
+              exec:
+                command: ["sleep", "5"]
+
+          resources:
+            requests:                # what the pod is promised
+              cpu: 50m
+              memory: 128Mi
+            limits:                  # the most it may ever use
+              memory: 256Mi
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+
+          volumeMounts:
+            - name: tmp              # Java needs one small place to scribble
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# "At least one register must always be open."
+# When a node is emptied for maintenance, Kubernetes will not take the
+# last cashier of this version away until another one is ready.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: school-store-v__JAVA__
+  namespace: school
+  labels:
+    app: school-store
+    version: v__JAVA__
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: school-store
+      version: v__JAVA__

@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>School Store Kubernetes lab</title>
+<meta name="claude:search" content="A one-page Kubernetes tutorial that explains node affinity, safe image upgrades with a hot backup, Istio VirtualService traffic shifting, rollback and security using a school and a grocery store. Readers follow numbered shell scripts on a kind cluster, tick off steps, open more-info popups, try a traffic slider and a scheduler demo, and take a quiz. Chalkboard and notebook look.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:wght@600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* School Store lab. Layout: a chalkboard hero with a live traffic demo, then a contents rail beside one reading column.
+     Light = notebook paper. Dark = the chalkboard itself. One accent: school-bus yellow. */
+  --paper: #F3F6F1; --card: #FFFFFF; --ink: #14241D; --muted: #52635A; --line: #D3DCD1;
+  --board: #1D4737; --chalk: #EEF4EC; --bus: #F0AE1B; --good: #1B7347; --bad: #B4371F; --link: #0E56A8;
+  --body: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0E1A15; --card: #16271F; --ink: #E6EEE4; --muted: #9FB2A7; --line: #2A4337;
+    --board: #08120E; --chalk: #E6EEE4; --bus: #F5BC3A; --good: #62CF98; --bad: #FF8F70; --link: #8FC2FF;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0E1A15; --card: #16271F; --ink: #E6EEE4; --muted: #9FB2A7; --line: #2A4337;
+  --board: #08120E; --chalk: #E6EEE4; --bus: #F5BC3A; --good: #62CF98; --bad: #FF8F70; --link: #8FC2FF;
+  color-scheme: dark;
+}
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--body); line-height: 1.6; }
+h1, h2, h3, h4 { text-wrap: balance; }
+:focus-visible { outline: 3px solid var(--bus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---- shared pieces ---- */
+.skip-link { position: absolute; left: -999px; top: 0.5rem; background: var(--bus); color: #1B1300; padding: 0.4rem 0.8rem; border-radius: 0.4rem; font-weight: 700; }
+.skip-link:focus { left: 0.5rem; z-index: 10; }
+main a, .toc a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+main :not(pre) > code, dialog :not(pre) > code { background: color-mix(in srgb, var(--bus) 24%, transparent); padding: 0.05em 0.3em; border-radius: 0.25em; font-size: 0.9em; overflow-wrap: anywhere; }
+.kicker { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin-bottom: 0.4rem; }
+.kicker::before { content: ""; display: inline-block; width: 1.5rem; height: 0.5rem; background: var(--bus); margin-right: 0.6rem; }
+.lead { font-size: 1.125rem; margin-top: 0.9rem; max-width: 68ch; }
+.prose-p { margin-top: 1rem; max-width: 68ch; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 0.6rem; padding: 1rem 1.25rem; }
+.like { margin-top: 0.5rem; color: var(--muted); }
+.like::before { content: "Like this: "; font-weight: 700; color: var(--ink); }
+.list { list-style: disc; padding-left: 1.3rem; margin-top: 0.3rem; }
+.list.numbered { list-style: decimal; }
+.rule { border-left: 3px solid var(--line); padding-left: 0.8rem; }
+
+/* ---- hero: the chalkboard ---- */
+.hero { background: var(--board); color: var(--chalk);
+  background-image: repeating-linear-gradient(to bottom, transparent 0 2.4rem, color-mix(in srgb, var(--chalk) 7%, transparent) 2.4rem calc(2.4rem + 1px)); }
+.marker { background: linear-gradient(transparent 62%, color-mix(in srgb, var(--bus) 85%, transparent) 62% 92%, transparent 92%); padding: 0 0.1em; }
+.board-card { border: 2px solid color-mix(in srgb, var(--chalk) 40%, transparent); border-radius: 0.8rem; padding: 1.25rem; background: color-mix(in srgb, var(--board) 82%, #000); }
+.chalk-btn { border: 1.5px solid var(--chalk); color: var(--chalk); border-radius: 999px; padding: 0.3rem 0.9rem; font-weight: 700; font-size: 0.9rem; }
+.chalk-btn:hover { background: color-mix(in srgb, var(--chalk) 18%, transparent); }
+.chalk-btn.danger { border-color: var(--bus); color: var(--bus); }
+#split { accent-color: var(--bus); }
+.lane { border: 1.5px dashed color-mix(in srgb, var(--chalk) 45%, transparent); border-radius: 0.6rem; padding: 0.75rem; min-width: 0; }
+.lane-name { font-weight: 700; }
+.lane-count { font-size: 0.85rem; opacity: 0.85; margin-top: 0.4rem; }
+.tag { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--bus); margin-left: 0.3rem; }
+.dots { display: flex; flex-wrap: wrap; gap: 0.35rem; min-height: 3.2rem; margin-top: 0.5rem; align-content: flex-start; }
+.dot { width: 0.9rem; height: 0.9rem; border-radius: 50%; background: var(--chalk); }
+.dot.new { background: var(--bus); }
+.yaml { background: rgba(0, 0, 0, 0.32); border-radius: 0.6rem; padding: 0.75rem; font-size: 0.78rem; line-height: 1.45; overflow-x: auto; white-space: pre; min-width: 0; }
+
+/* ---- contents rail ---- */
+.toc { padding: 1.5rem 0 0.5rem; align-self: start; }
+@media (min-width: 1024px) { .toc { position: sticky; top: 0; padding-top: 2rem; } }
+.toc a { color: var(--ink); text-decoration: none; display: inline-block; padding: 0.1rem 0; }
+.toc a:hover { text-decoration: underline; }
+.toc a[aria-current="true"] { font-weight: 700; box-shadow: inset 0 -0.45em 0 color-mix(in srgb, var(--bus) 55%, transparent); }
+.progress { height: 0.5rem; background: var(--line); border-radius: 999px; margin-top: 0.4rem; overflow: hidden; }
+#progress-bar { height: 100%; width: 0; background: var(--good); transition: width 0.3s; }
+
+/* ---- step cards: notebook pages with a yellow margin line ---- */
+.step { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--bus); border-radius: 0.6rem; padding: 1rem 1.25rem; min-width: 0; }
+.step.is-done { border-left-color: var(--good); }
+.done-label { display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; }
+.done-box { width: 1.1rem; height: 1.1rem; accent-color: var(--good); }
+.cmd { position: relative; margin-top: 0.75rem; }
+.cmd pre { background: var(--board); color: var(--chalk); border-radius: 0.5rem; padding: 0.8rem 5.2rem 0.8rem 0.9rem; overflow-x: auto; font-size: 0.85rem; line-height: 1.5; }
+.copy-btn { position: absolute; top: 0.45rem; right: 0.45rem; border: 1px solid color-mix(in srgb, var(--chalk) 60%, transparent); color: var(--chalk); background: var(--board); border-radius: 0.35rem; padding: 0.1rem 0.55rem; font-size: 0.78rem; font-weight: 700; }
+.copy-btn:hover { background: color-mix(in srgb, var(--chalk) 18%, var(--board)); }
+.more-btn { border: 1.5px solid var(--ink); border-radius: 999px; padding: 0.25rem 0.9rem; font-weight: 700; font-size: 0.9rem; }
+.more-btn:hover { background: var(--bus); color: #1B1300; border-color: var(--bus); }
+.action-btn { background: var(--ink); color: var(--paper); border-radius: 999px; padding: 0.5rem 1.2rem; font-weight: 700; }
+.action-btn:hover { background: var(--good); color: #fff; }
+
+/* ---- tables ---- */
+.table-wrap { overflow-x: auto; margin-top: 1rem; }
+.table-wrap table { width: 100%; min-width: 38rem; border-collapse: collapse; font-size: 0.95rem; }
+.table-wrap th { text-align: left; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 2px solid var(--ink); white-space: nowrap; }
+.table-wrap td { padding: 0.55rem 0.75rem 0.55rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+
+/* ---- demos, quiz, dialog ---- */
+.demo { background: var(--card); border: 2px solid var(--ink); border-radius: 0.8rem; padding: 1.25rem; }
+.room { border: 1.5px solid var(--line); border-radius: 0.6rem; padding: 0.75rem; background: var(--paper); min-width: 0; }
+.room.win { border-color: var(--bus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bus) 45%, transparent); }
+.verdict.ok { color: var(--good); }
+.verdict.no { color: var(--bad); }
+.field { width: 100%; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 0.4rem; background: var(--card); color: var(--ink); }
+.answer { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.6rem; margin-top: 0.3rem; border: 1.5px solid transparent; border-radius: 0.45rem; cursor: pointer; }
+.answer:hover { background: color-mix(in srgb, var(--bus) 14%, transparent); }
+.answer.right { border-color: var(--good); }
+.answer.wrong { border-color: var(--bad); }
+.feedback.good { color: var(--good); font-weight: 700; }
+.feedback.bad { color: var(--bad); font-weight: 700; }
+#more-dialog { max-width: min(40rem, 92vw); border: 2px solid var(--ink); border-radius: 0.8rem; padding: 1.25rem 1.5rem; background: var(--card); color: var(--ink); }
+#more-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+details.card > summary { list-style-position: outside; }
+
+</style>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+  // Tailwind reads its colors and fonts from the CSS variables above, so light and dark mode need no extra classes.
+  tailwind.config = { theme: { extend: {
+    colors: { paper: "var(--paper)", card: "var(--card)", ink: "var(--ink)", muted: "var(--muted)", line: "var(--line)", board: "var(--board)", chalk: "var(--chalk)", bus: "var(--bus)", good: "var(--good)", bad: "var(--bad)", link: "var(--link)" },
+    fontFamily: { display: ["Bricolage Grotesque", "ui-sans-serif", "system-ui", "sans-serif"], mono: ["JetBrains Mono", "ui-monospace", "Menlo", "monospace"] },
+  } } };
+</script>
+</head>
+<body>
+<a href="#main" class="skip-link">Skip to the tutorial</a>
+
+<header class="hero">
+  <div class="mx-auto max-w-6xl px-4 py-10 sm:py-14">
+    <p class="font-mono text-sm uppercase tracking-widest opacity-80">A hands-on lab for your laptop</p>
+    <h1 class="mt-3 max-w-3xl font-display text-4xl font-extrabold leading-none sm:text-6xl">Upgrade the app without closing the <span class="marker">store</span>.</h1>
+    <p class="mt-5 max-w-2xl text-lg opacity-90">Node affinity, safe upgrades with a hot backup, instant rollback and security, explained with a school and a grocery store.</p>
+    <p class="mt-4 font-mono text-sm opacity-80">25 step scripts &middot; 35 security scripts &middot; 20 example configs &middot; Java 17 &rarr; 21 &rarr; 25</p>
+
+    <div class="board-card mt-8" id="traffic-demo">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 class="font-display text-2xl font-extrabold">The greeter's card</h2>
+          <p class="mt-1 max-w-xl text-sm opacity-90">Twenty shoppers walk in. Drag the slider to send some of them to the new version. This is all an Istio VirtualService does.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="chalk-btn" data-split="10">Canary 10%</button>
+          <button type="button" class="chalk-btn" data-split="50">50%</button>
+          <button type="button" class="chalk-btn" data-split="100">Promote</button>
+          <button type="button" class="chalk-btn danger" data-split="0">Roll back</button>
+        </div>
+      </div>
+      <label class="mt-5 block text-sm font-bold" for="split">Share of shoppers sent to the new version (Java 25): <output id="split-out" for="split">0%</output></label>
+      <input type="range" id="split" min="0" max="100" step="5" value="0" class="mt-2 w-full">
+      <div class="mt-5 grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div class="lane"><p class="lane-name">Lane Java 21 <span id="old-tag" class="tag"></span></p><div class="dots" id="dots-old" aria-hidden="true"></div><p class="lane-count" id="count-old"></p></div>
+        <div class="lane"><p class="lane-name">Lane Java 25 <span id="new-tag" class="tag"></span></p><div class="dots" id="dots-new" aria-hidden="true"></div><p class="lane-count" id="count-new"></p></div>
+        <pre class="yaml" id="vs-yaml" aria-label="The VirtualService route that matches the slider"></pre>
+      </div>
+      <p class="mt-4 text-sm font-bold" id="split-note" aria-live="polite"></p>
+    </div>
+  </div>
+</header>
+
+<div class="mx-auto max-w-6xl px-4 lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-10">
+  <nav class="toc" aria-label="Contents">
+    <p class="font-mono text-xs uppercase tracking-widest text-muted">Contents</p>
+    <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 lg:block lg:space-y-1">
+      <li><a href="#cast" data-jump="cast">Meet the cast</a></li>
+      <li><a href="#affinity" data-jump="affinity">Node affinity</a></li>
+      <li><a href="#upgrade" data-jump="upgrade">Safe upgrades</a></li>
+      <li><a href="#lab" data-jump="lab">The lab</a></li>
+      <li><a href="#security" data-jump="security">Security</a></li>
+      <li><a href="#support" data-jump="support">Support guide</a></li>
+      <li><a href="#practices" data-jump="practices">Best practices</a></li>
+      <li><a href="#trouble" data-jump="trouble">Troubleshooting</a></li>
+      <li><a href="#quiz" data-jump="quiz">Quiz</a></li>
+      <li><a href="#references" data-jump="references">References</a></li>
+    </ul>
+    <div class="mt-4 max-w-xs">
+      <p class="text-sm font-bold" id="progress-text">0 of 25 steps done</p>
+      <div class="progress" aria-hidden="true"><div id="progress-bar"></div></div>
+      <button type="button" class="mt-2 text-sm underline" id="progress-reset">Clear my ticks</button>
+    </div>
+  </nav>
+
+  <main id="main">
+    
+<section id="cast" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Start here</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">Meet the cast</h2>
+  
+  <p class="lead">Kubernetes has a lot of new words. Each one is an everyday idea in a costume. Read a row from left to right: the word, what it means, then the same idea in a school and in a grocery store.</p>
+  <div class="table-wrap "><table><thead><tr><th>Kubernetes word</th><th>What it means</th><th>In a school</th><th>In a grocery store</th></tr></thead><tbody><tr><td><strong>Cluster</strong></td><td>A team of computers that work as one.</td><td>The whole school.</td><td>The whole grocery store.</td></tr><tr><td><strong>Node</strong></td><td>One computer in the team.</td><td>A classroom.</td><td>An aisle or a checkout lane.</td></tr><tr><td><strong>Pod</strong></td><td>One running copy of an app.</td><td>One class in session.</td><td>One cashier at a register.</td></tr><tr><td><strong>Image</strong></td><td>The sealed box an app is shipped in.</td><td>One edition of a textbook.</td><td>A labeled can on the shelf.</td></tr><tr><td><strong>Deployment</strong></td><td>A promise: &quot;always keep N copies running&quot;.</td><td>The timetable: this class always has 2 groups.</td><td>The shift schedule: always 2 cashiers.</td></tr><tr><td><strong>Label</strong></td><td>A name tag you can stick on anything.</td><td>The sign on a classroom door.</td><td>An aisle sign: FREEZER, BAKERY.</td></tr><tr><td><strong>Node affinity</strong></td><td>A rule about which nodes a pod may use.</td><td>&quot;Science needs the room with sinks.&quot;</td><td>&quot;Ice cream goes in the freezer aisle.&quot;</td></tr><tr><td><strong>Service</strong></td><td>One steady name in front of pods that come and go.</td><td>&quot;Math&quot; on the timetable, whichever room it is in.</td><td>The CHECKOUT sign. Any open cashier will do.</td></tr><tr><td><strong>Namespace</strong></td><td>A fenced-off area inside the cluster.</td><td>One wing of the school.</td><td>One department of the store.</td></tr><tr><td><strong>Istio</strong></td><td>A helper layer that steers and protects traffic.</td><td>The hall monitors.</td><td>The greeters at the door.</td></tr><tr><td><strong>VirtualService</strong></td><td>The traffic rules: which share goes where.</td><td>The hall monitor's instruction card.</td><td>The greeter's card: &quot;9 of 10 shoppers to lane 1&quot;.</td></tr><tr><td><strong>DestinationRule</strong></td><td>Sorts pods into named groups (subsets).</td><td>The list that names each room.</td><td>Name tags on the checkout lanes.</td></tr><tr><td><strong>Canary</strong></td><td>A small share of users tries the new version first.</td><td>A pilot class tries the new lesson.</td><td>The free-sample table.</td></tr><tr><td><strong>Hot backup</strong></td><td>The old version, still running, getting 0% of traffic.</td><td>The substitute teacher who is already in the building.</td><td>A second register, open and staffed, with no line.</td></tr><tr><td><strong>Rollback</strong></td><td>Sending everyone back to the old version.</td><td>&quot;Everybody back to the old room.&quot;</td><td>Close the new lane, reopen the old one.</td></tr><tr><td><strong>ConfigMap</strong></td><td>Settings kept outside the image.</td><td>The bell schedule on the wall.</td><td>The &quot;today's special&quot; chalkboard.</td></tr></tbody></table></div>
+</section>
+    
+<section id="affinity" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Part 1</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">Node affinity: which room may a class use?</h2>
+  
+  <p class="prose-p">A new pod needs a node to run on. The part of Kubernetes that picks the node is called the <strong>scheduler</strong>. Without rules it picks any node with enough room. <strong>Node affinity</strong> is how you give it rules.</p><p class="prose-p">It works in two halves. First you put <strong>labels</strong> on nodes. A label is only a sign on a door: <code>pool=apps</code>, <code>speed=fast</code>. Then each pod carries a rule that reads those signs.</p>
+  <div class="mt-6 grid gap-4 md:grid-cols-2">
+    <div class="card"><h3 class="font-display text-xl font-extrabold">Must-have</h3><p class="mt-1 break-words text-sm"><code>requiredDuringSchedulingIgnoredDuringExecution</code></p><p class="mt-3">The pod may ONLY use nodes that match. No match means the pod waits (status <code>Pending</code>).</p><p class="like">Ice cream MUST go in the freezer aisle. No freezer, no ice cream on the shelf.</p></div><div class="card"><h3 class="font-display text-xl font-extrabold">Nice-to-have</h3><p class="mt-1 break-words text-sm"><code>preferredDuringSchedulingIgnoredDuringExecution</code></p><p class="mt-3">The scheduler tries to grant the wish and gives matching nodes extra points (the weight). It never refuses.</p><p class="like">Bread SHOULD be near the front. If the front is full, any shelf will do.</p></div>
+  </div>
+  <p class="prose-p">Both names end in <strong>IgnoredDuringExecution</strong>. That means: the rule is checked when the pod is placed, and ignored afterwards. If you change a door sign later, the pods already inside stay put. Only new pods read the new sign.</p>
+  <p class="prose-p">In this lab the School Store MUST run on <code>pool=apps</code> and would LIKE <code>speed=fast</code>. Two workers have those signs. The third is <code>pool=spare</code>, so it stays empty until you change a sign or a rule.</p>
+
+  <div class="demo mt-8" id="affinity-demo">
+    <h3 class="font-display text-2xl font-extrabold">Try it: be the scheduler</h3>
+    <p class="mt-1 text-muted">Change the door signs and the rule. See which rooms are allowed and which one wins.</p>
+    <div class="mt-4 grid gap-3 sm:grid-cols-3">
+      
+      <div class="room" data-room="0">
+        <p class="font-mono text-sm font-semibold">school-worker</p>
+        <label class="mt-2 block text-sm" for="room-pool-0">Door sign: pool</label>
+        <select id="room-pool-0" class="field"><option value="apps" selected>apps</option><option value="spare">spare</option></select>
+        <label class="mt-2 flex items-center gap-2 text-sm" for="room-fast-0"><input type="checkbox" id="room-fast-0" checked> speed=fast</label>
+        <p class="verdict mt-3 text-sm font-bold" id="room-verdict-0"></p>
+      </div>
+      <div class="room" data-room="1">
+        <p class="font-mono text-sm font-semibold">school-worker2</p>
+        <label class="mt-2 block text-sm" for="room-pool-1">Door sign: pool</label>
+        <select id="room-pool-1" class="field"><option value="apps" selected>apps</option><option value="spare">spare</option></select>
+        <label class="mt-2 flex items-center gap-2 text-sm" for="room-fast-1"><input type="checkbox" id="room-fast-1" checked> speed=fast</label>
+        <p class="verdict mt-3 text-sm font-bold" id="room-verdict-1"></p>
+      </div>
+      <div class="room" data-room="2">
+        <p class="font-mono text-sm font-semibold">school-worker3</p>
+        <label class="mt-2 block text-sm" for="room-pool-2">Door sign: pool</label>
+        <select id="room-pool-2" class="field"><option value="apps">apps</option><option value="spare" selected>spare</option></select>
+        <label class="mt-2 flex items-center gap-2 text-sm" for="room-fast-2"><input type="checkbox" id="room-fast-2"> speed=fast</label>
+        <p class="verdict mt-3 text-sm font-bold" id="room-verdict-2"></p>
+      </div>
+    </div>
+    <div class="mt-4 grid gap-3 sm:grid-cols-2">
+      <div><label class="block text-sm font-bold" for="rule-pool">Must-have: pool is</label>
+        <select id="rule-pool" class="field"><option value="apps" selected>apps</option><option value="spare">spare</option><option value="lab">lab (no room has this sign)</option></select></div>
+      <div class="flex items-end"><label class="flex items-center gap-2 text-sm font-bold" for="rule-fast"><input type="checkbox" id="rule-fast" checked> Nice-to-have: speed is fast (80 points)</label></div>
+    </div>
+    <p class="mt-4 rounded-md border border-line bg-paper p-3 font-bold" id="affinity-result" aria-live="polite"></p>
+  </div>
+
+  <h3 class="mt-10 font-display text-2xl font-extrabold">Three cousins of node affinity</h3>
+  <ul class="mt-3 space-y-2"><li><strong>Taint and toleration.</strong> The opposite direction. A taint is a STAFF ONLY sign that pushes pods away. A toleration is a staff badge that lets one pod past it.</li><li><strong>Topology spread.</strong> Keeps copies of one app evenly spread over nodes, so one broken node cannot take them all.</li><li><strong>Pod anti-affinity.</strong> &quot;Do not sit next to another copy of me.&quot;</li></ul>
+  <p class="prose-p">Ready-made examples of all of these are in <code>examples/node-affinity/</code>.</p>
+</section>
+    
+<section id="upgrade" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Part 2</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">Safe upgrades: a hot backup and a fast way back</h2>
+  
+  <p class="lead">Upgrading means swapping the image a pod runs: here, the same app on Java 17, then 21, then 25. The risky way is to replace the old version and hope. The safe way is to run the new version <strong>beside</strong> the old one and move the shoppers over a few at a time.</p>
+  <ol class="beats mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <li class="card"><p class="font-mono text-sm text-muted">Beat 1</p><h3 class="font-display text-xl font-extrabold">Start beside</h3><p class="mt-1">Deploy the new version next to the old one.</p><p class="like">New cashiers log in to their registers.</p></li><li class="card"><p class="font-mono text-sm text-muted">Beat 2</p><h3 class="font-display text-xl font-extrabold">Zero traffic</h3><p class="mt-1">The new version gets 0% of the shoppers.</p><p class="like">The greeter's card still says: everyone to the old lane.</p></li><li class="card"><p class="font-mono text-sm text-muted">Beat 3</p><h3 class="font-display text-xl font-extrabold">Canary</h3><p class="mt-1">Send 10%, then 50%. Test after each change.</p><p class="like">The free-sample table.</p></li><li class="card"><p class="font-mono text-sm text-muted">Beat 4</p><h3 class="font-display text-xl font-extrabold">Promote</h3><p class="mt-1">Send 100% to the new version.</p><p class="like">Everyone to the new lane.</p></li><li class="card"><p class="font-mono text-sm text-muted">Beat 5</p><h3 class="font-display text-xl font-extrabold">Hot backup</h3><p class="mt-1">Keep the old version running with 0%.</p><p class="like">The old lane stays open and staffed, just in case.</p></li><li class="card"><p class="font-mono text-sm text-muted">Beat 6</p><h3 class="font-display text-xl font-extrabold">Retire</h3><p class="mt-1">After a calm bake time, remove the old version.</p><p class="like">Old textbooks go to the storage room.</p></li>
+  </ol>
+  <p class="prose-p">The rollback is fast because of step five. The old pods never stopped, so going back is only a new card for the greeter. Nothing has to download or start.</p>
+  <h3 class="mt-8 font-display text-2xl font-extrabold">How warm is your backup?</h3>
+  <div class="table-wrap "><table><thead><tr><th>Kind</th><th>What is kept</th><th>Time to go back</th><th>In the store</th></tr></thead><tbody><tr><td><strong>Hot</strong></td><td>Old pods running and ready, 0% of traffic.</td><td>Seconds</td><td>A cashier standing at an open register.</td></tr><tr><td><strong>Warm</strong></td><td>Old Deployment kept but scaled to 0 pods.</td><td>About a minute (pods must start)</td><td>A cashier in the break room.</td></tr><tr><td><strong>Cold</strong></td><td>Only the old image is kept.</td><td>Minutes (deploy again)</td><td>A cashier at home.</td></tr></tbody></table></div>
+  <p class="prose-p">Scroll to the top and drag the slider to see the greeter's card change.</p>
+</section>
+    
+<section id="lab" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Part 3</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">The lab, one script at a time</h2>
+  
+  <p class="lead">Every script does one task and says so at the top. Run them in order from the <code>scripts/</code> folder. Tick a step when it is done. Your ticks are saved in this browser.</p>
+  <div class="card mt-4"><p class="font-bold">Before you start</p>
+    <p class="mt-1">You need Docker, kind, kubectl, istioctl and curl, and about 8 GB of memory for Docker. On Windows use WSL 2. Step 01 checks all of this for you.</p>
+    <div class="cmd"><pre><code>cd school-store-k8s-lab/scripts
+./01-check-tools.sh</code></pre><button type="button" class="copy-btn" data-copy="cd school-store-k8s-lab/scripts
+./01-check-tools.sh">Copy</button></div>
+  </div>
+  
+  <div class="phase mt-10" id="phase-build">
+    <h3 class="font-display text-2xl font-extrabold">Build the school</h3>
+    <p class="text-muted">Steps 01 to 05: a cluster, door signs and the greeters</p>
+    <div class="mt-4 space-y-4">
+  <article class="step" id="step-01">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-01"><input type="checkbox" class="done-box" id="done-01" data-step="01"><span class="font-mono text-sm font-semibold">Step 01</span></label>
+      <h4 class="font-display text-xl font-extrabold">Check your backpack</h4>
+    </div>
+    <p class="mt-2">Checks that Docker, kind, kubectl, istioctl and curl are installed and that Docker is running. It changes nothing.</p>
+    <p class="like">Before a field trip the teacher checks shoes, lunch and permission slips. No slip, no trip.</p>
+    <div class="cmd"><pre><code>./01-check-tools.sh</code></pre><button type="button" class="copy-btn" data-copy="./01-check-tools.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Five lines that say OK, then the version of each tool.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-01">More info</button></p>
+  </article>
+  <article class="step" id="step-02">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-02"><input type="checkbox" class="done-box" id="done-02" data-step="02"><span class="font-mono text-sm font-semibold">Step 02</span></label>
+      <h4 class="font-display text-xl font-extrabold">Build the school</h4>
+    </div>
+    <p class="mt-2">Creates a kind cluster named <code>school</code>: one control-plane node and three worker nodes.</p>
+    <p class="like">One school office and three empty classrooms.</p>
+    <div class="cmd"><pre><code>./02-create-cluster.sh</code></pre><button type="button" class="copy-btn" data-copy="./02-create-cluster.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> <code>kubectl get nodes</code> lists four nodes, all <code>Ready</code>.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-02">More info</button></p>
+  </article>
+  <article class="step" id="step-03">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-03"><input type="checkbox" class="done-box" id="done-03" data-step="03"><span class="font-mono text-sm font-semibold">Step 03</span></label>
+      <h4 class="font-display text-xl font-extrabold">Put signs on the doors</h4>
+    </div>
+    <p class="mt-2">Labels the workers: two get <code>pool=apps speed=fast</code>, one gets <code>pool=spare speed=standard</code>.</p>
+    <p class="like">Hanging signs on classroom doors: CLASSROOM, HAS A SMART BOARD, SPARE ROOM.</p>
+    <div class="cmd"><pre><code>./03-label-nodes.sh</code></pre><button type="button" class="copy-btn" data-copy="./03-label-nodes.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> A table of nodes with POOL and SPEED columns.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-03">More info</button></p>
+  </article>
+  <article class="step" id="step-04">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-04"><input type="checkbox" class="done-box" id="done-04" data-step="04"><span class="font-mono text-sm font-semibold">Step 04</span></label>
+      <h4 class="font-display text-xl font-extrabold">Hire the greeters</h4>
+    </div>
+    <p class="mt-2">Installs Istio: the control plane (<code>istiod</code>) and the ingress gateway.</p>
+    <p class="like"><code>istiod</code> is the head greeter who hands out instructions. The ingress gateway is the doorman at the front door.</p>
+    <div class="cmd"><pre><code>./04-install-istio.sh</code></pre><button type="button" class="copy-btn" data-copy="./04-install-istio.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Two pods in <code>istio-system</code>, both Running.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-04">More info</button></p>
+  </article>
+  <article class="step" id="step-05">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-05"><input type="checkbox" class="done-box" id="done-05" data-step="05"><span class="font-mono text-sm font-semibold">Step 05</span></label>
+      <h4 class="font-display text-xl font-extrabold">Open a wing for the app</h4>
+    </div>
+    <p class="mt-2">Creates the <code>school</code> namespace with the label <code>istio-injection=enabled</code>.</p>
+    <p class="like">Opening one wing of the building. Every pod that moves in gets a helper standing next to it.</p>
+    <div class="cmd"><pre><code>./05-create-namespace.sh</code></pre><button type="button" class="copy-btn" data-copy="./05-create-namespace.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> The namespace and its labels.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-05">More info</button></p>
+  </article></div>
+  </div>
+  <div class="phase mt-10" id="phase-open">
+    <h3 class="font-display text-2xl font-extrabold">Open the store on Java 17</h3>
+    <p class="text-muted">Steps 06 to 10: images, the first version and the first traffic rule</p>
+    <div class="mt-4 space-y-4">
+  <article class="step" id="step-06">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-06"><input type="checkbox" class="done-box" id="done-06" data-step="06"><span class="font-mono text-sm font-semibold">Step 06</span></label>
+      <h4 class="font-display text-xl font-extrabold">Bake three images</h4>
+    </div>
+    <p class="mt-2">Builds the same app three times: on Java 17, 21 and 25. Each image gets an exact tag such as <code>school-store:1.0.0-java21</code>.</p>
+    <p class="like">Three editions of one textbook. Same lessons, newer paper.</p>
+    <div class="cmd"><pre><code>./06-build-images.sh</code></pre><button type="button" class="copy-btn" data-copy="./06-build-images.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> <code>docker images school-store</code> lists three tags.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-06">More info</button></p>
+  </article>
+  <article class="step" id="step-07">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-07"><input type="checkbox" class="done-box" id="done-07" data-step="07"><span class="font-mono text-sm font-semibold">Step 07</span></label>
+      <h4 class="font-display text-xl font-extrabold">Carry the images in</h4>
+    </div>
+    <p class="mt-2">Copies the three images from your laptop into the kind nodes.</p>
+    <p class="like">The delivery truck brings boxes from the warehouse to the store's back room.</p>
+    <div class="cmd"><pre><code>./07-load-images.sh</code></pre><button type="button" class="copy-btn" data-copy="./07-load-images.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Three &quot;loaded&quot; messages.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-07">More info</button></p>
+  </article>
+  <article class="step" id="step-08">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-08"><input type="checkbox" class="done-box" id="done-08" data-step="08"><span class="font-mono text-sm font-semibold">Step 08</span></label>
+      <h4 class="font-display text-xl font-extrabold">Open the store on Java 17</h4>
+    </div>
+    <p class="mt-2">Deploys two pods of the Java 17 version, with the node affinity rule.</p>
+    <p class="like">Two cashiers start their shift, and the timetable says which rooms they may use.</p>
+    <div class="cmd"><pre><code>./08-deploy-java17.sh</code></pre><button type="button" class="copy-btn" data-copy="./08-deploy-java17.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Both pods land on <code>school-worker</code> and <code>school-worker2</code>. <code>school-worker3</code> stays empty.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-08">More info</button></p>
+  </article>
+  <article class="step" id="step-09">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-09"><input type="checkbox" class="done-box" id="done-09" data-step="09"><span class="font-mono text-sm font-semibold">Step 09</span></label>
+      <h4 class="font-display text-xl font-extrabold">Open the front door</h4>
+    </div>
+    <p class="mt-2">Creates the Gateway, the DestinationRule and the first VirtualService: 100% of traffic to Java 17.</p>
+    <p class="like">Unlock the front door, hang name tags on the lanes, and hand the greeter the first card.</p>
+    <div class="cmd"><pre><code>./09-apply-routing.sh</code></pre><button type="button" class="copy-btn" data-copy="./09-apply-routing.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> A bar that shows <code>Java 17  100%</code>.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-09">More info</button></p>
+  </article>
+  <article class="step" id="step-10">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-10"><input type="checkbox" class="done-box" id="done-10" data-step="10"><span class="font-mono text-sm font-semibold">Step 10</span></label>
+      <h4 class="font-display text-xl font-extrabold">Send pretend shoppers</h4>
+    </div>
+    <p class="mt-2">Sends 50 requests through the front door and counts which Java version answered each one. It changes nothing.</p>
+    <p class="like">Fifty pretend shoppers walk in. You count who served them.</p>
+    <div class="cmd"><pre><code>./10-test-traffic.sh</code></pre><button type="button" class="copy-btn" data-copy="./10-test-traffic.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> <code>Java 17 : 50 (100%)</code> and one full answer from the app.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-10">More info</button></p>
+  </article></div>
+  </div>
+  <div class="phase mt-10" id="phase-java21">
+    <h3 class="font-display text-2xl font-extrabold">Upgrade to Java 21</h3>
+    <p class="text-muted">Steps 11 to 14: beside, canary, promote, retire</p>
+    <div class="mt-4 space-y-4">
+  <article class="step" id="step-11">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-11"><input type="checkbox" class="done-box" id="done-11" data-step="11"><span class="font-mono text-sm font-semibold">Step 11</span></label>
+      <h4 class="font-display text-xl font-extrabold">Bring in Java 21, with no shoppers</h4>
+    </div>
+    <p class="mt-2">Deploys the Java 21 version next to Java 17. It gets 0% of the traffic.</p>
+    <p class="like">New cashiers arrive and log in. The greeter's card still sends everyone to the old lane.</p>
+    <div class="cmd"><pre><code>./11-deploy-java21.sh</code></pre><button type="button" class="copy-btn" data-copy="./11-deploy-java21.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Four pods (two per version) and a bar that still shows <code>Java 17  100%</code>.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-11">More info</button></p>
+  </article>
+  <article class="step" id="step-12">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-12"><input type="checkbox" class="done-box" id="done-12" data-step="12"><span class="font-mono text-sm font-semibold">Step 12</span></label>
+      <h4 class="font-display text-xl font-extrabold">Taste test: 10%, then 50%</h4>
+    </div>
+    <p class="mt-2">Changes the split between Java 17 and Java 21. Default 10%. Run it again with <code>50</code>.</p>
+    <p class="like">The free-sample table. A few shoppers try the new recipe before it goes on every shelf.</p>
+    <div class="cmd"><pre><code>./12-canary-java21.sh        # 10%
+./10-test-traffic.sh
+./12-canary-java21.sh 50     # 50%
+./10-test-traffic.sh</code></pre><button type="button" class="copy-btn" data-copy="./12-canary-java21.sh        # 10%
+./10-test-traffic.sh
+./12-canary-java21.sh 50     # 50%
+./10-test-traffic.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Two bars, for example <code>Java 17  90%</code> and <code>Java 21  10%</code>.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-12">More info</button></p>
+  </article>
+  <article class="step" id="step-13">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-13"><input type="checkbox" class="done-box" id="done-13" data-step="13"><span class="font-mono text-sm font-semibold">Step 13</span></label>
+      <h4 class="font-display text-xl font-extrabold">Promote Java 21</h4>
+    </div>
+    <p class="mt-2">Sends 100% of traffic to Java 21. Java 17 keeps running with 0%.</p>
+    <p class="like">Everyone to the new lane. The old lane stays open and staffed with no line: the hot backup.</p>
+    <div class="cmd"><pre><code>./13-promote-java21.sh</code></pre><button type="button" class="copy-btn" data-copy="./13-promote-java21.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> <code>Java 21  100%</code> and <code>Java 17    0%</code>.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-13">More info</button></p>
+  </article>
+  <article class="step" id="step-14">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-14"><input type="checkbox" class="done-box" id="done-14" data-step="14"><span class="font-mono text-sm font-semibold">Step 14</span></label>
+      <h4 class="font-display text-xl font-extrabold">Retire Java 17</h4>
+    </div>
+    <p class="mt-2">Removes the Java 17 Deployment. It refuses if Java 17 still gets any traffic.</p>
+    <p class="like">The old textbooks go to storage, but only after the new edition has been used for a while with no surprises.</p>
+    <div class="cmd"><pre><code>./14-retire-java17.sh</code></pre><button type="button" class="copy-btn" data-copy="./14-retire-java17.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Only Java 21 pods remain.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-14">More info</button></p>
+  </article></div>
+  </div>
+  <div class="phase mt-10" id="phase-java25">
+    <h3 class="font-display text-2xl font-extrabold">Upgrade to Java 25, then practice the rollback</h3>
+    <p class="text-muted">Steps 15 to 18: the same pattern, plus the fire drill</p>
+    <div class="mt-4 space-y-4">
+  <article class="step" id="step-15">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-15"><input type="checkbox" class="done-box" id="done-15" data-step="15"><span class="font-mono text-sm font-semibold">Step 15</span></label>
+      <h4 class="font-display text-xl font-extrabold">Bring in Java 25, with no shoppers</h4>
+    </div>
+    <p class="mt-2">Deploys the Java 25 version next to Java 21. 0% of traffic.</p>
+    <p class="like">Same as step 11. Good upgrades are boring: the same small steps every time.</p>
+    <div class="cmd"><pre><code>./15-deploy-java25.sh</code></pre><button type="button" class="copy-btn" data-copy="./15-deploy-java25.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Java 21 and Java 25 pods side by side.</p>
+    
+  </article>
+  <article class="step" id="step-16">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-16"><input type="checkbox" class="done-box" id="done-16" data-step="16"><span class="font-mono text-sm font-semibold">Step 16</span></label>
+      <h4 class="font-display text-xl font-extrabold">Taste test Java 25</h4>
+    </div>
+    <p class="mt-2">Changes the split between Java 21 and Java 25. Default 10%.</p>
+    <p class="like">The sample table again.</p>
+    <div class="cmd"><pre><code>./16-canary-java25.sh
+./10-test-traffic.sh</code></pre><button type="button" class="copy-btn" data-copy="./16-canary-java25.sh
+./10-test-traffic.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> <code>Java 21  90%</code> and <code>Java 25  10%</code>.</p>
+    
+  </article>
+  <article class="step" id="step-17">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-17"><input type="checkbox" class="done-box" id="done-17" data-step="17"><span class="font-mono text-sm font-semibold">Step 17</span></label>
+      <h4 class="font-display text-xl font-extrabold">Promote Java 25</h4>
+    </div>
+    <p class="mt-2">Sends 100% to Java 25. Java 21 stays as the hot backup.</p>
+    <p class="like">Everyone to the newest lane.</p>
+    <div class="cmd"><pre><code>./17-promote-java25.sh</code></pre><button type="button" class="copy-btn" data-copy="./17-promote-java25.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> <code>Java 25  100%</code> and <code>Java 21    0%</code>.</p>
+    
+  </article>
+  <article class="step" id="step-18">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-18"><input type="checkbox" class="done-box" id="done-18" data-step="18"><span class="font-mono text-sm font-semibold">Step 18</span></label>
+      <h4 class="font-display text-xl font-extrabold">Roll back</h4>
+    </div>
+    <p class="mt-2">Sends 100% back to Java 21. It refuses if Java 21 has no ready pods.</p>
+    <p class="like">A fire drill. You practice on a calm day so that on a bad day everyone knows the way out.</p>
+    <div class="cmd"><pre><code>./18-rollback-to-java21.sh</code></pre><button type="button" class="copy-btn" data-copy="./18-rollback-to-java21.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> <code>Java 21  100%</code>, and the number of seconds it took.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-18">More info</button></p>
+  </article></div>
+  </div>
+  <div class="phase mt-10" id="phase-day2">
+    <h3 class="font-display text-2xl font-extrabold">Day-2 support: nodes, affinity and settings</h3>
+    <p class="text-muted">Steps 19 to 25: the jobs you do after launch day</p>
+    <div class="mt-4 space-y-4">
+  <article class="step" id="step-19">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-19"><input type="checkbox" class="done-box" id="done-19" data-step="19"><span class="font-mono text-sm font-semibold">Step 19</span></label>
+      <h4 class="font-display text-xl font-extrabold">Show the seating chart</h4>
+    </div>
+    <p class="mt-2">Shows the nodes and their labels, which pod sits on which node, and the traffic split. It changes nothing.</p>
+    <p class="like">The seating chart on the classroom wall.</p>
+    <div class="cmd"><pre><code>./19-show-placement.sh</code></pre><button type="button" class="copy-btn" data-copy="./19-show-placement.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> Three small tables. Run it whenever you wonder where things are.</p>
+    
+  </article>
+  <article class="step" id="step-20">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-20"><input type="checkbox" class="done-box" id="done-20" data-step="20"><span class="font-mono text-sm font-semibold">Step 20</span></label>
+      <h4 class="font-display text-xl font-extrabold">Change a door sign</h4>
+    </div>
+    <p class="mt-2">Changes the <code>pool</code> label on one node. Default: <code>school-worker3</code> becomes <code>pool=apps</code>.</p>
+    <p class="like">Turning the spare room into a classroom by changing its sign.</p>
+    <div class="cmd"><pre><code>./20-change-node-labels.sh                        # worker3 -&gt; pool=apps
+./20-change-node-labels.sh school-worker3 spare   # put it back</code></pre><button type="button" class="copy-btn" data-copy="./20-change-node-labels.sh                        # worker3 -&gt; pool=apps
+./20-change-node-labels.sh school-worker3 spare   # put it back">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> The sign changed, and nobody moved.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-20">More info</button></p>
+  </article>
+  <article class="step" id="step-21">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-21"><input type="checkbox" class="done-box" id="done-21" data-step="21"><span class="font-mono text-sm font-semibold">Step 21</span></label>
+      <h4 class="font-display text-xl font-extrabold">Change which rooms a class may use</h4>
+    </div>
+    <p class="mt-2">Changes the must-have rule of one Deployment to another pool and moves its pods with a rolling update.</p>
+    <p class="like">The class moves to the new wing one group at a time. Nobody stands in the hallway.</p>
+    <div class="cmd"><pre><code>./21-change-node-affinity.sh 21 spare   # Java 21 -&gt; pool=spare
+./21-change-node-affinity.sh 21 apps    # and back</code></pre><button type="button" class="copy-btn" data-copy="./21-change-node-affinity.sh 21 spare   # Java 21 -&gt; pool=spare
+./21-change-node-affinity.sh 21 apps    # and back">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> The pods of that version now sit on the node with the new sign.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-21">More info</button></p>
+  </article>
+  <article class="step" id="step-22">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-22"><input type="checkbox" class="done-box" id="done-22" data-step="22"><span class="font-mono text-sm font-semibold">Step 22</span></label>
+      <h4 class="font-display text-xl font-extrabold">Empty a room for repairs</h4>
+    </div>
+    <p class="mt-2">Cordons and drains one node: closes it and moves its pods elsewhere.</p>
+    <p class="like">ROOM CLOSED sign on the door, then everyone inside is walked to another room.</p>
+    <div class="cmd"><pre><code>./22-drain-node.sh</code></pre><button type="button" class="copy-btn" data-copy="./22-drain-node.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> The node shows <code>SchedulingDisabled</code> and its pods now run on other nodes.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-22">More info</button></p>
+  </article>
+  <article class="step" id="step-23">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-23"><input type="checkbox" class="done-box" id="done-23" data-step="23"><span class="font-mono text-sm font-semibold">Step 23</span></label>
+      <h4 class="font-display text-xl font-extrabold">Reopen the room</h4>
+    </div>
+    <p class="mt-2">Uncordons the node so new pods may be placed on it again.</p>
+    <p class="like">Taking the ROOM CLOSED sign down.</p>
+    <div class="cmd"><pre><code>./23-uncordon-node.sh</code></pre><button type="button" class="copy-btn" data-copy="./23-uncordon-node.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> The node is <code>Ready</code> again. Pods that moved away do not come back by themselves.</p>
+    
+  </article>
+  <article class="step" id="step-24">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-24"><input type="checkbox" class="done-box" id="done-24" data-step="24"><span class="font-mono text-sm font-semibold">Step 24</span></label>
+      <h4 class="font-display text-xl font-extrabold">Change a setting safely</h4>
+    </div>
+    <p class="mt-2">Creates a NEW ConfigMap with a new &quot;today's special&quot; and points one version at it. The pods restart one at a time.</p>
+    <p class="like">Write a new chalkboard and swap the boards. The old board goes behind the counter, not in the trash.</p>
+    <div class="cmd"><pre><code>./24-change-config.sh &quot;Grape Juice&quot;
+./10-test-traffic.sh</code></pre><button type="button" class="copy-btn" data-copy="./24-change-config.sh &quot;Grape Juice&quot;
+./10-test-traffic.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> The traffic test shows the new special in the app's answer.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-24">More info</button></p>
+  </article>
+  <article class="step" id="step-25">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <label class="done-label" for="done-25"><input type="checkbox" class="done-box" id="done-25" data-step="25"><span class="font-mono text-sm font-semibold">Step 25</span></label>
+      <h4 class="font-display text-xl font-extrabold">Undo the last change</h4>
+    </div>
+    <p class="mt-2">Rewinds one Deployment to how it was before its last change (<code>kubectl rollout undo</code>).</p>
+    <p class="like">The teacher flips the lesson plan back one page.</p>
+    <div class="cmd"><pre><code>./25-undo-last-change.sh</code></pre><button type="button" class="copy-btn" data-copy="./25-undo-last-change.sh">Copy</button></div>
+    <p class="mt-2 text-sm"><strong>Look for:</strong> The change history, then the pods restarting with the previous settings.</p>
+    <p class="mt-3"><button type="button" class="more-btn" data-more="more-step-25">More info</button></p>
+  </article></div>
+  </div>
+  <h3 class="mt-10 font-display text-2xl font-extrabold">Helper scripts</h3>
+  <div class="table-wrap "><table><thead><tr><th>Script</th><th>What it does</th></tr></thead><tbody><tr><td><code>open-front-door.sh</code></td><td>Holds the front door open on <code>http://localhost:8080</code> so you can use a browser.</td></tr><tr><td><code>run-all-steps.sh</code></td><td>Runs steps 01 to 18 in order, pausing between them. <code>AUTO=1</code> skips the pauses.</td></tr><tr><td><code>99-cleanup.sh</code></td><td>Deletes the whole kind cluster.</td></tr><tr><td><code>lib.sh</code></td><td>Shared settings and helpers. Every script loads it. Read <code>set_traffic</code> to see how the greeter's card is written.</td></tr></tbody></table></div>
+</section>
+    
+<section id="security" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Part 4</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">Security: make a mess on purpose, then find and fix it</h2>
+  
+  <p class="lead">Security is easier with a target to practice on. The security lab deploys the <strong>Messy Store</strong>: a copy of the app with nine safety problems built in, in its own <code>practice</code> namespace. Two more problems live in the mesh around the real School Store.</p><p class="prose-p">Then the work follows one rhythm, again and again: <strong>find</strong> a problem with a scanner or a check script, <strong>fix</strong> it with one script, and <strong>check</strong> again. Every check and every fix is its own small script, so you always know what changed.</p>
+
+  <h3 class="mt-8 font-display text-2xl font-extrabold">Seven security needs</h3>
+  <p class="text-muted">Whatever cluster you look after, the questions are the same seven.</p>
+  <div class="table-wrap "><table><thead><tr><th>Need</th><th>What it means</th><th>Like</th><th>In the lab</th></tr></thead><tbody><tr><td><strong>Safe pods</strong></td><td>Apps run with the fewest powers that still let them work.</td><td>A new cashier does not get the keys to the safe on day one.</td><td>Checks 01, 02, 03, 06</td></tr><tr><td><strong>Trusted images</strong></td><td>You know exactly what is in each box, and it has no known holes.</td><td>Every can has a label and is checked against the recall list.</td><td>Check 07, scan 42</td></tr><tr><td><strong>Kept secrets</strong></td><td>Passwords are stored and handed out carefully.</td><td>The safe combination is not on the notice board.</td><td>Check 04</td></tr><tr><td><strong>Small badges</strong></td><td>Each app's ID badge opens only the doors it needs. This is called least privilege.</td><td>A library card does not open the gym.</td><td>Check 05</td></tr><tr><td><strong>Walls and guest lists</strong></td><td>Apps can only talk to the apps they need to, and traffic is sealed.</td><td>Classrooms have doors, and notes travel in sealed envelopes.</td><td>Checks 08, 10, 11</td></tr><tr><td><strong>Guard rails</strong></td><td>The cluster itself refuses unsafe things, so the next mistake never starts.</td><td>A school rule about lockers beats cleaning one messy locker.</td><td>Check 09, scan 45</td></tr><tr><td><strong>A sound building</strong></td><td>Kubernetes itself is set up safely.</td><td>The building inspector checks wiring and fire doors.</td><td>Scans 43, 44</td></tr></tbody></table></div>
+
+  <h3 class="mt-10 font-display text-2xl font-extrabold">Set up and look around</h3>
+  <p class="text-muted">Run these from the <code>security/</code> folder, after the main lab is up.</p>
+  <div class="table-wrap "><table><thead><tr><th>Script</th><th>Its one task</th></tr></thead><tbody><tr><td><code>30-deploy-insecure-app.sh</code></td><td>Deploys the Messy Store. Always starts from a fresh mess, so you can repeat the lab.</td></tr><tr><td><code>31-deploy-visitors.sh</code></td><td>Deploys two harmless test pods that knock on doors: one with an Istio ID badge, one without.</td></tr><tr><td><code>32-pull-scanners.sh</code></td><td>Downloads the scanner images at exact versions and prints their fingerprints (digests).</td></tr><tr><td><code>33-knock-on-doors.sh</code></td><td>Asks both visitors to visit both apps and prints OPEN or BLOCKED. Run it before and after fixes 08, 10 and 11.</td></tr><tr><td><code>50-check-all.sh</code></td><td>The report card: runs every check and prints a score.</td></tr><tr><td><code>99-remove-security-lab.sh</code></td><td>Removes everything the security lab created. The main lab keeps running.</td></tr></tbody></table></div>
+  <div class="cmd"><pre><code>cd ../security
+./30-deploy-insecure-app.sh
+./31-deploy-visitors.sh
+./50-check-all.sh        # expect 0 of 11
+./33-knock-on-doors.sh   # expect every door OPEN</code></pre><button type="button" class="copy-btn" data-copy="cd ../security
+./30-deploy-insecure-app.sh
+./31-deploy-visitors.sh
+./50-check-all.sh        # expect 0 of 11
+./33-knock-on-doors.sh   # expect every door OPEN">Copy</button></div>
+
+  <h3 class="mt-10 font-display text-2xl font-extrabold">Six scanners</h3>
+  <p class="text-muted">A scanner only reports. It never changes anything. Each one looks at a different layer, so use more than one.</p>
+  <div class="table-wrap "><table><thead><tr><th>Script</th><th>Tool</th><th>What it looks at</th><th>Like</th></tr></thead><tbody><tr><td><code>40-scan-yaml-kube-linter.sh</code></td><td><strong>kube-linter</strong></td><td>Your YAML files, before they reach the cluster.</td><td>The teacher proofreads your essay before you hand it in.</td></tr><tr><td><code>41-scan-yaml-trivy.sh</code></td><td><strong>Trivy (config)</strong></td><td>Your YAML files, with a second checklist and severity levels.</td><td>A second teacher proofreads too. Each catches different things.</td></tr><tr><td><code>42-scan-images-trivy.sh</code></td><td><strong>Trivy (image)</strong></td><td>Inside each image, for parts with publicly known holes (CVEs).</td><td>Checking every can against the product recall list.</td></tr><tr><td><code>43-scan-cluster-kubescape.sh</code></td><td><strong>kubescape</strong></td><td>What is really running in the cluster, scored against a published checklist.</td><td>The fire marshal walks the halls and tries the doors.</td></tr><tr><td><code>44-scan-nodes-kube-bench.sh</code></td><td><strong>kube-bench</strong></td><td>How Kubernetes itself is set up on one node (the CIS Benchmark).</td><td>The building inspector checks the wiring.</td></tr><tr><td><code>45-scan-pod-security.sh</code></td><td><strong>Pod Security dry run (built in)</strong></td><td>Which running pods would break the baseline or restricted rule book. Nothing to install.</td><td>A fire drill: nobody is sent home, you just learn who would not have made it out.</td></tr></tbody></table></div>
+  <div class="cmd"><pre><code>./32-pull-scanners.sh
+./40-scan-yaml-kube-linter.sh
+./45-scan-pod-security.sh</code></pre><button type="button" class="copy-btn" data-copy="./32-pull-scanners.sh
+./40-scan-yaml-kube-linter.sh
+./45-scan-pod-security.sh">Copy</button></div>
+
+  <h3 class="mt-10 font-display text-2xl font-extrabold">Eleven problems, one check and one fix each</h3>
+  <p class="text-muted">Problems 01 to 09 are in the Messy Store. Problems 10 and 11 are about the mesh around the School Store. Do them in order.</p>
+  <div class="mt-4 space-y-4">
+    
+    <article class="step" id="problem-01">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 01</span><h4 class="font-display text-xl font-extrabold">Runs as root</h4></div>
+      <p class="mt-2">The app runs as the all-powerful user.</p>
+      <p class="like">A student carrying the principal's master key.</p>
+      <div class="cmd"><pre><code>./check-01-runs-as-root.sh    # find
+./fix-01-runs-as-root.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-01-runs-as-root.sh    # find
+./fix-01-runs-as-root.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Sets <code>runAsNonRoot: true</code> and user 10001.</p>
+    </article>
+    <article class="step" id="problem-02">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 02</span><h4 class="font-display text-xl font-extrabold">Too much power</h4></div>
+      <p class="mt-2">Privileged, may gain more power, keeps every special permission, can rewrite its own files.</p>
+      <p class="like">A new cashier with keys to the safe, the truck and the manager's office.</p>
+      <div class="cmd"><pre><code>./check-02-too-much-power.sh    # find
+./fix-02-too-much-power.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-02-too-much-power.sh    # find
+./fix-02-too-much-power.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Not privileged, no escalation, drop ALL capabilities, default seccomp, read-only files.</p>
+    </article>
+    <article class="step" id="problem-03">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 03</span><h4 class="font-display text-xl font-extrabold">Reaches into the node</h4></div>
+      <p class="mt-2">Mounts the node's whole disk (<code>hostPath /</code>).</p>
+      <p class="like">One student with a key to every locker in the hallway.</p>
+      <div class="cmd"><pre><code>./check-03-host-path.sh    # find
+./fix-03-host-path.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-03-host-path.sh    # find
+./fix-03-host-path.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Removes the hostPath volume.</p>
+    </article>
+    <article class="step" id="problem-04">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 04</span><h4 class="font-display text-xl font-extrabold">Password on the notice board</h4></div>
+      <p class="mt-2">A password sits in a ConfigMap as plain text.</p>
+      <p class="like">The locker combination written on the hallway whiteboard.</p>
+      <div class="cmd"><pre><code>./check-04-plain-text-secret.sh    # find
+./fix-04-plain-text-secret.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-04-plain-text-secret.sh    # find
+./fix-04-plain-text-secret.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> New random password in a Secret, mounted as a read-only file.</p>
+    </article>
+    <article class="step" id="problem-05">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 05</span><h4 class="font-display text-xl font-extrabold">Badge that opens everything</h4></div>
+      <p class="mt-2">Uses the shared default service account, which was made cluster-admin, and carries an API key it never uses.</p>
+      <p class="like">A visitor badge that opens the server room and the safe.</p>
+      <div class="cmd"><pre><code>./check-05-service-account.sh    # find
+./fix-05-service-account.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-05-service-account.sh    # find
+./fix-05-service-account.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Own service account with no powers; deletes the cluster-admin binding.</p>
+    </article>
+    <article class="step" id="problem-06">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 06</span><h4 class="font-display text-xl font-extrabold">No limits</h4></div>
+      <p class="mt-2">No requests and no memory limit.</p>
+      <p class="like">One shopper filling ten carts and blocking every aisle.</p>
+      <div class="cmd"><pre><code>./check-06-resource-limits.sh    # find
+./fix-06-resource-limits.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-06-resource-limits.sh    # find
+./fix-06-resource-limits.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Sets requests and a memory limit, plus a LimitRange for the namespace.</p>
+    </article>
+    <article class="step" id="problem-07">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 07</span><h4 class="font-display text-xl font-extrabold">Mystery image</h4></div>
+      <p class="mt-2">The image tag is <code>latest</code>.</p>
+      <p class="like">A can with the label torn off. It might be soup. It might be paint.</p>
+      <div class="cmd"><pre><code>./check-07-image-tag.sh    # find
+./fix-07-image-tag.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-07-image-tag.sh    # find
+./fix-07-image-tag.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Switches to the exact tag <code>school-store:1.0.0-java25</code>.</p>
+    </article>
+    <article class="step" id="problem-08">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 08</span><h4 class="font-display text-xl font-extrabold">No walls</h4></div>
+      <p class="mt-2">No NetworkPolicy: every pod in the cluster can walk in.</p>
+      <p class="like">Classrooms with no doors.</p>
+      <div class="cmd"><pre><code>./check-08-open-network.sh    # find
+./fix-08-open-network.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-08-open-network.sh    # find
+./fix-08-open-network.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Default-deny policy, plus one policy that lets only the School Store in.</p>
+    </article>
+    <article class="step" id="problem-09">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 09</span><h4 class="font-display text-xl font-extrabold">Nothing stops the next mess</h4></div>
+      <p class="mt-2">The namespace enforces no pod safety rules.</p>
+      <p class="like">Cleaning one messy locker instead of having a locker rule.</p>
+      <div class="cmd"><pre><code>./check-09-pod-security.sh    # find
+./fix-09-pod-security.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-09-pod-security.sh    # find
+./fix-09-pod-security.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Labels the namespace to enforce the <code>restricted</code> standard, then proves it by trying to sneak in an unsafe pod.</p>
+    </article>
+    <article class="step" id="problem-10">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 10</span><h4 class="font-display text-xl font-extrabold">Postcards instead of envelopes</h4></div>
+      <p class="mt-2">The School Store still accepts plain traffic from pods with no ID badge.</p>
+      <p class="like">Passing notes on open postcards.</p>
+      <div class="cmd"><pre><code>./check-10-mesh-encryption.sh    # find
+./fix-10-mesh-encryption.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-10-mesh-encryption.sh    # find
+./fix-10-mesh-encryption.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> Strict mutual TLS for the <code>school</code> namespace.</p>
+    </article>
+    <article class="step" id="problem-11">
+      <div class="flex flex-wrap items-baseline gap-x-3"><span class="font-mono text-sm font-semibold">Problem 11</span><h4 class="font-display text-xl font-extrabold">No guest list</h4></div>
+      <p class="mt-2">Any pod in the mesh may call the School Store.</p>
+      <p class="like">Everyone has a student ID. That does not mean everyone may enter the teachers' lounge.</p>
+      <div class="cmd"><pre><code>./check-11-mesh-access.sh    # find
+./fix-11-mesh-access.sh      # fix (then it checks again)</code></pre><button type="button" class="copy-btn" data-copy="./check-11-mesh-access.sh    # find
+./fix-11-mesh-access.sh      # fix (then it checks again)">Copy</button></div>
+      <p class="mt-2 text-sm"><strong>The fix:</strong> An AuthorizationPolicy that lets only the front door call the store.</p>
+    </article>
+  </div>
+
+  <h3 class="mt-10 font-display text-2xl font-extrabold">Four things worth knowing</h3>
+  <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="more-btn" data-more="more-sec-0">Pin your scanners too</button><button type="button" class="more-btn" data-more="more-sec-1">Istio and the pod rule books</button><button type="button" class="more-btn" data-more="more-sec-2">A Secret is not a safe</button><button type="button" class="more-btn" data-more="more-sec-3">Layers on purpose</button></div>
+
+  <h3 class="mt-10 font-display text-2xl font-extrabold" id="make-more">Example configs, and how to make more</h3>
+  <p class="prose-p">Use the same five moves for every new config.</p>
+  <ol class="mt-3 space-y-2"><li><span class="font-mono text-sm text-muted">1.</span> <strong>Copy.</strong> Start from the closest example in <code>examples/</code> or <code>security/fixes/</code>. Never from a blank page.</li><li><span class="font-mono text-sm text-muted">2.</span> <strong>Change.</strong> Change the few lines that make it yours: name, namespace, labels, ports. One idea at a time.</li><li><span class="font-mono text-sm text-muted">3.</span> <strong>Rehearse.</strong> <code>kubectl apply --dry-run=server -f my-file.yaml</code> asks the cluster to pretend. Typos and broken rules are caught, nothing changes.</li><li><span class="font-mono text-sm text-muted">4.</span> <strong>Apply.</strong> <code>kubectl diff -f my-file.yaml</code> shows what will change. Then <code>kubectl apply -f my-file.yaml</code>.</li><li><span class="font-mono text-sm text-muted">5.</span> <strong>Check.</strong> Prove it works and that nothing else broke: <code>10-test-traffic.sh</code>, <code>33-knock-on-doors.sh</code>, <code>50-check-all.sh</code>.</li></ol>
+  <p class="prose-p">Every security rule answers three questions. Write the answers as a sentence first, then fill in the YAML: <strong>Who or what is protected?</strong> (which pods, which namespace) <strong>Who is asking?</strong> (a namespace, a label, a service account) <strong>What may they do?</strong> (a port, a path, a verb). Start from &quot;nobody may do anything&quot; and add the smallest rule that lets the real work happen.</p>
+  <div class="table-wrap "><table><thead><tr><th>Where</th><th>What is inside</th></tr></thead><tbody><tr><td><code>examples/node-affinity/</code></td><td>Six files: must-have, nice-to-have, stay-away, AND/OR, a reserved room with a taint, and spreading out.</td></tr><tr><td><code>examples/istio/</code></td><td>Five files: canary split, private preview by header, mirrored traffic, timeout and retry, resting sick pods.</td></tr><tr><td><code>examples/security/</code></td><td>Nine files: a safe pod, namespace pod rules, network locks, a tiny role, a quota, a Secret as a file, guest lists, mesh-wide mTLS.</td></tr><tr><td><code>security/fixes/</code></td><td>The eleven fixes the lab applies. Each is a few lines with a note on what to change for another app.</td></tr><tr><td><code>security/check-template.sh</code></td><td>Copy it to write your own check. Files named <code>check-NN-*.sh</code> join the report card automatically.</td></tr></tbody></table></div>
+</section>
+    
+<section id="support" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Part 5</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">Support guide: the jobs you will be asked to do</h2>
+  
+  <p class="lead">Seven playbooks for after launch day. Each one has the same four parts: before you start, the steps, how to check, and how to undo.</p>
+  <div class="mt-6 space-y-3">
+    
+    <details class="card">
+      <summary class="cursor-pointer font-display text-xl font-extrabold">Upgrade an image</summary>
+      <p class="mt-2 text-muted">When: A new app build or a new base image (for example a newer Java).</p>
+      <p class="mt-3 font-bold">Before you start</p><ul class="list"><li>Build the image with a new, exact tag. Scan it (<code>42-scan-images-trivy.sh</code>).</li><li>Write down the rollback command and the bake time before you start.</li><li>Check the current state: <code>19-show-placement.sh</code>.</li></ul>
+      <p class="mt-3 font-bold">Steps</p><ol class="list numbered"><li>Deploy the new version beside the old one (0% traffic).</li><li>Canary 10%, test. Then 50%, test.</li><li>Promote to 100%. Keep the old version as the hot backup.</li><li>After the bake time, retire the old version.</li></ol>
+      <p class="mt-3"><strong>Check:</strong> <code>10-test-traffic.sh</code> after every change. No <code>No answer</code> lines, no pod restarts.</p>
+      <p class="mt-1"><strong>Undo:</strong> Send 100% back to the old version (step 18 style). It takes seconds because the old pods are still running.</p>
+    </details>
+    <details class="card">
+      <summary class="cursor-pointer font-display text-xl font-extrabold">Roll back a bad version</summary>
+      <p class="mt-2 text-muted">When: Errors or slowness after a traffic change.</p>
+      <p class="mt-3 font-bold">Before you start</p><ul class="list"><li>Do not investigate first. Move the shoppers first.</li></ul>
+      <p class="mt-3 font-bold">Steps</p><ol class="list numbered"><li>Send 100% of traffic to the previous version.</li><li>Confirm with the traffic test.</li><li>Leave the bad version running at 0% and study its logs.</li><li>Fix, build a new tag, and start the upgrade again from the canary.</li></ol>
+      <p class="mt-3"><strong>Check:</strong> The traffic test shows only the old version.</p>
+      <p class="mt-1"><strong>Undo:</strong> Promote again when the fixed version is ready.</p>
+    </details>
+    <details class="card">
+      <summary class="cursor-pointer font-display text-xl font-extrabold">Move an app to other nodes</summary>
+      <p class="mt-2 text-muted">When: New hardware, a new node pool, or separating apps.</p>
+      <p class="mt-3 font-bold">Before you start</p><ul class="list"><li>Label the new nodes and count them: <code>kubectl get nodes -l pool=&lt;name&gt;</code>. You want at least two.</li><li>Make sure the new nodes have room for the pods.</li></ul>
+      <p class="mt-3 font-bold">Steps</p><ol class="list numbered"><li>Change the rule on the hot backup first, if there is one.</li><li>Change the rule on the live version (<code>21-change-node-affinity.sh</code>). Pods move one at a time.</li><li>Remove the old label from the old nodes when nothing needs it.</li></ol>
+      <p class="mt-3"><strong>Check:</strong> <code>19-show-placement.sh</code> shows the pods on the new nodes. Traffic test is clean.</p>
+      <p class="mt-1"><strong>Undo:</strong> <code>25-undo-last-change.sh &lt;version&gt;</code>.</p>
+    </details>
+    <details class="card">
+      <summary class="cursor-pointer font-display text-xl font-extrabold">Add or relabel a node</summary>
+      <p class="mt-2 text-muted">When: The pool needs more room, or a node changes its job.</p>
+      <p class="mt-3 font-bold">Before you start</p><ul class="list"><li>Check which rules read the label you are about to change.</li></ul>
+      <p class="mt-3 font-bold">Steps</p><ol class="list numbered"><li><code>kubectl label node &lt;node&gt; pool=&lt;name&gt; --overwrite</code> (or <code>20-change-node-labels.sh</code>).</li><li>Remember: running pods do not move. Restart a Deployment if you want it to use the new node: <code>kubectl -n school rollout restart deployment/&lt;name&gt;</code>.</li></ol>
+      <p class="mt-3"><strong>Check:</strong> <code>kubectl get nodes -L pool,speed</code>.</p>
+      <p class="mt-1"><strong>Undo:</strong> Label it back.</p>
+    </details>
+    <details class="card">
+      <summary class="cursor-pointer font-display text-xl font-extrabold">Take a node out for maintenance</summary>
+      <p class="mt-2 text-muted">When: Patching, repairs or replacing a node.</p>
+      <p class="mt-3 font-bold">Before you start</p><ul class="list"><li>Check that every app on the node is allowed on at least one other open node.</li><li>Check the budgets: <code>kubectl get pdb -A</code>.</li></ul>
+      <p class="mt-3 font-bold">Steps</p><ol class="list numbered"><li>Drain the node (<code>22-drain-node.sh</code>).</li><li>Do the work.</li><li>Reopen it (<code>23-uncordon-node.sh</code>).</li></ol>
+      <p class="mt-3"><strong>Check:</strong> Traffic test stays clean during the drain.</p>
+      <p class="mt-1"><strong>Undo:</strong> Uncordon at any time.</p>
+    </details>
+    <details class="card">
+      <summary class="cursor-pointer font-display text-xl font-extrabold">Change a setting</summary>
+      <p class="mt-2 text-muted">When: A config value needs to change.</p>
+      <p class="mt-3 font-bold">Before you start</p><ul class="list"><li>One change at a time. Never an image change and a config change together: you could not tell which one broke things.</li></ul>
+      <p class="mt-3 font-bold">Steps</p><ol class="list numbered"><li>Create a new ConfigMap with a new name (<code>24-change-config.sh</code>).</li><li>Point the Deployment at it. Pods restart one at a time.</li><li>Delete old ConfigMaps only when no version uses them.</li></ol>
+      <p class="mt-3"><strong>Check:</strong> The traffic test shows the new value.</p>
+      <p class="mt-1"><strong>Undo:</strong> <code>25-undo-last-change.sh &lt;version&gt;</code>. The old ConfigMap is still there.</p>
+    </details>
+    <details class="card">
+      <summary class="cursor-pointer font-display text-xl font-extrabold">Find and fix a security problem</summary>
+      <p class="mt-2 text-muted">When: A scanner or a check reports something, or as a regular review.</p>
+      <p class="mt-3 font-bold">Before you start</p><ul class="list"><li>Run the report card (<code>50-check-all.sh</code>) and one scanner of each kind.</li></ul>
+      <p class="mt-3 font-bold">Steps</p><ol class="list numbered"><li>Pick the worst problem first: CRITICAL and HIGH before the rest.</li><li>Run its check by itself to read why it matters.</li><li>Apply one fix. Wait for the rollout.</li><li>Run the check again, then the traffic test.</li></ol>
+      <p class="mt-3"><strong>Check:</strong> The check says PASS and the app still answers.</p>
+      <p class="mt-1"><strong>Undo:</strong> <code>kubectl -n &lt;namespace&gt; rollout undo deployment/&lt;name&gt;</code> for pod changes; <code>kubectl delete -f &lt;policy file&gt;</code> for a policy.</p>
+    </details>
+  </div>
+</section>
+    
+<section id="practices" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Part 6</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">Best practices</h2>
+  
+  <p class="lead">Each rule comes with its reason. A rule you understand is a rule you will still follow when you are in a hurry.</p>
+  
+  <h3 class="mt-8 font-display text-2xl font-extrabold">Node affinity</h3>
+  <ul class="mt-3 space-y-2"><li class="rule"><strong>Use must-have rules only for real must-haves.</strong> <span class="text-muted">Every hard rule is one more way for a pod to end up with no room at all.</span></li><li class="rule"><strong>Always have at least two nodes that match a must-have rule.</strong> <span class="text-muted">With one, a single broken node or a drain stops the app.</span></li><li class="rule"><strong>Count before you change: <code>kubectl get nodes -l key=value</code>.</strong> <span class="text-muted">Zero matches means Pending pods.</span></li><li class="rule"><strong>Spread copies out with topology spread constraints.</strong> <span class="text-muted">Do not put all the cashiers on one lane.</span></li><li class="rule"><strong>Remember that labels on nodes do not move running pods.</strong> <span class="text-muted">Plan a rollout or a drain when pods must actually move.</span></li><li class="rule"><strong>Keep label names few, clear and written down.</strong> <span class="text-muted">A typo in a label matches nothing, silently.</span></li><li class="rule"><strong>Use a taint as well when a node must be reserved.</strong> <span class="text-muted">Affinity pulls your pods in. Only a taint keeps other pods out.</span></li><li class="rule"><strong>When a pod is Pending, read the Events from <code>kubectl describe pod</code>.</strong> <span class="text-muted">It says exactly which rule no node could satisfy.</span></li></ul>
+  <h3 class="mt-8 font-display text-2xl font-extrabold">Upgrading images</h3>
+  <ul class="mt-3 space-y-2"><li class="rule"><strong>Exact tags, never <code>latest</code>. Digests for real pipelines.</strong> <span class="text-muted">You must be able to say what is running and go back to the one before.</span></li><li class="rule"><strong>One change at a time.</strong> <span class="text-muted">17 to 21, then 21 to 25. Image or config, not both.</span></li><li class="rule"><strong>Start the new version beside the old one.</strong> <span class="text-muted">Replacing means the first user is your test.</span></li><li class="rule"><strong>Canary in stages and test after each.</strong> <span class="text-muted">A problem found at 10% hurt few people.</span></li><li class="rule"><strong>Keep a hot backup at full size during the bake time.</strong> <span class="text-muted">A one-pod backup cannot carry the whole store.</span></li><li class="rule"><strong>Write the rollback command down first, and practice it.</strong> <span class="text-muted">On a bad day nobody should be inventing it.</span></li><li class="rule"><strong>Readiness probes on every app.</strong> <span class="text-muted">Traffic should only reach pods that said they are ready.</span></li><li class="rule"><strong><code>maxUnavailable: 0</code> and a PodDisruptionBudget.</strong> <span class="text-muted">Never fewer cashiers than you planned for.</span></li><li class="rule"><strong>At most two versions running.</strong> <span class="text-muted">Live plus one backup. More is confusion.</span></li><li class="rule"><strong>Rebuild and rescan images regularly.</strong> <span class="text-muted">New holes are found in old boxes every week.</span></li></ul>
+  <h3 class="mt-8 font-display text-2xl font-extrabold">Istio routing</h3>
+  <ul class="mt-3 space-y-2"><li class="rule"><strong>Name a subset in the DestinationRule before a VirtualService uses it.</strong> <span class="text-muted">Remove it from the VirtualService before deleting the subset.</span></li><li class="rule"><strong>Name Service ports by protocol (<code>http</code>).</strong> <span class="text-muted">Istio uses the name to know what kind of traffic it is.</span></li><li class="rule"><strong>Never route to a version with no ready pods.</strong> <span class="text-muted">The lab scripts refuse to.</span></li><li class="rule"><strong>Save the old VirtualService before each change.</strong> <span class="text-muted">The scripts keep copies in <code>backups/</code>.</span></li><li class="rule"><strong>Run <code>istioctl analyze</code> after changes.</strong> <span class="text-muted">It catches rules that point at nothing.</span></li><li class="rule"><strong>Attach security rules to the app label, not a version label.</strong> <span class="text-muted">Then the next version is protected automatically.</span></li></ul>
+  <h3 class="mt-8 font-display text-2xl font-extrabold">Settings</h3>
+  <ul class="mt-3 space-y-2"><li class="rule"><strong>New ConfigMap, new name, for every change.</strong> <span class="text-muted">Old pods and undo both keep working.</span></li><li class="rule"><strong>Mark ConfigMaps immutable.</strong> <span class="text-muted">Nobody edits them by accident.</span></li><li class="rule"><strong>No secrets in ConfigMaps.</strong> <span class="text-muted">A ConfigMap is a notice board.</span></li><li class="rule"><strong>Record why each change was made.</strong> <span class="text-muted">The scripts set a change-cause note you can read with <code>kubectl rollout history</code>.</span></li></ul>
+  <h3 class="mt-8 font-display text-2xl font-extrabold">Security</h3>
+  <ul class="mt-3 space-y-2"><li class="rule"><strong>Run as a normal user with a read-only filesystem and no extra powers.</strong> <span class="text-muted">A break-in to the app then stays small.</span></li><li class="rule"><strong>Enforce the restricted Pod Security Standard wherever you can.</strong> <span class="text-muted">The cluster refuses the next unsafe pod for you.</span></li><li class="rule"><strong>Every app gets its own service account, with no token unless it needs one.</strong> <span class="text-muted">A badge with no powers is worth nothing to a thief.</span></li><li class="rule"><strong>Never bind an app to cluster-admin.</strong> <span class="text-muted">It is the master key to everything.</span></li><li class="rule"><strong>Default-deny NetworkPolicy in every namespace, then small allow rules.</strong> <span class="text-muted">Lock everything, open what you need.</span></li><li class="rule"><strong>Strict mTLS, then guest lists (AuthorizationPolicy).</strong> <span class="text-muted">First know who is calling, then decide if they may.</span></li><li class="rule"><strong>Scan YAML before it is applied and images before they ship.</strong> <span class="text-muted">Cheapest place to catch a problem.</span></li><li class="rule"><strong>Treat any secret that was ever in plain text as leaked.</strong> <span class="text-muted">Change it. Do not just move it.</span></li><li class="rule"><strong>Set requests and limits on everything.</strong> <span class="text-muted">One app must not be able to starve its neighbors.</span></li><li class="rule"><strong>Use more than one layer.</strong> <span class="text-muted">One mistake should never be enough to leave the door open.</span></li></ul>
+</section>
+    
+<section id="trouble" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Part 7</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">When something goes wrong</h2>
+  
+  <p class="lead">Find what you see in the left column.</p>
+  <div class="table-wrap "><table><thead><tr><th>What you see</th><th>Most likely cause</th><th>What to do</th></tr></thead><tbody><tr><td>A pod is stuck in <code>Pending</code></td><td>No node matches its must-have rule, or the matching nodes are closed or full.</td><td><code>kubectl -n school describe pod &lt;pod&gt;</code> and read Events. Then <code>kubectl get nodes -L pool,speed</code>.</td></tr><tr><td><code>ImagePullBackOff</code></td><td>The image is not inside the kind nodes.</td><td>Run <code>06-build-images.sh</code> and <code>07-load-images.sh</code>.</td></tr><tr><td>Pods show <code>1/1</code> instead of <code>2/2</code></td><td>They started before the namespace had the injection label, so they have no sidecar.</td><td><code>kubectl -n school rollout restart deployment/&lt;name&gt;</code>.</td></tr><tr><td>The traffic test says <code>No answer</code></td><td>The front door is not reachable, or the card points at a version with no ready pods.</td><td><code>19-show-placement.sh</code>, then <code>09-apply-routing.sh</code>.</td></tr><tr><td>The split does not match the card</td><td>Too few test shoppers, or pods without sidecars.</td><td>Run <code>10-test-traffic.sh 200</code>. Check for <code>2/2</code>.</td></tr><tr><td>&quot;kubectl is pointed at ...&quot; and the script stops</td><td>kubectl is set to another cluster. The script is protecting you.</td><td><code>kubectl config use-context kind-school</code>.</td></tr><tr><td>A drain never finishes</td><td>A pod has no other node it may use, or a budget would be broken.</td><td><code>kubectl get pods -A | grep Pending</code>. Widen the affinity rule or <code>23-uncordon-node.sh</code>.</td></tr><tr><td>&quot;violates PodSecurity&quot; when a pod starts</td><td>The namespace enforces a rule book the pod does not follow.</td><td>Fix the pod (see <code>examples/security/01-safe-pod.yaml</code>). Do not weaken the namespace.</td></tr><tr><td>After fix 10 or 11 an app cannot call the School Store</td><td>It has no sidecar (fix 10) or is not on the guest list (fix 11).</td><td>Give it a sidecar, or add an allow rule like <code>examples/security/08-guest-list-by-namespace.yaml</code>.</td></tr><tr><td><code>kind load</code> fails</td><td>Docker and kind disagree about the image format on some setups.</td><td>Save to a file and load that: the error message from <code>07-load-images.sh</code> shows the two commands.</td></tr></tbody></table></div>
+</section>
+    
+<section id="quiz" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Part 8</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">Quiz: check what stuck</h2>
+  
+  <p class="lead">14 questions. Pick one answer for each, then press the button. Your best score is saved in this browser.</p>
+  <p class="mt-2 font-bold" id="quiz-best" aria-live="polite"></p>
+  <form id="quiz-form" class="mt-4 space-y-5" novalidate>
+    
+    <fieldset class="step" data-q="0" data-right="1">
+      <legend class="font-bold">1. A pod has a must-have (required) node affinity rule and no node matches it. What happens?</legend>
+      <label class="answer" for="q0-a0"><input type="radio" name="q0" id="q0-a0" value="0"> <span>Kubernetes ignores the rule and picks any node.</span></label><label class="answer" for="q0-a1"><input type="radio" name="q0" id="q0-a1" value="1"> <span>The pod waits in Pending until a node matches.</span></label><label class="answer" for="q0-a2"><input type="radio" name="q0" id="q0-a2" value="2"> <span>The pod is deleted.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Required means required. The pod waits, like ice cream that cannot be shelved without a freezer."></p>
+    </fieldset>
+    <fieldset class="step" data-q="1" data-right="2">
+      <legend class="font-bold">2. You change the label on a node. What happens to the pods already running on it?</legend>
+      <label class="answer" for="q1-a0"><input type="radio" name="q1" id="q1-a0" value="0"> <span>They move away at once.</span></label><label class="answer" for="q1-a1"><input type="radio" name="q1" id="q1-a1" value="1"> <span>They restart.</span></label><label class="answer" for="q1-a2"><input type="radio" name="q1" id="q1-a2" value="2"> <span>Nothing. Only new pods read the new label.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="That is what IgnoredDuringExecution means: the rule is checked at placement time only."></p>
+    </fieldset>
+    <fieldset class="step" data-q="2" data-right="0">
+      <legend class="font-bold">3. Which rule is a wish and not a demand?</legend>
+      <label class="answer" for="q2-a0"><input type="radio" name="q2" id="q2-a0" value="0"> <span>preferredDuringScheduling...</span></label><label class="answer" for="q2-a1"><input type="radio" name="q2" id="q2-a1" value="1"> <span>requiredDuringScheduling...</span></label><label class="answer" for="q2-a2"><input type="radio" name="q2" id="q2-a2" value="2"> <span>A taint</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Preferred rules add points to matching nodes. They never stop a pod from being placed."></p>
+    </fieldset>
+    <fieldset class="step" data-q="3" data-right="2">
+      <legend class="font-bold">4. You deploy the new version next to the old one. How much traffic should it get first?</legend>
+      <label class="answer" for="q3-a0"><input type="radio" name="q3" id="q3-a0" value="0"> <span>100%</span></label><label class="answer" for="q3-a1"><input type="radio" name="q3" id="q3-a1" value="1"> <span>50%</span></label><label class="answer" for="q3-a2"><input type="radio" name="q3" id="q3-a2" value="2"> <span>0%</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Start beside, with no shoppers. Look at it first, then begin the canary."></p>
+    </fieldset>
+    <fieldset class="step" data-q="4" data-right="1">
+      <legend class="font-bold">5. What is a hot backup?</legend>
+      <label class="answer" for="q4-a0"><input type="radio" name="q4" id="q4-a0" value="0"> <span>A copy of the image in the registry.</span></label><label class="answer" for="q4-a1"><input type="radio" name="q4" id="q4-a1" value="1"> <span>The old version, still running and ready, with 0% of traffic.</span></label><label class="answer" for="q4-a2"><input type="radio" name="q4" id="q4-a2" value="2"> <span>A second cluster.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Because the old pods never stopped, going back only needs a new traffic rule."></p>
+    </fieldset>
+    <fieldset class="step" data-q="5" data-right="1">
+      <legend class="font-bold">6. Why is the Istio rollback in step 18 so fast?</legend>
+      <label class="answer" for="q5-a0"><input type="radio" name="q5" id="q5-a0" value="0"> <span>It deletes the new pods.</span></label><label class="answer" for="q5-a1"><input type="radio" name="q5" id="q5-a1" value="1"> <span>It only changes the VirtualService. The old pods are already running.</span></label><label class="answer" for="q5-a2"><input type="radio" name="q5" id="q5-a2" value="2"> <span>It restarts the cluster.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Nothing has to download or start. The greeter just gets a new card."></p>
+    </fieldset>
+    <fieldset class="step" data-q="6" data-right="2">
+      <legend class="font-bold">7. Which Istio object sets the share of traffic each version gets?</legend>
+      <label class="answer" for="q6-a0"><input type="radio" name="q6" id="q6-a0" value="0"> <span>Gateway</span></label><label class="answer" for="q6-a1"><input type="radio" name="q6" id="q6-a1" value="1"> <span>DestinationRule</span></label><label class="answer" for="q6-a2"><input type="radio" name="q6" id="q6-a2" value="2"> <span>VirtualService</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="The Gateway is the door, the DestinationRule names the lanes, the VirtualService is the card with the percentages."></p>
+    </fieldset>
+    <fieldset class="step" data-q="7" data-right="1">
+      <legend class="font-bold">8. What is wrong with the image tag <code>latest</code>?</legend>
+      <label class="answer" for="q7-a0"><input type="radio" name="q7" id="q7-a0" value="0"> <span>It is slower.</span></label><label class="answer" for="q7-a1"><input type="radio" name="q7" id="q7-a1" value="1"> <span>You cannot tell which version is running, and it can change underneath you.</span></label><label class="answer" for="q7-a2"><input type="radio" name="q7" id="q7-a2" value="2"> <span>Nothing.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="It is a can with no label. Use an exact tag, or a digest."></p>
+    </fieldset>
+    <fieldset class="step" data-q="8" data-right="1">
+      <legend class="font-bold">9. The safe way to change a setting is to...</legend>
+      <label class="answer" for="q8-a0"><input type="radio" name="q8" id="q8-a0" value="0"> <span>Edit the existing ConfigMap.</span></label><label class="answer" for="q8-a1"><input type="radio" name="q8" id="q8-a1" value="1"> <span>Create a new ConfigMap with a new name and point the Deployment at it.</span></label><label class="answer" for="q8-a2"><input type="radio" name="q8" id="q8-a2" value="2"> <span>Put the setting in the image.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="A new name restarts pods in order and leaves the old settings there for undo."></p>
+    </fieldset>
+    <fieldset class="step" data-q="9" data-right="1">
+      <legend class="font-bold">10. A container runs as root with <code>privileged: true</code>. Which built-in rule book would refuse it?</legend>
+      <label class="answer" for="q9-a0"><input type="radio" name="q9" id="q9-a0" value="0"> <span>Only restricted</span></label><label class="answer" for="q9-a1"><input type="radio" name="q9" id="q9-a1" value="1"> <span>Both baseline and restricted</span></label><label class="answer" for="q9-a2"><input type="radio" name="q9" id="q9-a2" value="2"> <span>Neither</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Baseline already blocks privileged containers. Restricted blocks even more, such as running as root."></p>
+    </fieldset>
+    <fieldset class="step" data-q="10" data-right="1">
+      <legend class="font-bold">11. Where should a password NOT be stored?</legend>
+      <label class="answer" for="q10-a0"><input type="radio" name="q10" id="q10-a0" value="0"> <span>In a Secret mounted as a file</span></label><label class="answer" for="q10-a1"><input type="radio" name="q10" id="q10-a1" value="1"> <span>In a ConfigMap</span></label><label class="answer" for="q10-a2"><input type="radio" name="q10" id="q10-a2" value="2"> <span>In a vault outside the cluster</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="A ConfigMap is a notice board. And a password that was ever on it should be changed."></p>
+    </fieldset>
+    <fieldset class="step" data-q="11" data-right="0">
+      <legend class="font-bold">12. Strict mTLS is on. Why add an AuthorizationPolicy as well?</legend>
+      <label class="answer" for="q11-a0"><input type="radio" name="q11" id="q11-a0" value="0"> <span>mTLS proves who is calling. The policy decides whether they are allowed.</span></label><label class="answer" for="q11-a1"><input type="radio" name="q11" id="q11-a1" value="1"> <span>It makes traffic faster.</span></label><label class="answer" for="q11-a2"><input type="radio" name="q11" id="q11-a2" value="2"> <span>It replaces NetworkPolicy.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Everyone has a student ID. The guest list decides who may enter the teachers' lounge."></p>
+    </fieldset>
+    <fieldset class="step" data-q="12" data-right="1">
+      <legend class="font-bold">13. What does a default-deny NetworkPolicy do?</legend>
+      <label class="answer" for="q12-a0"><input type="radio" name="q12" id="q12-a0" value="0"> <span>Deletes pods that misbehave.</span></label><label class="answer" for="q12-a1"><input type="radio" name="q12" id="q12-a1" value="1"> <span>Blocks all traffic to the pods it selects until another policy allows some.</span></label><label class="answer" for="q12-a2"><input type="radio" name="q12" id="q12-a2" value="2"> <span>Encrypts traffic.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Lock every door first, then open exactly the ones you need."></p>
+    </fieldset>
+    <fieldset class="step" data-q="13" data-right="1">
+      <legend class="font-bold">14. A scanner finishes with exit code 1. What does that usually mean?</legend>
+      <label class="answer" for="q13-a0"><input type="radio" name="q13" id="q13-a0" value="0"> <span>The scanner crashed.</span></label><label class="answer" for="q13-a1"><input type="radio" name="q13" id="q13-a1" value="1"> <span>It found problems. A pipeline can use that to stop a bad change.</span></label><label class="answer" for="q13-a2"><input type="radio" name="q13" id="q13-a2" value="2"> <span>Everything is fine.</span></label>
+      <p class="feedback hidden mt-2 text-sm" data-why="Finding problems is the scanner's job. The exit code is how automation hears about it."></p>
+    </fieldset>
+    <div class="flex flex-wrap items-center gap-3">
+      <button type="submit" class="action-btn">Check my answers</button>
+      <button type="button" class="more-btn" id="quiz-reset">Start again</button>
+      <p class="font-display text-xl font-extrabold" id="quiz-score" aria-live="polite"></p>
+    </div>
+  </form>
+</section>
+    
+<section id="references" class="scroll-mt-6 border-t border-line py-12">
+  <p class="kicker">Keep reading</p>
+  <h2 class="font-display text-3xl font-extrabold sm:text-4xl">References</h2>
+  
+  <p class="lead">The official pages behind this tutorial.</p>
+  <div class="mt-4 grid gap-6 md:grid-cols-2">
+    <div><h3 class="font-display text-xl font-extrabold">Kubernetes: scheduling</h3><ul class="mt-2 space-y-1"><li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/" target="_blank" rel="noopener">Assigning Pods to Nodes (node affinity)</a></li><li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/" target="_blank" rel="noopener">Taints and Tolerations</a></li><li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/" target="_blank" rel="noopener">Pod Topology Spread Constraints</a></li><li><a href="https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/" target="_blank" rel="noopener">Safely Drain a Node</a></li></ul></div><div><h3 class="font-display text-xl font-extrabold">Kubernetes: workloads and settings</h3><ul class="mt-2 space-y-1"><li><a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/" target="_blank" rel="noopener">Deployments (rolling updates, rollout undo)</a></li><li><a href="https://kubernetes.io/docs/concepts/configuration/configmap/" target="_blank" rel="noopener">ConfigMaps (including immutable ConfigMaps)</a></li><li><a href="https://kubernetes.io/docs/tasks/run-application/configure-pdb/" target="_blank" rel="noopener">Specifying a Disruption Budget</a></li><li><a href="https://kubernetes.io/docs/concepts/containers/images/" target="_blank" rel="noopener">Images (tags, digests, pull policy)</a></li></ul></div><div><h3 class="font-display text-xl font-extrabold">Kubernetes: security</h3><ul class="mt-2 space-y-1"><li><a href="https://kubernetes.io/docs/concepts/security/" target="_blank" rel="noopener">Security (overview of all topics)</a></li><li><a href="https://kubernetes.io/docs/concepts/security/pod-security-standards/" target="_blank" rel="noopener">Pod Security Standards</a></li><li><a href="https://kubernetes.io/docs/concepts/security/pod-security-admission/" target="_blank" rel="noopener">Pod Security Admission</a></li><li><a href="https://kubernetes.io/docs/concepts/security/service-accounts/" target="_blank" rel="noopener">Service Accounts</a></li><li><a href="https://kubernetes.io/docs/concepts/security/rbac-good-practices/" target="_blank" rel="noopener">RBAC Good Practices</a></li><li><a href="https://kubernetes.io/docs/concepts/security/secrets-good-practices/" target="_blank" rel="noopener">Good practices for Kubernetes Secrets</a></li><li><a href="https://kubernetes.io/docs/concepts/security/linux-kernel-security-constraints/" target="_blank" rel="noopener">Linux kernel security constraints for Pods</a></li><li><a href="https://kubernetes.io/docs/concepts/security/security-checklist/" target="_blank" rel="noopener">Security Checklist</a></li><li><a href="https://kubernetes.io/docs/concepts/security/application-security-checklist/" target="_blank" rel="noopener">Application Security Checklist</a></li><li><a href="https://kubernetes.io/docs/concepts/services-networking/network-policies/" target="_blank" rel="noopener">Network Policies</a></li></ul></div><div><h3 class="font-display text-xl font-extrabold">Istio</h3><ul class="mt-2 space-y-1"><li><a href="https://istio.io/latest/docs/tasks/traffic-management/traffic-shifting/" target="_blank" rel="noopener">Traffic Shifting</a></li><li><a href="https://istio.io/latest/docs/reference/config/networking/virtual-service/" target="_blank" rel="noopener">Virtual Service reference</a></li><li><a href="https://istio.io/latest/docs/reference/config/networking/destination-rule/" target="_blank" rel="noopener">Destination Rule reference</a></li><li><a href="https://istio.io/latest/docs/ops/best-practices/traffic-management/" target="_blank" rel="noopener">Traffic management best practices</a></li><li><a href="https://istio.io/latest/docs/reference/config/security/peer_authentication/" target="_blank" rel="noopener">PeerAuthentication (mutual TLS)</a></li><li><a href="https://istio.io/latest/docs/reference/config/security/authorization-policy/" target="_blank" rel="noopener">Authorization Policy</a></li><li><a href="https://istio.io/latest/docs/setup/additional-setup/pod-security-admission/" target="_blank" rel="noopener">Install Istio with Pod Security Admission</a></li><li><a href="https://istio.io/latest/docs/releases/supported-releases/" target="_blank" rel="noopener">Supported releases</a></li></ul></div><div><h3 class="font-display text-xl font-extrabold">Tools used in the lab</h3><ul class="mt-2 space-y-1"><li><a href="https://kind.sigs.k8s.io/docs/user/quick-start/" target="_blank" rel="noopener">kind quick start</a></li><li><a href="https://hub.docker.com/_/eclipse-temurin" target="_blank" rel="noopener">Eclipse Temurin images (Java 17, 21, 25)</a></li><li><a href="https://github.com/stackrox/kube-linter" target="_blank" rel="noopener">kube-linter</a></li><li><a href="https://github.com/aquasecurity/trivy" target="_blank" rel="noopener">Trivy</a></li><li><a href="https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23" target="_blank" rel="noopener">Trivy supply chain advisory, March 2026</a></li><li><a href="https://github.com/kubescape/kubescape" target="_blank" rel="noopener">kubescape</a></li><li><a href="https://github.com/aquasecurity/kube-bench" target="_blank" rel="noopener">kube-bench</a></li></ul></div>
+  </div>
+  <p class="mt-8 text-sm text-muted">Checked against a Kubernetes 1.37 API server and the Istio 1.32 resource definitions. Needs Istio 1.22 or newer.</p>
+</section>
+  </main>
+</div>
+
+<dialog id="more-dialog" aria-labelledby="more-title">
+  <div class="flex items-start justify-between gap-4">
+    <h2 class="font-display text-2xl font-extrabold" id="more-title"></h2>
+    <button type="button" class="more-btn" id="more-close">Close</button>
+  </div>
+  <div class="mt-3 space-y-3" id="more-body"></div>
+</dialog>
+
+<template id="more-step-01" data-title="Step 01: What the five tools do"><p><strong>Docker</strong> runs containers. A container is a sealed lunchbox with an app and everything it needs.</p><p><strong>kind</strong> means Kubernetes IN Docker. It builds a practice cluster where every node is just a container on your laptop.</p><p><strong>kubectl</strong> is the remote control for Kubernetes.</p><p><strong>istioctl</strong> installs and checks Istio.</p><p><strong>curl</strong> sends a web request from the terminal.</p><p>The scripts refuse to run unless kubectl points at the practice cluster (<code>kind-school</code>). That one check stops you from changing a real cluster by accident.</p></template>
+<template id="more-step-02" data-title="Step 02: Office and classrooms"><p>The <strong>control plane</strong> is the school office. It keeps the records and makes the decisions. It runs no classes.</p><p>The <strong>workers</strong> are classrooms. Your apps run there.</p><p>Three workers is the smallest number that makes node affinity interesting: two rooms for apps, one spare.</p><p>Want a specific Kubernetes version? Run <code>KIND_NODE_IMAGE=kindest/node:&lt;version&gt; ./02-create-cluster.sh</code>. Use an image listed in the release notes of your kind version.</p></template>
+<template id="more-step-03" data-title="Step 03: Good labels"><p>A label does nothing by itself. It only matters when a rule reads it.</p><p>Pick names that describe something lasting about the node: its pool, its hardware, its zone. Avoid names that will be wrong next month.</p><p>Add or change: <code>kubectl label node &lt;node&gt; pool=apps --overwrite</code>. Remove: <code>kubectl label node &lt;node&gt; pool-</code> (note the minus).</p><p>Write your label names down in one place. A rule that looks for <code>pool=app</code> when the sign says <code>pool=apps</code> matches nothing.</p></template>
+<template id="more-step-04" data-title="Step 04: About the extra setting"><p>The script passes <code>--set values.global.defaultPodDisruptionBudget.enabled=false</code>.</p><p>Istio normally adds a rule that says &quot;never take away my last copy&quot;. This lab runs only ONE copy of each Istio part, so that rule would block step 22 (emptying a node) forever.</p><p>In a real cluster you run two or more copies and keep the rule.</p></template>
+<template id="more-step-05" data-title="Step 05: The helper (sidecar)"><p>With that label, Istio adds a small second container to every pod in the namespace. It is called the <strong>sidecar</strong>.</p><p>The sidecar handles all traffic going in and out of the pod. That is how Istio can steer traffic, encrypt it and check who is calling, without any change to the app.</p><p>You will see it later: pods show <code>2/2</code> in the READY column. One is the app, one is the helper.</p></template>
+<template id="more-step-06" data-title="Step 06: What makes a good image"><p><strong>Two stages.</strong> The big JDK image compiles the code (the kitchen). Only the small JRE image and the finished app are shipped (the lunch tray). Smaller images move faster and have fewer parts that can have holes.</p><p><strong>Exact tags.</strong> Never <code>latest</code>. You must always be able to say exactly what is running.</p><p><strong>Not root.</strong> The Dockerfile ends with <code>USER 10001</code>, a plain user with no special powers.</p><p><strong>Taste test.</strong> The build runs the app once with <code>--check</code>. If that Java cannot run the app, the build fails right there instead of in the cluster.</p></template>
+<template id="more-step-07" data-title="Step 07: Real clusters use a registry"><p>kind nodes cannot see the images on your laptop, so this lab carries them in by hand.</p><p>A real cluster downloads images from a <strong>registry</strong>, a warehouse on the network. You push each image there once and every node pulls what it needs.</p><p>If you skip this step, pods show <code>ImagePullBackOff</code>: the node went looking for the box and could not find it.</p></template>
+<template id="more-step-08" data-title="Step 08: Read the rule yourself"><p>Open <code>k8s/deployment.template.yaml</code> and find the <code>affinity:</code> block.</p><p>The <strong>required</strong> part says <code>pool In [apps]</code>. Only two nodes have that sign, so only they are allowed.</p><p>The <strong>preferred</strong> part says <code>speed In [fast]</code> with weight 80. It is a wish.</p><p>Below it, <code>topologySpreadConstraints</code> shares the two pods over two nodes.</p><p>If no node matched, the pods would show <code>Pending</code>, and <code>kubectl describe pod</code> would say: <code>node(s) didn't match Pod's node affinity/selector</code>.</p></template>
+<template id="more-step-09" data-title="Step 09: Three objects, three jobs"><p><strong>Gateway</strong> = the front door. It tells Istio's doorman to accept web traffic on port 80.</p><p><strong>DestinationRule</strong> = name tags. It sorts the pods behind the Service into groups by their <code>version</code> label: <code>v17</code>, <code>v21</code>, <code>v25</code>.</p><p><strong>VirtualService</strong> = the greeter's card. It says which share of shoppers goes to which group.</p><p>Order matters: hang the name tag before the card mentions it. A card that names a lane with no tag sends shoppers nowhere.</p><p>The script saves every card it writes in <code>generated/virtualservice.yaml</code> and keeps the old one in <code>backups/</code>.</p></template>
+<template id="more-step-10" data-title="Step 10: Use it after every change"><p>Run this after each traffic change. It is the fastest way to know the change did what you meant.</p><p>The split works like a weighted coin. With 10% you will not get exactly 5 of 50. Close is correct. Ask for more shoppers to see it settle: <code>./10-test-traffic.sh 200</code>.</p><p>A line that says <code>No answer</code> means some shoppers got an error. During a canary, that is your signal to roll back.</p><p>Want to look with a browser? Run <code>./open-front-door.sh</code> and open <code>http://localhost:8080</code>.</p></template>
+<template id="more-step-11" data-title="Step 11: Why beside and not instead"><p>If you replace the old version, the first shopper is your test. If you start the new one beside it, you can look at it first: are the pods ready, do the logs look calm?</p><p>It costs double the pods for a while. That is the price of a calm upgrade.</p><p>Want to try the new version before any real shopper does? See <code>examples/istio/02-preview-header.yaml</code>: only requests with a special header reach it.</p></template>
+<template id="more-step-12" data-title="Step 12: What to watch during a canary"><p><strong>Errors.</strong> Any <code>No answer</code> lines in the traffic test?</p><p><strong>Speed.</strong> Does the new version answer as fast as the old one?</p><p><strong>Logs.</strong> <code>kubectl -n school logs -l version=v21 -c school-store --tail=20</code></p><p><strong>Restarts.</strong> <code>kubectl -n school get pods</code> should show 0 restarts.</p><p>Give each stage enough time to mean something. In real life that is minutes to hours, not seconds.</p><p>Anything odd? Go back to 0% first, ask questions later.</p></template>
+<template id="more-step-13" data-title="Step 13: Hot, warm and cold backups"><p><strong>Hot:</strong> the old pods are running and ready. Going back takes seconds. This lab does this.</p><p><strong>Warm:</strong> the old Deployment is kept but scaled to zero pods. Going back takes about a minute.</p><p><strong>Cold:</strong> only the old image is kept. Going back means deploying again.</p><p>Keep the hot backup at full size. If you shrink it to one pod and then send everyone back, that one pod gets the whole store.</p></template>
+<template id="more-step-14" data-title="Step 14: Bake time"><p>The quiet period between promoting and retiring is called <strong>bake time</strong>. Some problems only show up after hours: a slow memory leak, a job that runs at midnight.</p><p>Decide the bake time before you start, and write it down.</p><p>Keep at most two versions running: the live one and one hot backup. Three lanes confuse everybody.</p><p>The image stays in the registry, so a retired version can always be deployed again.</p></template>
+<template id="more-step-18" data-title="Step 18: After a rollback"><p>A rollback buys you time. The shoppers are safe, so now you can think.</p><p>Leave the broken version running with 0%. You can read its logs and test it with the preview header.</p><p>Fix the problem, build a <strong>new</strong> image with a <strong>new</strong> tag, and go through the canary again. Never reuse a tag: nobody could tell the fixed box from the broken one.</p><p>To go forward again in this lab: <code>./17-promote-java25.sh</code>.</p></template>
+<template id="more-step-20" data-title="Step 20: Why nobody moved"><p>This is the long word from earlier: <strong>IgnoredDuringExecution</strong>. A rule is checked when a pod is placed and not again.</p><p>So relabeling a node is safe for the pods on it. It only changes where NEW pods may go.</p><p>The other side of that coin: removing a sign does not empty the room. To move pods you need a rollout (step 21) or a drain (step 22).</p></template>
+<template id="more-step-21" data-title="Step 21: How the move stays safe"><p><strong>Check first.</strong> The script counts open nodes with the new sign. Zero means pods would be stuck <code>Pending</code>, so it refuses.</p><p><strong>One at a time.</strong> The Deployment uses <code>maxUnavailable: 0</code>: a new pod must be ready in the new place before an old pod leaves.</p><p><strong>A way back.</strong> <code>./25-undo-last-change.sh 21</code> rewinds it.</p><p>Best practice: change the hot backup first. It serves nobody, so a mistake costs nothing. Then change the live version.</p><p>In a team, edit the YAML in git and apply it, so the file and the cluster always agree. The script uses a patch to keep the lesson short.</p></template>
+<template id="more-step-22" data-title="Step 22: Cordon, drain and the budget"><p><strong>Cordon</strong> only hangs the sign. Nobody new may enter. The pods inside stay.</p><p><strong>Drain</strong> is cordon plus moving the pods out politely.</p><p>Each version has a <strong>PodDisruptionBudget</strong> that says <code>minAvailable: 1</code>: at least one register stays open. A drain respects it.</p><p>A drain gets stuck when a pod has no other room it is allowed to use. Check the affinity rule: does it allow at least two open nodes?</p></template>
+<template id="more-step-24" data-title="Step 24: Why not just edit the old ConfigMap"><p><strong>Pods do not notice.</strong> Settings read at startup stay the same until the pod restarts. Some pods would have the old value and some the new.</p><p><strong>Undo does not work.</strong> <code>rollout undo</code> rewinds the Deployment, not the ConfigMap. You would roll back to the same edited settings.</p><p>A new ConfigMap with a new name fixes both. Changing the name restarts the pods in order, and the old one is still there to go back to.</p><p>The lab's ConfigMaps are marked <code>immutable: true</code>, so nobody can edit them by accident.</p></template>
+<template id="more-step-25" data-title="Step 25: Two ways to go back"><p><strong>Step 18 (Istio)</strong> switches shoppers between two versions. It takes seconds and restarts nothing.</p><p><strong>Step 25 (Deployment)</strong> rewinds one version to its previous settings: the last change to its config, node affinity or image. Pods restart one at a time.</p><p>Use step 18 when a new version is bad. Use step 25 when a change to an existing version is bad.</p></template>
+<template id="more-sec-0" data-title="Pin your scanners too"><p>In March 2026 attackers pushed a bad image under the <code>latest</code> tag of the Trivy scanner. The lesson applies to every image you run, scanners included: use an exact version, and for real pipelines pin the digest (<code>image@sha256:...</code>). <code>32-pull-scanners.sh</code> prints the digests of what it pulled so you can record them.</p></template>
+<template id="more-sec-1" data-title="Istio and the pod rule books"><p>Istio's sidecar setup adds a small helper container (<code>istio-init</code>) that needs network powers. The <code>baseline</code> and <code>restricted</code> rule books forbid those, so a namespace with sidecars cannot simply be set to <code>restricted</code>. That is why the lab enforces <code>restricted</code> on the <code>practice</code> namespace (no sidecars) and not on <code>school</code>. Installing Istio with its CNI plugin removes the helper and lifts this limit.</p></template>
+<template id="more-sec-2" data-title="A Secret is not a safe"><p>A Kubernetes Secret is only lightly wrapped (base64). It is better than a ConfigMap because access to Secrets can be limited separately and the cluster can encrypt them on disk, but both of those must be switched on and kept tight. Larger teams keep the real values in a vault outside the cluster.</p></template>
+<template id="more-sec-3" data-title="Layers on purpose"><p>Fix 08 (network wall), fix 10 (sealed envelopes) and fix 11 (guest list) overlap. That is the point. If one layer is misconfigured, the next one still holds. It is called defense in depth.</p></template>
+
+<script>
+const TOTAL_STEPS = 25;
+// ---------- small helpers ----------
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// localStorage can be switched off or full. The page must still work without it.
+const store = {
+  get(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? fallback : JSON.parse(raw);
+    } catch {
+      return fallback;
+    }
+  },
+  set(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* nothing to do: the tick or answer simply is not remembered */
+    }
+  },
+};
+const KEY_DONE = "school-store-lab.done.v1"; // which steps are ticked
+const KEY_QUIZ = "school-store-lab.quiz.v1"; // quiz answers and best score
+
+const state = {
+  done: store.get(KEY_DONE, []),
+  quiz: Object.assign({ answers: {}, best: null }, store.get(KEY_QUIZ, {})),
+  split: 0,
+};
+
+// ---------- progress ticks ----------
+function paintProgress() {
+  const done = new Set(state.done);
+  $$(".done-box").forEach((box) => {
+    box.checked = done.has(box.dataset.step);
+    box.closest(".step").classList.toggle("is-done", box.checked);
+  });
+  const n = $$(".done-box").filter((box) => box.checked).length;
+  $("#progress-text").textContent = `${n} of ${TOTAL_STEPS} steps done`;
+  $("#progress-bar").style.width = `${(n / TOTAL_STEPS) * 100}%`;
+}
+document.addEventListener("change", (event) => {
+  if (!event.target.matches(".done-box")) return;
+  state.done = $$(".done-box").filter((box) => box.checked).map((box) => box.dataset.step);
+  store.set(KEY_DONE, state.done);
+  paintProgress();
+});
+$("#progress-reset").addEventListener("click", () => {
+  state.done = [];
+  store.set(KEY_DONE, state.done);
+  paintProgress();
+});
+
+// ---------- "More info" popups ----------
+const dialog = $("#more-dialog");
+function openMore(id) {
+  const source = document.getElementById(id);
+  if (!source) return;
+  $("#more-title").textContent = source.dataset.title;
+  $("#more-body").replaceChildren(source.content.cloneNode(true));
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+function closeMore() {
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+}
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-more]");
+  if (button) openMore(button.dataset.more);
+});
+$("#more-close").addEventListener("click", closeMore);
+dialog.addEventListener("click", (event) => {
+  if (event.target === dialog) closeMore(); // a click on the dark area around the box
+});
+
+// ---------- Copy buttons ----------
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest(".copy-btn");
+  if (!button) return;
+  try {
+    await navigator.clipboard.writeText(button.dataset.copy);
+    button.textContent = "Copied";
+  } catch {
+    // Copying was refused. Select the text so Ctrl+C / Cmd+C works.
+    const range = document.createRange();
+    range.selectNodeContents(button.previousElementSibling);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    button.textContent = "Selected";
+  }
+  setTimeout(() => {
+    button.textContent = "Copy";
+  }, 1600);
+});
+
+// ---------- The greeter's card (traffic demo) ----------
+const SHOPPERS = 20;
+function dots(howMany, kind) {
+  return Array.from({ length: howMany }, () => {
+    const dot = document.createElement("span");
+    dot.className = `dot ${kind}`;
+    return dot;
+  });
+}
+function paintSplit(percent) {
+  const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+  state.split = pct;
+  const toNew = Math.round((SHOPPERS * pct) / 100);
+  $("#split").value = pct;
+  $("#split-out").textContent = `${pct}%`;
+  $("#dots-old").replaceChildren(...dots(SHOPPERS - toNew, "old"));
+  $("#dots-new").replaceChildren(...dots(toNew, "new"));
+  $("#count-old").textContent = `${SHOPPERS - toNew} of ${SHOPPERS} shoppers`;
+  $("#count-new").textContent = `${toNew} of ${SHOPPERS} shoppers`;
+  $("#old-tag").textContent = pct === 100 ? "hot backup" : pct === 0 ? "live" : "";
+  $("#new-tag").textContent = pct === 0 ? "standing by" : pct === 100 ? "live" : "canary";
+  $("#vs-yaml").textContent = [
+    "# VirtualService school-store",
+    "route:",
+    "  - destination:",
+    "      host: school-store",
+    "      subset: v21",
+    `    weight: ${100 - pct}`,
+    "  - destination:",
+    "      host: school-store",
+    "      subset: v25",
+    `    weight: ${pct}`,
+  ].join("\n");
+  let note;
+  if (pct === 0) note = "Java 25 is deployed and ready, but no shopper is sent there. Every safe upgrade starts here.";
+  else if (pct < 50) note = "A canary: a few shoppers try Java 25. Test, watch for errors, then raise it.";
+  else if (pct < 100) note = "Half or more are on Java 25. Going back is still one small change.";
+  else note = "Promoted. Java 21 still runs with 0%: the hot backup. Press Roll back to see how little has to change.";
+  $("#split-note").textContent = note;
+}
+$("#split").addEventListener("input", (event) => paintSplit(event.target.value));
+$$("[data-split]").forEach((button) => button.addEventListener("click", () => paintSplit(button.dataset.split)));
+
+// ---------- Be the scheduler (node affinity demo) ----------
+const ROOMS = ["school-worker", "school-worker2", "school-worker3"];
+function paintAffinity() {
+  const mustPool = $("#rule-pool").value;
+  const wantFast = $("#rule-fast").checked;
+  const rooms = ROOMS.map((name, i) => {
+    const allowed = $(`#room-pool-${i}`).value === mustPool;
+    const points = allowed && wantFast && $(`#room-fast-${i}`).checked ? 80 : 0;
+    return { name, allowed, points };
+  });
+  const allowed = rooms.filter((room) => room.allowed);
+  const top = allowed.length ? Math.max(...allowed.map((room) => room.points)) : 0;
+  const winners = allowed.filter((room) => room.points === top);
+  rooms.forEach((room, i) => {
+    const verdict = $(`#room-verdict-${i}`);
+    verdict.textContent = room.allowed ? `Allowed (${room.points} points)` : "Not allowed";
+    verdict.className = `verdict mt-3 text-sm font-bold ${room.allowed ? "ok" : "no"}`;
+    verdict.closest(".room").classList.toggle("win", winners.includes(room));
+  });
+  let result;
+  if (!allowed.length) result = "No room matches the must-have rule. The pod waits in Pending until a door sign or the rule changes.";
+  else if (winners.length === 1) result = `The scheduler picks ${winners[0].name}: it is allowed and has the most points.`;
+  else result = `${winners.length} rooms tie with ${top} points. The scheduler may use any of them, and it spreads the copies across them.`;
+  $("#affinity-result").textContent = result;
+}
+$("#affinity-demo").addEventListener("change", paintAffinity);
+
+// ---------- Quiz ----------
+const quizForm = $("#quiz-form");
+const questions = $$("fieldset[data-q]", quizForm);
+function saveQuiz() {
+  store.set(KEY_QUIZ, state.quiz);
+}
+function paintBest() {
+  $("#quiz-best").textContent =
+    state.quiz.best === null ? "" : `Your best score so far: ${state.quiz.best} of ${questions.length}.`;
+}
+function restoreQuiz() {
+  questions.forEach((fieldset) => {
+    const picked = state.quiz.answers[`q${fieldset.dataset.q}`];
+    $$('input[type="radio"]', fieldset).forEach((radio) => {
+      radio.checked = Number(radio.value) === picked;
+    });
+  });
+  paintBest();
+}
+function clearMarks() {
+  questions.forEach((fieldset) => {
+    $$(".answer", fieldset).forEach((label) => label.classList.remove("right", "wrong"));
+    const feedback = $(".feedback", fieldset);
+    feedback.textContent = "";
+    feedback.className = "feedback hidden mt-2 text-sm";
+  });
+  $("#quiz-score").textContent = "";
+}
+function gradeQuiz() {
+  let score = 0;
+  questions.forEach((fieldset) => {
+    const right = Number(fieldset.dataset.right);
+    const picked = state.quiz.answers[`q${fieldset.dataset.q}`];
+    $$(".answer", fieldset).forEach((label, j) => {
+      label.classList.toggle("right", j === right);
+      label.classList.toggle("wrong", picked === j && j !== right);
+    });
+    const feedback = $(".feedback", fieldset);
+    const correct = picked === right;
+    if (correct) score += 1;
+    const opener = picked === undefined ? "Not answered. " : correct ? "Correct. " : "Not quite. ";
+    feedback.textContent = opener + feedback.dataset.why;
+    feedback.className = `feedback mt-2 text-sm ${correct ? "good" : "bad"}`;
+  });
+  $("#quiz-score").textContent = `You scored ${score} of ${questions.length}.`;
+  if (state.quiz.best === null || score > state.quiz.best) state.quiz.best = score;
+  saveQuiz();
+  paintBest();
+}
+quizForm.addEventListener("change", (event) => {
+  if (!event.target.matches('input[type="radio"]')) return;
+  state.quiz.answers[event.target.name] = Number(event.target.value);
+  saveQuiz();
+});
+quizForm.addEventListener("submit", (event) => {
+  event.preventDefault(); // there is nowhere to send a form: we grade it right here
+  gradeQuiz();
+});
+$("#quiz-reset").addEventListener("click", () => {
+  state.quiz.answers = {};
+  saveQuiz();
+  restoreQuiz();
+  clearMarks();
+});
+
+// ---------- Contents: smooth jumps and "you are here" ----------
+$$("[data-jump]").forEach((link) => {
+  link.addEventListener("click", (event) => {
+    const target = document.getElementById(link.dataset.jump);
+    if (!target) return;
+    event.preventDefault();
+    target.scrollIntoView({ behavior: calmMotion ? "auto" : "smooth", block: "start" });
+  });
+});
+if ("IntersectionObserver" in window) {
+  const watcher = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        $$("[data-jump]").forEach((link) => {
+          link.setAttribute("aria-current", String(link.dataset.jump === entry.target.id));
+        });
+      });
+    },
+    { rootMargin: "-20% 0px -70% 0px" }
+  );
+  $$("main > section").forEach((part) => watcher.observe(part));
+}
+
+// ---------- start ----------
+function start(saved) {
+  // "saved" is what the page looked like just before a reload, when the host provides it.
+  if (saved && typeof saved === "object") {
+    if (Array.isArray(saved.done)) state.done = saved.done;
+    if (saved.quiz && typeof saved.quiz === "object") Object.assign(state.quiz, saved.quiz);
+    if (typeof saved.split === "number") state.split = saved.split;
+  }
+  paintProgress();
+  paintSplit(state.split);
+  paintAffinity();
+  restoreQuiz();
+}
+const hot = window.claude && window.claude.hot;
+if (hot && typeof hot.snapshot === "function") hot.snapshot(() => ({ done: state.done, quiz: state.quiz, split: state.split }));
+if (hot && typeof hot.ready === "function") hot.ready(start);
+else start(hot && hot.data ? hot.data : {});
+
+</script>
+</body>
+</html>

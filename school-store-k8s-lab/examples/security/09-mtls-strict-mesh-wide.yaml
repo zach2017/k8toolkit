@@ -1,0 +1,20 @@
+# SEALED ENVELOPES EVERYWHERE (mesh-wide strict mTLS).
+#
+# The lab's fix 10 switches strict mTLS on for ONE namespace. Put the same
+# object in Istio's own namespace (istio-system) and it covers the WHOLE mesh.
+#
+# Roll it out in this order, or you will lock out your own apps:
+#   1. Give every app a sidecar.
+#   2. Switch namespaces to STRICT one at a time (like fix 10) and watch.
+#   3. When all of them are STRICT, apply this mesh-wide rule as the safety net.
+#
+# A namespace can still make an exception with its own PeerAuthentication:
+# the most specific rule wins (workload > namespace > mesh).
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: istio-system
+spec:
+  mtls:
+    mode: STRICT

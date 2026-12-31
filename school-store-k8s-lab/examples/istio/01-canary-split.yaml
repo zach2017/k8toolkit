@@ -1,0 +1,35 @@
+# CANARY SPLIT - what scripts 12 and 16 write for you.
+#
+# "9 of every 10 shoppers go to the Java 21 lane, 1 of 10 tries Java 25."
+# The weights must add up to 100.
+#
+# Applying this REPLACES the lab's greeter card (same name: school-store).
+# Put the lab's own card back with any traffic script, for example
+# scripts/18-rollback-to-java21.sh
+#
+# Make your own: change the two subsets and the two weights. Each subset must
+# be named in k8s/destination-rule.yaml and have ready pods.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: school-store
+  namespace: school
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - school-store-gateway
+  http:
+    - route:
+        - destination:
+            host: school-store
+            subset: v21
+            port:
+              number: 8080
+          weight: 90
+        - destination:
+            host: school-store
+            subset: v25
+            port:
+              number: 8080
+          weight: 10

@@ -1,0 +1,48 @@
+# THE SMALLEST USEFUL BADGE (Role + RoleBinding).
+#
+# Some apps really do need to ask Kubernetes a question. Give them a badge
+# that opens exactly that one door:
+#
+#   WHO    the service account "menu-reader" in the examples namespace
+#   WHAT   may "get" and "list"
+#   WHICH  ConfigMaps
+#   WHERE  only in the examples namespace (a Role, not a ClusterRole)
+#
+# Three habits for safe badges:
+#   - Role before ClusterRole: one namespace before the whole cluster.
+#   - Name the verbs. Never use "*".
+#   - Test it:  kubectl auth can-i list configmaps -n examples \
+#                 --as=system:serviceaccount:examples:menu-reader     (yes)
+#               kubectl auth can-i delete pods -n examples \
+#                 --as=system:serviceaccount:examples:menu-reader     (no)
+#
+# School:  a library card lets you borrow books. It does not open the gym.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: menu-reader
+  namespace: examples
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-configmaps
+  namespace: examples
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: menu-reader-reads-configmaps
+  namespace: examples
+subjects:
+  - kind: ServiceAccount
+    name: menu-reader
+    namespace: examples
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: read-configmaps
